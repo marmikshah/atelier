@@ -22,6 +22,7 @@ const data: Dataset = JSON.parse(
 );
 const models = getModels(data);
 const gptModels = ['gpt-6.2-sol-xhigh', 'gpt-6.2-astra-xhigh'];
+const geminiModels = ['gemini-4-neon-xhigh'];
 const shown = (patch: object) =>
   visibleModels({ ...defaultState(models), ...patch }, models, data.tasks).map((model) => model.id);
 
@@ -31,11 +32,12 @@ test('the default comparison includes every original model and run', () => {
   assert.equal(filterRuns(data, state, models).length, data.runs.length);
   assert.equal(models[0].vendor, 'Anthropic');
   assert.equal(models[1].vendor, 'OpenAI');
+  assert.equal(models[2].vendor, 'Google');
 });
 
 test('every model belongs to one model line and one effort level', () => {
   const families = familiesOf(models);
-  assert.ok(families.includes('haiku') && families.includes('gpt'));
+  assert.ok(families.includes('haiku') && families.includes('gpt') && families.includes('gemini'));
   assert.equal(
     families.reduce((count, family) => count + shown({ families: [family] }).length, 0),
     models.length,
@@ -77,9 +79,10 @@ test('model line, effort, hidden model, brief, and command filters combine', () 
 test('typed commands name models and briefs by the start of a word', () => {
   assert.deepEqual(shown({ query: 'haiku' }), shown({ families: ['haiku'] }));
   assert.deepEqual(shown({ query: 'GPT XHIGH' }), gptModels);
+  assert.deepEqual(shown({ query: 'google' }), geminiModels);
   assert.deepEqual(
     shown({ query: 'anthropic' }),
-    shown({}).filter((id) => !id.startsWith('gpt-')),
+    shown({}).filter((id) => !id.startsWith('gpt-') && !id.startsWith('gemini-')),
   );
   assert.deepEqual(
     new Set(shown({ query: 'sonnet, gpt' })),

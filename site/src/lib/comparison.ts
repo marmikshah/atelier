@@ -1,4 +1,4 @@
-export type Provider = 'claude' | 'codex';
+export type Provider = 'claude' | 'codex' | 'agy';
 export type View = 'artwork' | 'models' | 'runs';
 export type Sort = 'task' | 'model' | 'provider' | 'calls' | 'looks' | 'tokens';
 export type Background = 'grid' | 'light' | 'dark';
@@ -55,6 +55,7 @@ export interface ComparisonState {
 export const providers: { id: Provider; name: string }[] = [
   { id: 'claude', name: 'Anthropic' },
   { id: 'codex', name: 'OpenAI' },
+  { id: 'agy', name: 'Google' },
 ];
 export const views: View[] = ['artwork', 'models', 'runs'];
 export const sortKeys: Sort[] = ['task', 'model', 'provider', 'calls', 'looks', 'tokens'];

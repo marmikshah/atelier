@@ -188,6 +188,94 @@ class ShowcaseTests(unittest.TestCase):
             ):
                 showcase.run_task("alien", args, {}, binary, wrapper, schema)
 
+    def test_agy_collector_reads_results_usage_and_models_from_the_stream(self):
+        output = self.root / "collected-agy"
+        output.mkdir()
+        wrapper = output / "atelier"
+        wrapper.write_text(showcase.WRAPPER)
+        schema = output / "schema.json"
+        schema.write_text(json.dumps(showcase.SCHEMA))
+        args = SimpleNamespace(
+            output=output,
+            client="agy",
+            model="gemini-4-neon-xhigh",
+            effort="xhigh",
+            label="gemini-4-neon-xhigh",
+            resume=True,
+        )
+        binary = showcase.ROOT / "target/debug/atelier"
+        actual_run = subprocess.run
+        sessions = []
+
+        def agy_session(killed, model="gemini-4-neon-xhigh"):
+            def run(command, **kwargs):
+                if command[0] != "agy":
+                    return actual_run(command, **kwargs)
+                sessions.append(command)
+                events = [
+                    {
+                        "event": "init",
+                        "conversation_id": "fixture-conv",
+                        "init": {"model": model},
+                    }
+                ]
+                if killed:
+                    kwargs["stdout"].write(
+                        "".join(json.dumps(e) + "\n" for e in events)
+                    )
+                    return subprocess.CompletedProcess(command, 137)
+                identity = self.draw(wrapper, kwargs["env"])
+                events.append(
+                    {
+                        "event": "result",
+                        "result": {
+                            "conversation_id": "fixture-conv",
+                            "status": "SUCCESS",
+                            "structured_output": {
+                                "doc_id": identity,
+                                "summary": "Tiny",
+                            },
+                            "usage": {
+                                "input_tokens": 100,
+                                "cache_read_tokens": 900,
+                                "output_tokens": 50,
+                                "thinking_tokens": 30,
+                                "total_tokens": 150,
+                            },
+                        },
+                    }
+                )
+                kwargs["stdout"].write("".join(json.dumps(e) + "\n" for e in events))
+                return subprocess.CompletedProcess(command, 0)
+
+            return patch.object(showcase.subprocess, "run", side_effect=run)
+
+        with agy_session(killed=True):
+            with self.assertRaisesRegex(RuntimeError, "agy exited 137"):
+                showcase.run_task("alien", args, {}, binary, wrapper, schema)
+        with agy_session(killed=False):
+            result = showcase.run_task("alien", args, {}, binary, wrapper, schema)
+        self.assertNotIn("--resume", sessions[0])
+        resume_index = sessions[1].index("--resume")
+        self.assertEqual(sessions[1][resume_index + 1], "fixture-conv")
+        self.assertEqual(result["vendor"], "Google")
+        self.assertEqual(result["tool_calls"], 4)
+        self.assertEqual(result["settings"], [{"model": args.model, "effort": "xhigh"}])
+        self.assertEqual(result["usage"]["input_tokens"], 1000)
+        self.assertEqual(result["usage"]["cached_input_tokens"], 900)
+        self.assertEqual(result["usage"]["output_tokens"], 50)
+        self.assertEqual(result["usage"]["reasoning_output_tokens"], 30)
+        self.assertEqual(result["tokens"], 1050)
+        self.assertTrue(result["usage"]["complete"])
+
+        args.output = self.root / "fallback-agy"
+        args.output.mkdir()
+        with agy_session(killed=False, model="another-model"):
+            with self.assertRaisesRegex(
+                RuntimeError, "did not confirm the requested model"
+            ):
+                showcase.run_task("alien", args, {}, binary, wrapper, schema)
+
     def test_collector_exports_replays_and_checks_resume_provenance(self):
         output = self.root / "collected"
         output.mkdir()

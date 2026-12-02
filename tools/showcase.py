@@ -2,8 +2,8 @@
 """Verify recorded showcase artwork or collect isolated agent runs.
 
 Build Atelier first with cargo build --locked -p atelier. Verification is
-offline; collecting new artwork requires an authenticated Codex or Claude Code
-CLI.
+offline; collecting new artwork requires an authenticated Codex, Claude Code,
+or Antigravity (agy) CLI.
 """
 
 import argparse
@@ -37,8 +37,12 @@ if args[0] == "call":
 os.execv(os.environ["ATELIER_BENCHMARK_BINARY"], ["atelier", *args])
 """
 # Headless clients that can collect runs, and the built-in tools Claude Code may use.
-VENDORS = {"codex": "OpenAI", "claude": "Anthropic"}
-VERSION_KEYS = {"codex": "codex_version", "claude": "claude_code_version"}
+VENDORS = {"codex": "OpenAI", "claude": "Anthropic", "agy": "Google"}
+VERSION_KEYS = {
+    "codex": "codex_version",
+    "claude": "claude_code_version",
+    "agy": "agy_version",
+}
 CLAUDE_TOOLS = "Bash,Read,Write,Edit,Glob,Grep"
 SCHEMA = {
     "type": "object",
@@ -214,11 +218,30 @@ def session_id(client, events):
             return event["thread_id"]
         if client == "claude" and event.get("subtype") == "init":
             return event["session_id"]
+        if client == "agy" and event.get("event") == "init":
+            return event["conversation_id"]
     return None
 
 
-def client_command(args, schema, directory, session):
+def client_command(args, schema, directory, session, prompt=None):
     """Build the headless command for a fresh session, or to resume `session`."""
+    if args.client == "agy":
+        command = [
+            "agy",
+            "--model",
+            args.model,
+            "--effort",
+            args.effort,
+            "--output-format",
+            "stream-json",
+            "--json-schema",
+            schema.read_text(),
+            "--disable-slash-commands",
+            "--dangerously-skip-permissions",
+        ]
+        if session:
+            command += ["--resume", session]
+        return command + [f"--print={prompt}"]
     if args.client == "claude":
         command = ["claude", "-p", "--model", args.model, "--effort", args.effort]
         command += ["--safe-mode", "--strict-mcp-config"]
@@ -290,6 +313,53 @@ def claude_outcome(args, events):
     return results[-1].get("structured_output"), usage, settings
 
 
+def agy_outcome(args, events):
+    """Return an agy session's result, token usage, and observed settings."""
+    results = [
+        event["result"]
+        for event in events
+        if event.get("event") == "result" and isinstance(event.get("result"), dict)
+    ]
+    if not results or results[-1].get("status") != "SUCCESS":
+        detail = results[-1] if results else "no result"
+        raise RuntimeError(f"agy did not finish: {str(detail)[:300]}")
+    last = results[-1]
+    structured = last.get("structured_output")
+    if structured is None and isinstance(last.get("response"), str):
+        try:
+            structured = json.loads(last["response"])
+        except json.JSONDecodeError:
+            pass
+    if not isinstance(structured, dict) or not {"doc_id", "summary"} <= set(structured):
+        raise RuntimeError(f"agy did not return required JSON: {str(last)[:300]}")
+    reported = last.get("usage") or {}
+    uncached = reported.get("input_tokens", 0)
+    cached = reported.get("cache_read_tokens", 0)
+    input_tokens = uncached + cached
+    output_tokens = reported.get("output_tokens", 0)
+    reasoning = reported.get("thinking_tokens", 0)
+    usage = {
+        "input_tokens": input_tokens,
+        "cached_input_tokens": cached,
+        "cache_write_input_tokens": 0,
+        "output_tokens": output_tokens,
+        "reasoning_output_tokens": reasoning,
+        "total_tokens": input_tokens + output_tokens,
+        "complete": bool(reported),
+    }
+    models = sorted(
+        {
+            event["init"]["model"]
+            for event in events
+            if event.get("event") == "init"
+            and isinstance(event.get("init"), dict)
+            and event["init"].get("model")
+        }
+    )
+    settings = [{"model": model, "effort": args.effort} for model in models]
+    return structured, usage, settings
+
+
 def run_task(task, args, manifest, binary, wrapper, schema):
     directory = args.output / task
     complete = directory / "complete.json"
@@ -352,18 +422,21 @@ GIF and verifies its replay; you may export to inspect your own animation.
             "ATELIER_BENCHMARK_LOG": str(directory / "calls.jsonl"),
         }
     )
-    command = client_command(args, schema, directory, session)
+    command = client_command(args, schema, directory, session, prompt)
     with (directory / "invocations.jsonl").open("a") as invocations:
         invocations.write(json.dumps({"command": command, **manifest}) + "\n")
     print(
         f"{task}: {'resuming' if session else 'starting'} {args.model} / {args.effort}",
         flush=True,
     )
+    run_input = (
+        {"stdin": subprocess.DEVNULL} if args.client == "agy" else {"input": prompt}
+    )
     with events_path.open("a") as events:
         with (directory / "stderr.log").open("a") as errors:
             process = subprocess.run(
                 command,
-                input=prompt,
+                **run_input,
                 text=True,
                 env=environment,
                 stdout=events,
@@ -378,6 +451,9 @@ GIF and verifies its replay; you may export to inspect your own animation.
     session = session_id(args.client, events)
     if args.client == "claude":
         result, usage, settings = claude_outcome(args, events)
+        write_json(directory / "result.json", result)
+    elif args.client == "agy":
+        result, usage, settings = agy_outcome(args, events)
         write_json(directory / "result.json", result)
     else:
         result = json.loads((directory / "result.json").read_text())
@@ -444,7 +520,11 @@ GIF and verifies its replay; you may export to inspect your own animation.
 
 
 def collect(args, parser):
-    args.label = args.label or f"{args.model}-{args.effort}"
+    args.label = args.label or (
+        args.model
+        if args.model.endswith(f"-{args.effort}")
+        else f"{args.model}-{args.effort}"
+    )
     if not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", args.label):
         parser.error(
             "label must contain only lowercase letters, digits, dots, and hyphens"
