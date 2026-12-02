@@ -96,9 +96,9 @@ To inspect one recipe in an isolated store:
 
 Use the returned document ID with the tools from [Getting started](getting-started.md),
 adding `--home ./replay-store` to each call. To collect new runs, start with
-`python3 tools/showcase.py run --help`. Collection drives an authenticated Codex
-or Claude Code CLI, chosen with `--client`, and writes to the ignored
-`target/showcase/` directory; verifying existing artwork needs neither.
+`python3 tools/showcase.py run --help`. Collection drives an authenticated Codex,
+Claude Code, or Antigravity (`agy`) CLI, chosen with `--client`, and writes to the
+ignored `target/showcase/` directory; verifying existing artwork needs none of them.
 
 ## CI and publishing
 

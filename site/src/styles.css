@@ -26,6 +26,7 @@
   --cyan: #73eff7;
   --claude: var(--orange);
   --codex: var(--green);
+  --agy: var(--blue);
   /* Jersey 10 is drawn on a 10px grid and VT323 on 16px; sizes stay on those grids. */
   --ui: 'Jersey 10', ui-monospace, monospace;
   --mono: 'VT323', ui-monospace, monospace;
@@ -401,6 +402,9 @@ kbd {
 }
 .pigment.codex {
   --pigment: var(--codex);
+}
+.pigment.agy {
+  --pigment: var(--agy);
 }
 .pigment::before {
   content: '';

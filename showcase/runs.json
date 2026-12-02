@@ -1,7 +1,7 @@
 {
-  "method": "One fresh agent session per task drives Atelier, loading the atelier-sprite skill and working only through Atelier's tools in its own isolated store. Every model draws the same ten tasks from identical frozen briefs (showcase/tasks/*.txt). The Anthropic models run in headless Claude Code (claude -p) with customizations and MCP servers disabled and only the Bash, Read, Write, Edit, Glob, and Grep tools available; the OpenAI models run in Codex. All models run at xhigh reasoning effort. For Claude Code, xhigh is the level requested on the command line, and each assistant turn was checked for the requested model. For Codex, each session turn was checked for the requested model and reasoning effort. A CLI wrapper records every Atelier call, including failed calls and excluding harness export and verification. Tokens are cumulative input plus output from the session’s reported usage, including cached input and, for Claude Code, cache writes. The manifest also records the separate token-usage fields. Durations are omitted: agents ran concurrently, so wall-clock is queueing, not work. Interrupted sessions were resumed with their original stores and artwork. This includes GPT-6.2 Sol’s torch and GPT-6.2 Astra’s slash and torch. Five Claude Code sessions (sonnet-5-xhigh/potion, sonnet-5-xhigh/slash, opus-4.8-xhigh/slash, opus-5-xhigh/person, opus-5-xhigh/potion) were killed by a host restart before reporting usage; their input tokens are summed from per-message usage and their output tokens cover only the resumed invocation, so those totals slightly undercount. The same restart corrupted a few bytes of the sonnet-5-xhigh/potion call log, so its call count may be short by one. The Claude recipes were later re-recorded, first using newer tool features (cropped grids, replace mode, frame ranges, and hex colours) and then as the exact call log, one JSON line per call. Each still rebuilds its GIF byte for byte, but a recipe can hold fewer calls than the count recorded for its run.",
-  "server": "The 20 GPT-6.2 Sol and Astra runs used the repository build at a3ddd6d6b75ddbad6118f464b77e476430045790 (atelier 0.2.0, 27-tool surface) with codex-cli 0.170.0. The 80 Anthropic runs used one binary built from the repository at ac90b5d6f096876776da670e7cd868c40012d354 (reported version 0.1.0, 26-tool surface) with Claude Code 2.1.295 or 2.1.296. Every run used isolated CLI dispatch with one store per task.",
-  "verified": "Every GIF has 10 frames at 100 ms each and a transparent background. The canvas is 32×32 (48×48 for beam) at scale 4, within the requested colour limits. CI replays all 100 committed recipes through the repository build and requires the exported GIFs to match byte for byte.",
+  "method": "One fresh agent session per task drives Atelier, loading the atelier-sprite skill and working only through Atelier's tools in its own isolated store. Every model draws the same ten tasks from identical frozen briefs (showcase/tasks/*.txt). The Anthropic models run in headless Claude Code (claude -p) with customizations and MCP servers disabled and only the Bash, Read, Write, Edit, Glob, and Grep tools available; the OpenAI models run in Codex; the Google model runs in headless Antigravity CLI (agy --print) with slash commands disabled and no MCP servers or plugins installed. All models run at xhigh reasoning effort. For Claude Code, xhigh is the level requested on the command line, and each assistant turn was checked for the requested model. For Codex, each session turn was checked for the requested model and reasoning effort. For Antigravity CLI, xhigh is selected via the model identifier and --effort flag, and each session init event was checked for the requested model. A CLI wrapper records every Atelier call, including failed calls and excluding harness export and verification. Tokens are cumulative input plus output from the session’s reported usage, including cached input and, for Claude Code, cache writes. The manifest also records the separate token-usage fields. Durations are omitted: agents ran concurrently, so wall-clock is queueing, not work. Interrupted sessions were resumed with their original stores and artwork. This includes GPT-6.2 Sol’s torch and GPT-6.2 Astra’s slash and torch. Five Claude Code sessions (sonnet-5-xhigh/potion, sonnet-5-xhigh/slash, opus-4.8-xhigh/slash, opus-5-xhigh/person, opus-5-xhigh/potion) were killed by a host restart before reporting usage; their input tokens are summed from per-message usage and their output tokens cover only the resumed invocation, so those totals slightly undercount. The same restart corrupted a few bytes of the sonnet-5-xhigh/potion call log, so its call count may be short by one. The Claude recipes were later re-recorded, first using newer tool features (cropped grids, replace mode, frame ranges, and hex colours) and then as the exact call log, one JSON line per call. Each still rebuilds its GIF byte for byte, but a recipe can hold fewer calls than the count recorded for its run.",
+  "server": "The 10 Gemini 4 Neon runs used the same atelier 0.2.0 binary (27-tool surface, built at a3ddd6d6b75ddbad6118f464b77e476430045790) with agy 1.5.22. The 20 GPT-6.2 Sol and Astra runs used that repository build with codex-cli 0.170.0. The 80 Anthropic runs used one binary built from the repository at ac90b5d6f096876776da670e7cd868c40012d354 (reported version 0.1.0, 26-tool surface) with Claude Code 2.1.295 or 2.1.296. Every run used isolated CLI dispatch with one store per task.",
+  "verified": "Every GIF has 10 frames at 100 ms each and a transparent background. The canvas is 32×32 (48×48 for beam) at scale 4, within the requested colour limits. CI replays all 110 committed recipes through the repository build and requires the exported GIFs to match byte for byte.",
   "tasks": [
     "alien",
     "ball",
@@ -24,7 +24,8 @@
     "gpt-6.2-sol-xhigh",
     "opus-5.5-xhigh",
     "sonnet-5.5-xhigh",
-    "haiku-5.5-xhigh"
+    "haiku-5.5-xhigh",
+    "gemini-4-neon-xhigh"
   ],
   "runs": [
     {
@@ -2125,6 +2126,216 @@
         "total_tokens": 2564367
       },
       "model_id": "claude-haiku-5-5",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "alien",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/alien.gif",
+      "replay": "replays/gemini-4-neon-xhigh/alien.recipe",
+      "frames": 10,
+      "tool_calls": 299,
+      "looks": 20,
+      "tokens": 2751385,
+      "token_usage": {
+        "input_tokens": 2667391,
+        "cached_input_tokens": 2468637,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 83994,
+        "reasoning_output_tokens": 60717,
+        "total_tokens": 2751385
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "ball",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/ball.gif",
+      "replay": "replays/gemini-4-neon-xhigh/ball.recipe",
+      "frames": 10,
+      "tool_calls": 180,
+      "looks": 24,
+      "tokens": 2579594,
+      "token_usage": {
+        "input_tokens": 2492272,
+        "cached_input_tokens": 2321666,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 87322,
+        "reasoning_output_tokens": 70600,
+        "total_tokens": 2579594
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "beam",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/beam.gif",
+      "replay": "replays/gemini-4-neon-xhigh/beam.recipe",
+      "frames": 10,
+      "tool_calls": 553,
+      "looks": 37,
+      "tokens": 4106144,
+      "token_usage": {
+        "input_tokens": 4012026,
+        "cached_input_tokens": 3799481,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 94118,
+        "reasoning_output_tokens": 42184,
+        "total_tokens": 4106144
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "car",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/car.gif",
+      "replay": "replays/gemini-4-neon-xhigh/car.recipe",
+      "frames": 10,
+      "tool_calls": 290,
+      "looks": 13,
+      "tokens": 2044397,
+      "token_usage": {
+        "input_tokens": 1969854,
+        "cached_input_tokens": 1827431,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 74543,
+        "reasoning_output_tokens": 57424,
+        "total_tokens": 2044397
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "cat",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/cat.gif",
+      "replay": "replays/gemini-4-neon-xhigh/cat.recipe",
+      "frames": 10,
+      "tool_calls": 349,
+      "looks": 16,
+      "tokens": 2772075,
+      "token_usage": {
+        "input_tokens": 2694882,
+        "cached_input_tokens": 2541942,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 77193,
+        "reasoning_output_tokens": 49833,
+        "total_tokens": 2772075
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "explosion",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/explosion.gif",
+      "replay": "replays/gemini-4-neon-xhigh/explosion.recipe",
+      "frames": 10,
+      "tool_calls": 287,
+      "looks": 36,
+      "tokens": 3620115,
+      "token_usage": {
+        "input_tokens": 3552035,
+        "cached_input_tokens": 3352481,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 68080,
+        "reasoning_output_tokens": 33736,
+        "total_tokens": 3620115
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "person",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/person.gif",
+      "replay": "replays/gemini-4-neon-xhigh/person.recipe",
+      "frames": 10,
+      "tool_calls": 435,
+      "looks": 22,
+      "tokens": 3847327,
+      "token_usage": {
+        "input_tokens": 3752335,
+        "cached_input_tokens": 3562155,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 94992,
+        "reasoning_output_tokens": 63562,
+        "total_tokens": 3847327
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "potion",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/potion.gif",
+      "replay": "replays/gemini-4-neon-xhigh/potion.recipe",
+      "frames": 10,
+      "tool_calls": 232,
+      "looks": 11,
+      "tokens": 2162374,
+      "token_usage": {
+        "input_tokens": 2077941,
+        "cached_input_tokens": 1875937,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 84433,
+        "reasoning_output_tokens": 60275,
+        "total_tokens": 2162374
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "slash",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/slash.gif",
+      "replay": "replays/gemini-4-neon-xhigh/slash.recipe",
+      "frames": 10,
+      "tool_calls": 285,
+      "looks": 32,
+      "tokens": 3442473,
+      "token_usage": {
+        "input_tokens": 3357986,
+        "cached_input_tokens": 3157786,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 84487,
+        "reasoning_output_tokens": 46942,
+        "total_tokens": 3442473
+      },
+      "model_id": "gemini-4-neon-xhigh",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "torch",
+      "model": "gemini-4-neon-xhigh",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-neon-xhigh/torch.gif",
+      "replay": "replays/gemini-4-neon-xhigh/torch.recipe",
+      "frames": 10,
+      "tool_calls": 198,
+      "looks": 16,
+      "tokens": 2216179,
+      "token_usage": {
+        "input_tokens": 2140491,
+        "cached_input_tokens": 1992069,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 75688,
+        "reasoning_output_tokens": 53149,
+        "total_tokens": 2216179
+      },
+      "model_id": "gemini-4-neon-xhigh",
       "reasoning_effort": "xhigh"
     }
   ]
