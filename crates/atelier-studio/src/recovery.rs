@@ -46,14 +46,7 @@ impl Studio {
             }
             self.document_revision(id)?;
             let journal = super::store::parse_journal_file(id, &dir.join(crate::JOURNAL_FILE))?;
-            if journal.entries.is_empty() {
-                return Err("document has no complete recipe".into());
-            }
-            // A torn append cannot be extended without changing its meaning.
-            if journal.torn_tail {
-                return Err("document journal has an incomplete final line".into());
-            }
-            Ok(())
+            journal.require_editable()
         })();
         Ok(validation.err())
     }

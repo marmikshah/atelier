@@ -18,9 +18,11 @@ use atelier_studio::{AlphaMode, Studio, ToolName};
 
 mod params;
 mod reference;
+mod replay;
 mod transport;
 
 pub use reference::{tools_markdown, tools_text};
+pub use replay::ReplaySession;
 pub use transport::{run, run_http};
 
 use params::*;
@@ -700,8 +702,8 @@ impl Atelier {
         &self.studio
     }
 
-    /// THE one dispatch path every caller funnels through — the MCP handler
-    /// (`call_tool`), and the binary's own `atelier call` / `replay`.
+    /// Dispatch live MCP requests and CLI tool calls. Offline replay uses the
+    /// same typed handlers within one private transaction.
     /// Logging, journaling, and write ordering live here so
     /// no caller can dodge them; transport-specific work (caller identity from
     /// HTTP headers) belongs to the transport above this.
@@ -721,15 +723,6 @@ impl Atelier {
         // execution order under concurrent sessions. Reads skip it.
         let journaled = is_journaled(tool, &args);
         let store_mutation = is_store_mutation(tool, &args);
-        if expected_revision.is_some() && !store_mutation {
-            return Err(ErrorData::invalid_params(
-                format!(
-                    "expected_revision is only valid when '{}' performs a document mutation",
-                    tool.as_str()
-                ),
-                None,
-            ));
-        }
         let write_order = self.write_order.clone();
         let order = if store_mutation {
             Some(write_order.lock_owned().await)
@@ -1061,9 +1054,16 @@ fn take_expected_revision(tool: ToolName, args: &mut Value) -> Result<Option<u64
     else {
         return Ok(None);
     };
-    value.as_u64().map(Some).ok_or_else(|| {
+    let revision = value.as_u64().ok_or_else(|| {
         ErrorData::invalid_params("expected_revision must be an unsigned 64-bit integer", None)
-    })
+    })?;
+    if !is_store_mutation(tool, args) {
+        return Err(ErrorData::invalid_params(
+            format!("expected_revision is only valid when '{tool}' performs a document mutation"),
+            None,
+        ));
+    }
+    Ok(Some(revision))
 }
 
 fn revision_conflict(id: &str, expected: u64, actual: u64) -> CallToolResult {

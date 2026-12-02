@@ -75,13 +75,19 @@ atelier replay sprite.recipe --home ./replay-store
 ```
 
 Replace `<doc-id>` with a UUID from the library. Archives preserve UUIDs and
-refuse to overwrite existing documents unless `--replace --yes` is supplied.
+restore the saved revision when the UUID is new to the store. With
+`--replace --yes`, the replacement gets a revision higher than both the saved
+and live revisions. If the live revision is unreadable, unpack the archive
+into an empty store.
 Replays rebuild documents from recorded tool calls; use a separate store to
 inspect a recipe without affecting your working library.
 
 Tools never discard saved work. A call on an unsupported or corrupt document
 returns an error and leaves its files unchanged. Use `library verify` to see
 what is wrong, and copy the document's directory before changing anything.
+A missing, empty or incomplete journal blocks edits. Restore the matching
+recipe from backup. For a torn final line, `atelier replay <doc-id>` can
+rebuild the complete steps into a new document for comparison.
 `atelier library reset <doc-id>` replaces a damaged document with a blank one,
 keeping its UUID and any readable name and dimensions; it asks for
 confirmation and does nothing to a healthy document.
@@ -116,6 +122,16 @@ behave. When a fix changes what a tool draws, the recipes that depend on it
 are re-recorded rather than edited; the showcase's CI job replays every recipe
 and compares the result with the committed animation, so such a change cannot
 slip through unnoticed.
+
+To rebuild a downloaded gallery recipe and save its animation at the gallery's
+4× scale, run this in the download directory. The command exports the document
+created by that replay, including when the library already contains other art.
+If writing the GIF fails after the rebuild succeeds, the error includes the
+saved document ID.
+
+```sh
+atelier replay torch.recipe --export torch.gif
+```
 
 To see what a recipe draws without saving anything, add `--show`. Each step is
 printed with its layer name and the pixels it changed, in terminal colour:
@@ -167,7 +183,7 @@ CLI and stdio calls use normal local filesystem access.
 
 ```sh
 atelier uninstall                 # shows what will go, then asks
-atelier uninstall --documents -y  # also delete ~/.atelier, without asking
+atelier uninstall --documents -y  # also remove saved Atelier artwork, without asking
 ```
 
 The command removes everything Atelier placed on the machine: the MCP
@@ -179,10 +195,11 @@ that `cargo install` placed is removed through `cargo uninstall`, so cargo's
 record of it goes too. It prints the plan and waits for a typed `yes`
 unless `--yes` is passed; without a terminal, `--yes` is required.
 
-Your documents are kept. The global store, `ATELIER_HOME` or `~/.atelier`, is
-deleted only with `--documents`. Directory-local `./.atelier` stores made with
-`atelier init` are never touched, and neither are registrations in other MCP
-clients.
+Pass `--documents` to remove recognized artwork under `ATELIER_HOME/documents`
+or `~/.atelier/documents`. The command removes managed files from documents
+and checkpoints and prunes empty directories. It preserves unrelated files,
+unrecognized document directories and symbolic links. Without this flag the
+document store is kept.
 
 ## Container image
 

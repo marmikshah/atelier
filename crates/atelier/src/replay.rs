@@ -1,11 +1,9 @@
 //! `atelier replay <file.recipe>` — rebuild through a recorded list of tool
 //! calls, in process.
 //!
-//! Every step goes through `Atelier::dispatch` — the same single path MCP
-//! clients and `atelier call` take, journaling and write ordering included —
-//! one call at a time, strictly in order. The whole narrative runs in an
-//! isolated document generation and becomes visible only after every step
-//! succeeds.
+//! The same typed handlers used by MCP apply each step in order inside one
+//! private generation. The document and its complete journal become visible
+//! together when every step succeeds.
 //!
 //! Output convention: the per-step log goes to stdout (scriptable, the recipe's
 //! visible result), while status/diagnostics go to stderr (header, errors, the
@@ -21,12 +19,14 @@ use serde_json::{Map, Value, json};
 
 use atelier_mcp::server::{self, Atelier};
 use atelier_studio::{
-    JournalEntry, MAX_JOURNAL_BYTES, ParsedJournal, Studio, ToolName, parse_journal,
+    JournalEntry, MAX_JOURNAL_BYTES, ParsedJournal, StoreTransaction, Studio, ToolName,
+    parse_journal,
 };
 use rmcp::model::CallToolResult;
 
 /// One-line usage banner, shared by the `--help` path and the arg-error paths.
-const USAGE: &str = "usage: atelier replay <file.recipe | doc-id> [--show] [--home DIR]";
+const USAGE: &str =
+    "usage: atelier replay <file.recipe | doc-id> [--show | --export FILE.gif] [--home DIR]";
 
 /// Read the recipe to replay: either a file, or the journal of a document in
 /// the store.
@@ -101,15 +101,33 @@ pub async fn run(args: &[String]) -> i32 {
     let mut path: Option<&str> = None;
     let mut home: Option<&str> = None;
     let mut show = false;
+    let mut export = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--home" => {
-                let Some(dir) = args.get(i + 1) else {
+                let Some(dir) = args
+                    .get(i + 1)
+                    .filter(|dir| home.is_none() && !dir.starts_with('-') && !dir.is_empty())
+                else {
                     eprintln!("replay: --home needs a directory argument");
                     return 2;
                 };
                 home = Some(dir);
+                i += 2;
+            }
+            "--export" => {
+                let Some(file) = args.get(i + 1).filter(|file| {
+                    export.is_none()
+                        && !file.starts_with('-')
+                        && Path::new(file)
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("gif"))
+                }) else {
+                    eprintln!("replay: --export needs one GIF output path");
+                    return 2;
+                };
+                export = Some(file.as_str());
                 i += 2;
             }
             "--show" => {
@@ -140,6 +158,18 @@ pub async fn run(args: &[String]) -> i32 {
         return 2;
     };
 
+    if show && export.is_some() {
+        eprintln!("replay: choose --show or --export");
+        return 2;
+    }
+    if let Some(out) = export
+        && let (Ok(source), Ok(destination)) =
+            (std::fs::canonicalize(path), std::fs::canonicalize(out))
+        && source == destination
+    {
+        eprintln!("replay: choose an output path separate from the input recipe");
+        return 2;
+    }
     // A bare document id replays that document's own journal — the whole point
     // of journaling by default is that you never had to keep a recipe file.
     let src = match resolve_source(path, home) {
@@ -164,7 +194,7 @@ pub async fn run(args: &[String]) -> i32 {
     if recipe.torn_tail {
         eprintln!("replay: ignored an incomplete final journal line");
     }
-    match drive(recipe, home, show).await {
+    match drive(recipe, home, show, export).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("replay: {e}");
@@ -174,7 +204,12 @@ pub async fn run(args: &[String]) -> i32 {
 }
 
 /// Build the in-process tool server and run every step in order.
-async fn drive(recipe: ParsedJournal, home: Option<&str>, show: bool) -> Result<(), String> {
+async fn drive(
+    recipe: ParsedJournal,
+    home: Option<&str>,
+    show: bool,
+    export: Option<&str>,
+) -> Result<(), String> {
     // `--home` roots an isolated store for the run; otherwise the ambient
     // ATELIER_HOME (or the default) is where the rebuild lands.
     let studio = match home {
@@ -184,7 +219,9 @@ async fn drive(recipe: ParsedJournal, home: Option<&str>, show: bool) -> Result<
     if show {
         return show_session(&recipe, &studio).await;
     }
-    run_atomic_session(&recipe, &studio).await.map(|_| ())
+    run_atomic_session(&recipe, &studio, export)
+        .await
+        .map(|_| ())
 }
 
 /// `--show`: replay in a private generation that is never published, printing
@@ -193,8 +230,7 @@ async fn show_session(recipe: &ParsedJournal, studio: &Studio) -> Result<(), Str
     let _store_lock = studio.lock_store_exclusive()?;
     studio.cleanup_stale_transactions()?;
     let transaction = studio.begin_transaction(None)?;
-    let staged = Atelier::with_studio(transaction.studio().clone());
-    match run_session(recipe, &staged, true).await {
+    match run_session(recipe, &transaction, true).await {
         // The reader closed the pager or pipe: stop without complaint.
         Err(error) if error == OUTPUT_CLOSED => return Ok(()),
         other => other?,
@@ -209,14 +245,16 @@ async fn show_session(recipe: &ParsedJournal, studio: &Studio) -> Result<(), Str
 /// Replay into one private generation, then publish the completed document.
 ///
 /// The outer store lock protects transaction cleanup and the final publication
-/// from other processes. Per-step dispatch still uses its normal transaction
-/// path, but those commits are visible only inside this outer generation.
-async fn run_atomic_session(recipe: &ParsedJournal, studio: &Studio) -> Result<String, String> {
+/// from other processes, including export of the newly minted document.
+async fn run_atomic_session(
+    recipe: &ParsedJournal,
+    studio: &Studio,
+    export: Option<&str>,
+) -> Result<String, String> {
     let _store_lock = studio.lock_store_exclusive()?;
     studio.cleanup_stale_transactions()?;
     let transaction = studio.begin_transaction(None)?;
-    let staged = Atelier::with_studio(transaction.studio().clone());
-    let minted = run_session(recipe, &staged, false)
+    let minted = run_session(recipe, &transaction, false)
         .await
         .map_err(|error| format!("{error}; no replayed document was published"))?;
 
@@ -233,10 +271,27 @@ async fn run_atomic_session(recipe: &ParsedJournal, studio: &Studio) -> Result<S
         "replay: {} step(s) committed atomically",
         recipe.entries.len()
     );
+    if let Some(path) = export {
+        studio
+            .doc_export(
+                &minted,
+                atelier_studio::ExportOp::Anim,
+                path,
+                None,
+                None,
+                Some(atelier_studio::AnimationFormat::Gif),
+                None,
+                None,
+            )
+            .map_err(|error| {
+                format!("document {minted} was saved, GIF export to '{path}' failed: {error}")
+            })?;
+        eprintln!("replay: exported {path}");
+    }
     Ok(minted)
 }
 
-/// The dispatch loop: one `dispatch` per step, in recipe order, against an
+/// Apply each step in recipe order against an
 /// isolated store. Returns the newly minted document id for publication.
 ///
 /// Recorded document ids never reach the server verbatim: `doc_new` always
@@ -244,13 +299,14 @@ async fn run_atomic_session(recipe: &ParsedJournal, studio: &Studio) -> Result<S
 /// run actually received.
 async fn run_session(
     recipe: &ParsedJournal,
-    atelier: &Atelier,
+    stage: &StoreTransaction,
     show: bool,
 ) -> Result<String, String> {
     if !show {
         eprintln!("== replaying journal");
     }
 
+    let mut session = server::ReplaySession::new(stage);
     let mut identity: Option<(String, String)> = None;
     for (idx, step) in recipe.entries.iter().enumerate() {
         let mut args = step.args.clone();
@@ -269,10 +325,7 @@ async fn run_session(
             }
             None
         };
-        let result = match atelier
-            .dispatch(step.tool, Value::Object(args), "replay")
-            .await
-        {
+        let result = match session.apply(step.tool, args) {
             Ok(result) => result,
             // Protocol error (malformed args) — recipe parsing already rejects
             // unknown tools. A recipe is a narrative, so the first failed step
@@ -292,7 +345,7 @@ async fn run_session(
                 .map(|(_, minted)| minted.clone())
                 .or_else(|| minted_id(&result));
             if let Some(doc_id) = doc_id
-                && !emit(&shown_step(atelier, &doc_id, idx, step, &result).await)
+                && !emit(&shown_step(session.reader(), &doc_id, idx, step, &result).await)
             {
                 return Err(OUTPUT_CLOSED.into());
             }
@@ -300,11 +353,10 @@ async fn run_session(
             print_step(idx, step, &summary);
         }
         if is_error {
-            return Err(format!(
-                "step {} ({}) failed: {summary}",
-                idx + 1,
-                step.tool
-            ));
+            let detail = server::result_json(&result)
+                .and_then(|payload| payload["error"].as_str().map(str::to_owned))
+                .unwrap_or(summary);
+            return Err(format!("step {} ({}) failed: {detail}", idx + 1, step.tool));
         }
 
         // Map recorded id → minted id so every later step follows this run's
@@ -323,9 +375,7 @@ async fn run_session(
         }
     }
 
-    identity
-        .map(|(_, minted)| minted)
-        .ok_or_else(|| "recipe completed without creating a document".into())
+    session.finish()
 }
 
 /// Remove the concrete id stamped into the recorded `doc_new` arguments. The
@@ -613,7 +663,7 @@ mod tests {
         .unwrap();
         let studio = Studio::with_home(home.clone());
         let transaction = studio.begin_transaction(None).unwrap();
-        let staged = Atelier::with_studio(transaction.studio().clone());
+        let mut staged = server::ReplaySession::new(&transaction);
         let mut minted = String::new();
         let mut shown = String::new();
         for (idx, step) in recipe.entries.iter().enumerate() {
@@ -623,14 +673,11 @@ mod tests {
             } else {
                 args.insert("doc_id".into(), json!(minted));
             }
-            let result = staged
-                .dispatch(step.tool, Value::Object(args), "test")
-                .await
-                .unwrap();
+            let result = staged.apply(step.tool, args).unwrap();
             if idx == 0 {
                 minted = minted_id(&result).unwrap();
             }
-            shown.push_str(&shown_step(&staged, &minted, idx, step, &result).await);
+            shown.push_str(&shown_step(staged.reader(), &minted, idx, step, &result).await);
         }
         let ink = "\x1b[48;2;16;32;48m  ";
         assert_eq!(
@@ -647,7 +694,7 @@ mod tests {
             "a translucent pixel shows its colour"
         );
         drop(transaction);
-        drive(recipe, Some(home.to_string_lossy().as_ref()), true)
+        drive(recipe, Some(home.to_string_lossy().as_ref()), true, None)
             .await
             .unwrap();
         assert_eq!(Studio::with_home(home.clone()).list_docs()["count"], 0);
@@ -664,7 +711,7 @@ mod tests {
         ))
         .unwrap();
 
-        drive(recipe, Some(home.to_string_lossy().as_ref()), false)
+        drive(recipe, Some(home.to_string_lossy().as_ref()), false, None)
             .await
             .unwrap();
 
@@ -684,6 +731,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replay_guards_observe_prior_mutations_and_read_steps_stay_out_of_the_journal() {
+        let dir =
+            std::env::temp_dir().join(format!("atelier-replay-guards-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let studio = Studio::with_docs_dir(dir.clone());
+        let source = [
+            json!({"name": "doc_new", "arguments": {"name": "guarded", "width": 2, "height": 2, "doc_id": RECORDED_ID}}),
+            json!({"name": "doc_font", "arguments": {"op": "get", "doc_id": RECORDED_ID}}),
+            json!({"name": "doc_layer", "arguments": {"op": "add", "name": "ink", "doc_id": RECORDED_ID, "expected_revision": 1}}),
+        ].map(|step| format!("{step}\n")).concat();
+        let recipe = parse_journal(&source).unwrap();
+        let id = run_atomic_session(&recipe, &studio, None).await.unwrap();
+        assert_eq!(studio.document_revision(&id).unwrap(), 2);
+        let journal = studio.journal(&id).unwrap();
+        assert_eq!(journal.len(), 2);
+        assert_eq!(journal[1].tool, ToolName::DocLayer);
+        assert!(!journal[1].args.contains_key("expected_revision"));
+        let mut stale = recipe;
+        stale.entries[2]
+            .args
+            .insert("expected_revision".into(), json!(0));
+        let error = run_atomic_session(&stale, &studio, None).await.unwrap_err();
+        assert!(error.contains("current revision is 1"), "{error}");
+        assert_eq!(studio.list_docs()["count"], 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn failed_recipe_publishes_none_of_its_steps() {
         let dir = std::env::temp_dir().join(format!(
             "atelier-replay-atomic-failure-test-{}",
@@ -697,7 +772,9 @@ mod tests {
         ))
         .unwrap();
 
-        let error = run_atomic_session(&recipe, &studio).await.unwrap_err();
+        let error = run_atomic_session(&recipe, &studio, None)
+            .await
+            .unwrap_err();
 
         assert!(error.contains("step 2 (doc_draw) failed"), "{error}");
         assert!(
@@ -833,10 +910,14 @@ mod tests {
         let recipe = parse_journal(&journal).unwrap();
         assert!(recipe.entries.len() >= 7, "the journal drives the rebuild");
         let studio_b = Studio::with_docs_dir(dir_b.clone());
-        let committed_id = run_atomic_session(&recipe, &studio_b).await.unwrap();
+        let committed_id = run_atomic_session(&recipe, &studio_b, None).await.unwrap();
         let replayed_docs = studio_b.list_docs();
         let replay_id = replayed_docs["documents"][0]["doc_id"].as_str().unwrap();
         assert_eq!(committed_id, replay_id);
+        let rebuilt =
+            std::fs::read_to_string(dir_b.join(replay_id).join(atelier_studio::JOURNAL_FILE))
+                .unwrap();
+        assert_eq!(rebuilt, journal.replace(doc_id, replay_id));
         assert_eq!(
             studio_b.document_revision(replay_id).unwrap(),
             recipe.entries.len() as u64,

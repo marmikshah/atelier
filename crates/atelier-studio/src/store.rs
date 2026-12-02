@@ -68,6 +68,23 @@ pub(crate) fn read_bounded_utf8(
     String::from_utf8(bytes).map_err(|error| format!("{label} is not UTF-8: {error}"))
 }
 
+pub(crate) fn read_revision(path: &Path) -> Result<u64, String> {
+    let source = read_bounded_utf8(path, REVISION_FILE, MAX_REVISION_BYTES)?;
+    let digits = source.strip_suffix('\n').unwrap_or(&source);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(format!(
+            "revision '{}' must contain one unsigned decimal integer",
+            path.display()
+        ));
+    }
+    digits.parse::<u64>().map_err(|error| {
+        format!(
+            "revision '{}' is outside the u64 range: {error}",
+            path.display()
+        )
+    })
+}
+
 pub(crate) fn parse_journal_file(
     id: &str,
     path: &std::path::Path,
@@ -188,20 +205,42 @@ impl Studio {
 
     fn lock_store(&self, exclusive: bool) -> Result<StoreLock, String> {
         let path = self.docs_dir.join(".store.lock");
-        let file = fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .map_err(|error| format!("cannot open store lock {}: {error}", path.display()))?;
-        if exclusive {
-            fs4::FileExt::lock(&file)
-        } else {
-            fs4::FileExt::lock_shared(&file)
+        loop {
+            let file = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(&path)
+                .map_err(|error| format!("cannot open store lock {}: {error}", path.display()))?;
+            if exclusive {
+                fs4::FileExt::lock(&file)
+            } else {
+                fs4::FileExt::lock_shared(&file)
+            }
+            .map_err(|error| format!("cannot lock document store: {error}"))?;
+            // Uninstall can unlink an empty store's lock while a waiter has
+            // the old inode open. Reopen it before entering the new store.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let held = file.metadata().map_err(|error| error.to_string())?;
+                let named = match fs::symlink_metadata(&path) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    result => result.map_err(|error| error.to_string())?,
+                };
+                if !named.file_type().is_file() {
+                    return Err(format!(
+                        "store lock {} must be a regular file",
+                        path.display()
+                    ));
+                }
+                if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
+                    continue;
+                }
+            }
+            return Ok(StoreLock { file });
         }
-        .map_err(|error| format!("cannot lock document store: {error}"))?;
-        Ok(StoreLock { file })
     }
 
     /// Hold a shared store lock until the returned guard is dropped.
@@ -331,30 +370,8 @@ impl Studio {
             return Err(format!("no document '{id}'"));
         }
         let path = self.doc_dir(id).join(REVISION_FILE);
-        match fs::symlink_metadata(&path) {
-            Err(error) => {
-                return Err(format!(
-                    "cannot inspect revision for document '{id}': {error}"
-                ));
-            }
-            Ok(metadata) if !metadata.file_type().is_file() => {
-                return Err(format!(
-                    "revision for document '{id}' must be a regular file (symlinks are refused)"
-                ));
-            }
-            Ok(_) => {}
-        }
-        let source = read_bounded_utf8(&path, REVISION_FILE, MAX_REVISION_BYTES)
-            .map_err(|error| format!("invalid revision for document '{id}': {error}"))?;
-        let digits = source.strip_suffix('\n').unwrap_or(&source);
-        if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(format!(
-                "invalid revision for document '{id}': expected one unsigned decimal integer"
-            ));
-        }
-        digits.parse::<u64>().map_err(|error| {
-            format!("invalid revision for document '{id}': expected a u64 integer ({error})")
-        })
+        read_revision(&path)
+            .map_err(|error| format!("invalid revision for document '{id}': {error}"))
     }
 
     /// Replace a staged document's revision without following caller-controlled
@@ -616,10 +633,8 @@ impl Studio {
             }
             Ok(metadata) => {
                 let parsed = parse_journal_file(id, &path)?;
-                if parsed.torn_tail {
-                    return Err(format!(
-                        "journal for '{id}' has an incomplete final line; run `atelier library verify` and repair it before editing"
-                    ));
+                if tool != ToolName::DocNew || parsed.torn_tail {
+                    parsed.require_editable()?;
                 }
                 (parsed.entries, metadata.len())
             }
@@ -643,7 +658,7 @@ impl Studio {
             ));
         }
 
-        let line = crate::journal::encode_entry(&entry, id)?;
+        let line = entry.encode(id)?;
         let line_bytes = u64::try_from(line.len()).unwrap_or(u64::MAX);
         if existing_bytes > MAX_JOURNAL_BYTES.saturating_sub(line_bytes) {
             return Err(format!(

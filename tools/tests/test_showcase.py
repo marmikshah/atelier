@@ -42,6 +42,57 @@ class ShowcaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("all 1 replays match", result.stdout)
 
+    def test_replay_exports_the_new_document_in_a_populated_store(self):
+        binary = showcase.ROOT / "target/debug/atelier"
+        home = self.root / "populated store"
+        other = showcase.atelier_call(
+            binary, home, "doc_new", {"name": "other", "width": 12, "height": 12}
+        )
+        gif = self.root / "new art.gif"
+        showcase.replay_gif(
+            binary,
+            self.matrix / "replays/fixture/tiny.recipe",
+            home,
+            gif,
+            self.root / "replay.log",
+        )
+        self.assertEqual(
+            gif.read_bytes(), (self.matrix / "gifs/fixture/tiny.gif").read_bytes()
+        )
+        documents = showcase.atelier_call(binary, home, "list_docs", {})["documents"]
+        self.assertEqual(len(documents), 2)
+        self.assertIn(other["doc_id"], [doc["doc_id"] for doc in documents])
+
+    def test_replay_export_rejects_invalid_flags_and_preserves_output_on_step_failure(
+        self,
+    ):
+        binary = showcase.ROOT / "target/debug/atelier"
+        recipe = self.matrix / "replays/fixture/tiny.recipe"
+        home = self.root / "store"
+        gif = self.root / "old.gif"
+        gif.write_bytes(b"previous animation")
+        command = [str(binary), "replay", str(recipe), "--home", str(home)]
+        for options in [
+            ["--export"],
+            ["--export", "sprite.json"],
+            ["--show", "--export", str(gif)],
+            ["--export", str(gif), "--export", str(gif)],
+        ]:
+            result = subprocess.run(command + options, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertFalse(home.exists())
+        steps = [json.loads(line) for line in recipe.read_text().splitlines()]
+        steps[1]["arguments"]["op"] = "invalid"
+        recipe.write_text("".join(json.dumps(step) + "\n" for step in steps))
+        result = subprocess.run(
+            command + ["--export", str(gif)], capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(gif.read_bytes(), b"previous animation")
+        self.assertEqual(
+            showcase.atelier_call(binary, home, "list_docs", {})["count"], 0
+        )
+
     def test_artwork_mismatch_fails_without_replacing_the_recorded_artifact(self):
         gif = self.matrix / "gifs/fixture/tiny.gif"
         changed = gif.read_bytes() + b"changed"

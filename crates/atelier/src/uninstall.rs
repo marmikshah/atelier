@@ -19,8 +19,7 @@ Remove atelier's MCP server from Claude Code and Codex, the daemon, the
 installed agent skills, the PATH line the installer added, and this binary.
 Shows the plan and asks for confirmation first.
 
-  --documents  also delete the global document store (ATELIER_HOME or
-               ~/.atelier) — your artwork; never implied
+  --documents  also delete Atelier artwork under ATELIER_HOME or ~/.atelier
   --yes, -y    skip the confirmation prompt";
 
 /// Ends every line install.sh adds to a shell profile, so this can find them.
@@ -169,7 +168,10 @@ fn plan(places: Places, store: &Path, remove_documents: bool) -> Plan {
         .into_iter()
         .filter(|dir| dir.is_dir())
         .collect();
-    let store_exists = store.is_dir();
+    let real_dir = |path: &Path| {
+        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
+    };
+    let store_exists = real_dir(store) && real_dir(&store.join("documents"));
     Plan {
         agents: places.agents,
         daemon_unit: places.daemon_unit.filter(|unit| unit.is_file()),
@@ -291,7 +293,14 @@ fn apply(plan: &Plan, cargo_bin: Option<&Path>) -> (Vec<String>, Vec<String>) {
         record(remove_profile_lines(profile));
     }
     if let Some(store) = &plan.documents {
-        record(remove_dir("documents", store));
+        record(
+            atelier_studio::Studio::remove_owned_documents(store).map(|count| {
+                format!(
+                    "{count} Atelier documents under {}",
+                    store.join("documents").display()
+                )
+            }),
+        );
     }
     // Last, so a failure above still leaves a binary to retry with.
     if let Some(binary) = &plan.binary {
@@ -329,8 +338,8 @@ fn describe(plan: &Plan) -> String {
     }
     if let Some(store) = &plan.documents {
         lines.push(format!(
-            "  documents: {} — your artwork, permanently",
-            store.display()
+            "  documents: Atelier artwork under {} (permanently)",
+            store.join("documents").display()
         ));
     }
     if let Some(store) = &plan.kept_documents {

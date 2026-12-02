@@ -33,6 +33,31 @@ fn library_verify_emits_json_and_uses_failure_status_for_corruption() {
     let created = studio.doc_new("integrity", 8, 8).unwrap();
     let id = created["doc_id"].as_str().unwrap();
 
+    let journal = studio.documents_dir().join(id).join("doc.recipe");
+    for body in [None, Some(""), Some("unfinished")] {
+        if let Some(body) = body {
+            std::fs::write(&journal, body).unwrap();
+        }
+        let broken = verify(&home);
+        assert_eq!(broken.status.code(), Some(1));
+        let report: Value = serde_json::from_slice(&broken.stdout).unwrap();
+        assert_eq!(report["ok"], false);
+        assert!(
+            report["issues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|issue| issue["component"] == "doc.recipe" && issue["severity"] == "error")
+        );
+    }
+    std::fs::remove_file(journal).unwrap();
+    studio
+        .journal_append(
+            id,
+            atelier_studio::ToolName::DocNew,
+            &serde_json::json!({"doc_id": id, "name": "integrity", "width": 8, "height": 8}),
+        )
+        .unwrap();
     let clean = verify(&home);
     assert!(
         clean.status.success(),

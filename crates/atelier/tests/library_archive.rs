@@ -71,6 +71,13 @@ fn library_archive_round_trips_and_requires_confirmed_replacement() {
     let created = source.doc_new("hero", 11, 7).expect("create source");
     let id = created["doc_id"].as_str().expect("document id").to_string();
     source
+        .journal_append(
+            &id,
+            atelier_studio::ToolName::DocNew,
+            &serde_json::json!({"doc_id": id, "name": "hero", "width": 11, "height": 7}),
+        )
+        .unwrap();
+    source
         .set_document_revision(&id, 7)
         .expect("mark source revision");
 
@@ -161,7 +168,16 @@ fn library_archive_round_trips_and_requires_confirmed_replacement() {
         String::from_utf8_lossy(&replaced.stderr)
     );
     assert_eq!(json_report(&replaced)["replaced"], true);
-    assert_eq!(restored.document_revision(&id).unwrap(), 7);
+    assert_eq!(json_report(&replaced)["revision"], 100);
+    assert_eq!(restored.document_revision(&id).unwrap(), 100);
+    for stale in [7, 99] {
+        let attempted = atelier(&["call".into(), "doc_draw".into(),
+            serde_json::json!({"doc_id": id, "expected_revision": stale, "op":"rect", "layer":0, "frame":0, "x0":0, "y0":0, "x1":1, "y1":1, "color":"#ffffff"}).to_string(),
+            "--home".into(), path_arg(&restored_home)], &ambient_home);
+        assert_eq!(attempted.status.code(), Some(1));
+        assert_eq!(json_report(&attempted)["code"], "revision_conflict");
+    }
+    assert_eq!(restored.document_revision(&id).unwrap(), 100);
     assert!(!ambient_home.join("documents").join(&id).exists());
 }
 

@@ -88,6 +88,7 @@ USAGE:
                                   own journal (every document records one)
             [--show]              save nothing; print each step with its layer name
                                   and the pixels it changed, in terminal colour
+            [--export FILE.gif]   save the rebuilt animation at 4× scale
             [--home DIR]          run against an isolated ATELIER_HOME
     atelier call <tool> ['<json>' | --file PATH | --stdin]
             [--home DIR] [--image-out PATH]
@@ -144,16 +145,36 @@ fn skills_cmd(args: &[String]) -> i32 {
     match args.first().map(String::as_str) {
         // Write each SKILL.md for the selected agent(s) into <dir>/<name>/SKILL.md.
         Some("install") => {
-            if flag_value(args, "--dir").is_some() && flag_value(args, "--for").is_some() {
-                eprintln!("atelier: --dir and --for are mutually exclusive");
-                return 2;
+            const USAGE: &str =
+                "usage: atelier skills install [--for claude|codex|cursor|all | --dir DIR]";
+            let options = &args[1..];
+            if options
+                .iter()
+                .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+            {
+                println!("{USAGE}");
+                return 0;
             }
-            let dirs: Vec<std::path::PathBuf> = if let Some(dir) = flag_value(args, "--dir") {
-                vec![std::path::PathBuf::from(dir)]
+            let (flag, value) = match options {
+                [] => ("--for", "claude"),
+                [flag, value]
+                    if matches!(flag.as_str(), "--for" | "--dir")
+                        && !value.is_empty()
+                        && !value.starts_with('-') =>
+                {
+                    (flag.as_str(), value.as_str())
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return 2;
+                }
+            };
+            let dirs: Vec<std::path::PathBuf> = if flag == "--dir" {
+                vec![std::path::PathBuf::from(value)]
             } else {
                 // Agent skills dirs, not near the document store.
                 let home = service::home().unwrap_or_else(|| std::path::PathBuf::from("."));
-                match flag_value(args, "--for").unwrap_or("claude") {
+                match value {
                     "all" => SKILL_TARGETS
                         .iter()
                         .filter_map(|target| skill_target_root(target, &home))
