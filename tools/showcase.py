@@ -76,31 +76,22 @@ def atelier_call(binary, home, tool, args):
 
 
 def replay_gif(binary, recipe, home, gif, log_path):
-    """Replay one recipe and export its sole document at the showcase scale."""
+    """Rebuild and export the document minted by this replay at showcase scale."""
     with log_path.open("w") as log:
         subprocess.run(
-            [str(binary), "replay", str(recipe), "--home", str(home)],
+            [
+                str(binary),
+                "replay",
+                str(recipe),
+                "--home",
+                str(home),
+                "--export",
+                str(gif),
+            ],
             check=True,
             stdout=log,
             stderr=subprocess.STDOUT,
         )
-    documents = atelier_call(binary, home, "list_docs", {})["documents"]
-    if len(documents) != 1:
-        raise RuntimeError(
-            f"{recipe}: replay created {len(documents)} documents, expected one"
-        )
-    atelier_call(
-        binary,
-        home,
-        "doc_export",
-        {
-            "doc_id": documents[0]["doc_id"],
-            "op": "anim",
-            "format": "gif",
-            "scale": 4,
-            "out_path": str(gif),
-        },
-    )
 
 
 def showcase_matrix(root):

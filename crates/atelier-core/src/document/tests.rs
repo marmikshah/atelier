@@ -2397,3 +2397,65 @@ fn structural_ops_keep_cel_and_tag_invariants() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[test]
+fn sheet_sidecar_collisions_and_blocked_destinations_preserve_both_outputs() {
+    let dir = std::env::temp_dir().join(format!("atelier-sidecar-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let d = Document::new("pair", 1, 1);
+    for standard in [false, true] {
+        let export = |path: &std::path::Path| {
+            if standard {
+                d.export_sheet_std_with_color_mode(path, 1, PngColorMode::Rgba)
+            } else {
+                d.export_sheet_with_color_mode(path, 1, PngColorMode::Rgba)
+            }
+        };
+        for name in ["sprite.json", "sprite.JSON"] {
+            let path = dir.join(name);
+            std::fs::write(&path, "keep").unwrap();
+            assert!(export(&path).unwrap_err().contains("sidecar"));
+            assert_eq!(std::fs::read(&path).unwrap(), b"keep");
+            std::fs::remove_file(path).unwrap();
+        }
+        let png = dir.join("sprite.png");
+        let json = png.with_extension("json");
+        std::fs::write(&png, "previous PNG").unwrap();
+        std::fs::create_dir(&json).unwrap();
+        assert!(export(&png).is_err());
+        assert_eq!(std::fs::read(&png).unwrap(), b"previous PNG");
+        assert!(json.is_dir());
+        std::fs::remove_dir(&json).unwrap();
+        std::fs::hard_link(&png, &json).unwrap();
+        assert!(export(&png).is_err());
+        assert_eq!(std::fs::read(&json).unwrap(), b"previous PNG");
+        std::fs::remove_file(&json).unwrap();
+        std::fs::remove_file(&png).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn concurrent_sheet_exports_publish_matching_image_and_metadata() {
+    let dir = std::env::temp_dir().join(format!("atelier-sheet-race-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
+    let png = dir.join("sprite.png");
+    let start = std::sync::Barrier::new(8);
+    std::thread::scope(|threads| {
+        for width in 1..=8 {
+            let (png, start) = (&png, &start);
+            threads.spawn(move || {
+                let d = Document::new("race", width, 2);
+                start.wait();
+                d.export_sheet_with_color_mode(png, 1, PngColorMode::Rgba)
+                    .unwrap();
+            });
+        }
+    });
+    let metadata: Value =
+        serde_json::from_slice(&std::fs::read(png.with_extension("json")).unwrap()).unwrap();
+    assert_eq!(metadata["frame_w"], image::image_dimensions(png).unwrap().0);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    std::fs::remove_dir_all(dir).unwrap();
+}

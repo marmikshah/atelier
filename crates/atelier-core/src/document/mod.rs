@@ -29,6 +29,7 @@ mod font;
 mod fx;
 mod operation;
 mod palette;
+mod publication;
 mod region;
 mod render;
 mod timeline;

@@ -217,3 +217,26 @@ fn connect_refuses_unknown_and_missing_agents() {
         "only the named agent is touched"
     );
 }
+
+#[test]
+fn skills_install_help_and_usage_errors_leave_the_machine_untouched() {
+    let machine = Machine::new("skills-help");
+    let dir = machine.path("custom skills");
+    for help in ["--help", "-h"] {
+        let output = machine.atelier(&["skills", "install", help, "--dir", dir.to_str().unwrap()]);
+        assert_ok(&output);
+        assert!(String::from_utf8_lossy(&output.stdout).contains("skills install"));
+    }
+    for args in [
+        vec!["--dir"],
+        vec!["--unknown"],
+        vec!["--for", "--dir"],
+        vec!["--dir", dir.to_str().unwrap(), "--for", "all"],
+    ] {
+        let mut command = vec!["skills", "install"];
+        command.extend(args);
+        assert_eq!(machine.atelier(&command).status.code(), Some(2));
+    }
+    assert!(!dir.exists());
+    assert!(!machine.path(".claude/skills").exists());
+}

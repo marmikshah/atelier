@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::raster;
 
-use super::Document;
+use super::{Document, publication::ExportStage};
 
 /// PNG channel layout. RGB exports require a fully opaque rendered sheet.
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -66,6 +66,28 @@ fn save_sheet_png(sheet: &RgbaImage, out: &Path, color_mode: PngColorMode) -> Re
     writer.finish().map_err(|e| e.to_string())
 }
 
+fn publish_sheet(
+    sheet: &RgbaImage,
+    out: &Path,
+    color_mode: PngColorMode,
+    metadata: &Value,
+) -> Result<(), String> {
+    if out
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    {
+        return Err("sheet output collides with its JSON sidecar".into());
+    }
+    let stage = ExportStage::new(out)
+        .map_err(|error| format!("cannot stage '{}': {error}", out.display()))?;
+    save_sheet_png(sheet, &stage.path("sheet.png"), color_mode)?;
+    let metadata = serde_json::to_vec_pretty(metadata).map_err(|error| error.to_string())?;
+    std::fs::write(stage.path("sheet.json"), metadata).map_err(|error| error.to_string())?;
+    stage
+        .publish_sheet(out, &out.with_extension("json"))
+        .map_err(|error| format!("cannot publish '{}': {error}", out.display()))
+}
+
 impl Document {
     /// Render the horizontal spritesheet image (every frame side by side,
     /// nearest-neighbour scaled). Returns `(sheet, frame_w, frame_h)`, or an
@@ -101,7 +123,6 @@ impl Document {
     ) -> Result<Value, String> {
         let n = self.meta.frames.len();
         let (sheet, fw, fh) = self.sheet_image(scale)?;
-        save_sheet_png(&sheet, out, color_mode)?;
         let frames: Vec<Value> = self
             .meta
             .frames
@@ -125,12 +146,7 @@ impl Document {
             "count": n, "frames": frames, "tags": tags, "palette": self.meta.palette,
             "color_mode": color_mode, "format": color_mode.pixel_format(),
         });
-        let mp = out.with_extension("json");
-        std::fs::write(
-            &mp,
-            serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        publish_sheet(&sheet, out, color_mode, &meta)?;
         Ok(meta)
     }
 
@@ -143,7 +159,6 @@ impl Document {
         color_mode: PngColorMode,
     ) -> Result<Value, String> {
         let (sheet, fw, fh) = self.sheet_image(scale)?;
-        save_sheet_png(&sheet, out, color_mode)?;
         let stem = out
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
@@ -184,15 +199,10 @@ impl Document {
                 "frameTags": frame_tags,
             },
         });
-        let mp = out.with_extension("json");
-        std::fs::write(
-            &mp,
-            serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
+        publish_sheet(&sheet, out, color_mode, &meta)?;
         Ok(json!({
             "path": out.to_string_lossy(),
-            "meta_path": mp.to_string_lossy(),
+            "meta_path": out.with_extension("json").to_string_lossy(),
             "meta_format": "standard",
             "count": self.meta.frames.len(),
             "frame_w": fw,
@@ -243,8 +253,11 @@ impl Document {
             }
         };
         let mut lab = raster::PaletteLab::new(&global);
-        let file = std::fs::File::create(out).map_err(|e| e.to_string())?;
-        let mut enc = GifEncoder::new(std::io::BufWriter::new(file));
+        let stage = ExportStage::new(out).map_err(|error| error.to_string())?;
+        let staged = stage.path("animation.gif");
+        let file = std::fs::File::create_new(&staged).map_err(|error| error.to_string())?;
+        let mut writer = std::io::BufWriter::new(file);
+        let mut enc = GifEncoder::new(&mut writer);
         enc.set_repeat(Repeat::Infinite)
             .map_err(|e| e.to_string())?;
         for &f in &seq {
@@ -274,6 +287,12 @@ impl Document {
             enc.encode_frame(Frame::from_parts(img, 0, 0, delay))
                 .map_err(|e| e.to_string())?;
         }
+        drop(enc); // Finish the GIF trailer before flushing and publishing the file.
+        std::io::Write::flush(&mut writer).map_err(|error| error.to_string())?;
+        drop(writer);
+        stage
+            .publish_file(&staged, out)
+            .map_err(|error| error.to_string())?;
         Ok(seq.len())
     }
 

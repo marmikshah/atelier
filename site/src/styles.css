@@ -764,6 +764,26 @@ kbd {
   color: var(--cyan);
 }
 
+.replay-command {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.replay-command input {
+  flex: 1 1 30ch;
+  min-width: 0;
+  padding: 6px 8px;
+  font-family: var(--mono);
+  font-size: 16px;
+}
+.replay-command.compact {
+  display: inline-flex;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+
 .colophon {
   display: flex;
   flex-wrap: wrap;

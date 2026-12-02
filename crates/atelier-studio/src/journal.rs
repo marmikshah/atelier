@@ -32,26 +32,25 @@ impl JournalEntry {
     pub fn new(tool: ToolName, args: Map<String, Value>) -> Self {
         Self { tool, args }
     }
-}
 
-/// One call record, newline-terminated. The call must target `id`, the
-/// document whose recipe it is appended to.
-pub fn encode_entry(entry: &JournalEntry, id: &str) -> Result<String, String> {
-    if let Some(target) = entry.args.get("doc_id")
-        && target != id
-    {
-        return Err(format!(
-            "refusing to journal a call for another document: doc_id {target}"
-        ));
+    /// Render one newline-terminated record for this document's journal.
+    pub fn encode(&self, id: &str) -> Result<String, String> {
+        if let Some(target) = self.args.get("doc_id")
+            && target != id
+        {
+            return Err(format!(
+                "refusing to journal a call for another document: doc_id {target}"
+            ));
+        }
+        if !self.tool.is_recipe_step() {
+            return Err(format!("'{}' is not a recipe step", self.tool));
+        }
+        let arguments = serde_json::to_string(&self.args).map_err(|error| error.to_string())?;
+        Ok(format!(
+            "{{\"name\":\"{}\",\"arguments\":{arguments}}}\n",
+            self.tool
+        ))
     }
-    if !entry.tool.is_recipe_step() {
-        return Err(format!("'{}' is not a recipe step", entry.tool));
-    }
-    let arguments = serde_json::to_string(&entry.args).map_err(|error| error.to_string())?;
-    Ok(format!(
-        "{{\"name\":\"{}\",\"arguments\":{arguments}}}\n",
-        entry.tool
-    ))
 }
 
 /// Read one call line. Only the two MCP call fields are accepted, so a stray
@@ -144,6 +143,18 @@ pub fn validate_journal(entries: &[JournalEntry]) -> Result<(), String> {
 pub struct ParsedJournal {
     pub entries: Vec<JournalEntry>,
     pub torn_tail: bool,
+}
+
+impl ParsedJournal {
+    pub(crate) fn require_editable(&self) -> Result<(), String> {
+        if self.torn_tail {
+            return Err("document journal has an incomplete final line".into());
+        }
+        if self.entries.is_empty() {
+            return Err("document has no complete recipe (journal must start with doc_new)".into());
+        }
+        Ok(())
+    }
 }
 
 /// Parse a recipe for store reads and external replay. An empty recipe has no
@@ -248,7 +259,7 @@ mod tests {
                    "x": 12, "frame": 0, "layer": 3, "replace": true}),
         );
         assert_eq!(
-            encode_entry(&grid, ID).unwrap(),
+            grid.encode(ID).unwrap(),
             format!(
                 "{{\"name\":\"doc_paint_grid\",\"arguments\":{{\"doc_id\":\"{ID}\",\"frame\":0,\"layer\":3,\"legend\":{{\"K\":0}},\"replace\":true,\"rows\":[\".KK.\",\"K  K\"],\"x\":12,\"y\":2}}}}\n"
             )
@@ -258,17 +269,21 @@ mod tests {
             json!({"doc_id": ID, "name": "glass back", "op": "rename", "index": 0}),
         );
         assert_eq!(
-            encode_entry(&layer, ID).unwrap(),
+            layer.encode(ID).unwrap(),
             format!(
                 "{{\"name\":\"doc_layer\",\"arguments\":{{\"doc_id\":\"{ID}\",\"index\":0,\"name\":\"glass back\",\"op\":\"rename\"}}}}\n"
             )
         );
         assert!(
-            encode_entry(&entry(ToolName::DocDraw, json!({"doc_id": OTHER})), ID).is_err(),
+            entry(ToolName::DocDraw, json!({"doc_id": OTHER}))
+                .encode(ID)
+                .is_err(),
             "a call for another document is never written"
         );
         assert!(
-            encode_entry(&entry(ToolName::DocLook, json!({"doc_id": ID})), ID).is_err(),
+            entry(ToolName::DocLook, json!({"doc_id": ID}))
+                .encode(ID)
+                .is_err(),
             "a read is never written"
         );
     }
@@ -311,7 +326,7 @@ mod tests {
         ];
         let mut source = String::new();
         for call in &calls {
-            source.push_str(&encode_entry(call, ID).unwrap());
+            source.push_str(&call.encode(ID).unwrap());
         }
         assert_eq!(source.lines().count(), calls.len(), "one line per call");
         let recipe = parse_journal(&source).unwrap();

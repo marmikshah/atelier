@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::atomic_rename::rename_no_replace;
-use super::store::{parse_journal_file, read_bounded_utf8};
+use super::store::{parse_journal_file, read_bounded_utf8, read_revision};
 use super::{CommitOutcome, JOURNAL_FILE, REVISION_FILE, Studio};
 
 const ARCHIVE_MAGIC: &[u8; 8] = b"ATLRPACK";
@@ -31,7 +31,6 @@ const MAX_ARCHIVE_ENTRIES: usize = 100_000;
 const MAX_ARCHIVE_PATH_BYTES: usize = 255;
 const MAX_ARCHIVE_CHECKPOINTS: usize = 32;
 const MAX_CHECKPOINT_LABEL_BYTES: u64 = 4096;
-const MAX_REVISION_BYTES: u64 = 21;
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -462,6 +461,19 @@ impl Studio {
             return Err("staged archive tree does not match its entry manifest".into());
         }
 
+        let archived_revision = read_revision(&staged_dir.join(REVISION_FILE))?;
+        let revision = if replaced {
+            let live_revision = read_revision(&self.doc_dir(id).join(REVISION_FILE))
+                .map_err(|error| format!("cannot establish the live revision for replacement: {error}. Unpack into an empty store to recover the archive"))?;
+            let next = archived_revision
+                .max(live_revision)
+                .checked_add(1)
+                .ok_or("document revision exhausted, cannot replace this document")?;
+            transaction.studio().set_document_revision(id, next)?;
+            next
+        } else {
+            archived_revision
+        };
         let outcome = transaction.commit(id)?;
         let mut report = json!({
             "ok": true,
@@ -470,6 +482,7 @@ impl Studio {
             "entries": entry_count,
             "payload_bytes": payload_bytes,
             "replaced": replaced,
+            "revision": revision,
         });
         if let CommitOutcome::DurabilityUncertain { warning } = outcome {
             report["warning"] = json!(warning);
@@ -515,7 +528,7 @@ fn collect_state_entries(
         .map(|cel| cel.file.clone())
         .collect();
     if kind == StateKind::Main {
-        validate_revision(&root.join(REVISION_FILE))?;
+        read_revision(&root.join(REVISION_FILE))?;
     }
     let expects_reference = document.meta().reference.as_deref() == Some("reference.png");
     drop(document);
@@ -759,7 +772,7 @@ fn validate_archive_path(path: &str) -> Result<Option<&str>, String> {
     ))
 }
 
-fn is_checkpoint_id(value: &str) -> bool {
+pub(super) fn is_checkpoint_id(value: &str) -> bool {
     value
         .strip_prefix("cp")
         .is_some_and(|number| is_canonical_decimal(number) && number != "0")
@@ -783,23 +796,6 @@ fn is_canonical_decimal(value: &str) -> bool {
         && value.bytes().all(|byte| byte.is_ascii_digit())
         && (value == "0" || !value.starts_with('0'))
         && value.parse::<usize>().is_ok()
-}
-
-fn validate_revision(path: &Path) -> Result<(), String> {
-    let source = read_bounded_utf8(path, REVISION_FILE, MAX_REVISION_BYTES)?;
-    let digits = source.strip_suffix('\n').unwrap_or(&source);
-    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!(
-            "revision '{}' must contain one unsigned decimal integer",
-            path.display()
-        ));
-    }
-    digits.parse::<u64>().map(|_| ()).map_err(|error| {
-        format!(
-            "revision '{}' is outside the u64 range: {error}",
-            path.display()
-        )
-    })
 }
 
 fn validate_image(path: &Path, label: &str) -> Result<(), String> {
@@ -1232,7 +1228,15 @@ mod tests {
 
         let replaced = restored.unpack_document(&archive, true).unwrap();
         assert_eq!(replaced["replaced"], true);
-        assert_eq!(restored.document_revision(&id).unwrap(), 7);
+        assert_eq!(restored.document_revision(&id).unwrap(), 100);
+        restored.set_document_revision(&id, u64::MAX).unwrap();
+        assert!(
+            restored
+                .unpack_document(&archive, true)
+                .unwrap_err()
+                .contains("exhausted")
+        );
+        assert_eq!(restored.document_revision(&id).unwrap(), u64::MAX);
     }
 
     #[test]
@@ -1249,9 +1253,17 @@ mod tests {
         fs::write(corrupt_dir.join("unrecoverable.txt"), b"broken").unwrap();
         assert!(!restored.exists(&id));
 
+        assert!(
+            restored
+                .unpack_document(&archive, true)
+                .unwrap_err()
+                .contains("live revision")
+        );
+        assert!(corrupt_dir.join("unrecoverable.txt").exists());
+        fs::write(corrupt_dir.join(REVISION_FILE), "3").unwrap();
         let report = restored.unpack_document(&archive, true).unwrap();
         assert_eq!(report["replaced"], true);
-        assert_eq!(restored.document_revision(&id).unwrap(), 7);
+        assert_eq!(restored.document_revision(&id).unwrap(), 8);
         assert!(!corrupt_dir.join("unrecoverable.txt").exists());
     }
 

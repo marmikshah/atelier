@@ -100,6 +100,17 @@ adding `--home ./replay-store` to each call. To collect new runs, start with
 Claude Code, or Antigravity (`agy`) CLI, chosen with `--client`, and writes to the
 ignored `target/showcase/` directory; verifying existing artwork needs none of them.
 
+To benchmark the longest committed recipe and check the result byte for byte,
+build the release CLI and run the following from the repository root.
+
+```sh
+cargo build --locked --release -p atelier
+bench_dir=$(mktemp -d)
+time target/release/atelier replay showcase/replays/sonnet-5.5-xhigh/beam.recipe \
+  --home "$bench_dir/store" --export "$bench_dir/beam.gif" > "$bench_dir/replay.log"
+cmp "$bench_dir/beam.gif" showcase/gifs/sonnet-5.5-xhigh/beam.gif
+```
+
 ## CI and publishing
 
 CI checks native builds on Ubuntu and macOS and the showcase tooling. A separate workflow verifies replay bytes. Linux container

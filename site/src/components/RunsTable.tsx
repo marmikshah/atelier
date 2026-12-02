@@ -3,6 +3,7 @@ import { asset } from '../data.ts';
 import { canvasSize, number, runKey, title } from '../lib/comparison.ts';
 import type { ComparisonState, Model, Run, Sort } from '../lib/comparison.ts';
 import { effortKey, effortName } from '../lib/comparison.ts';
+import { ReplayCommand } from './ReplayCommand.tsx';
 import { inspectLink } from './ui.tsx';
 
 const columns: { key?: Sort; label: string; numeric?: boolean }[] = [
@@ -122,6 +123,7 @@ export function RunsTable({
                   <Download size={13} aria-hidden="true" />
                   Recipe
                 </a>
+                <ReplayCommand task={run.task} compact />
               </td>
             </tr>
           );

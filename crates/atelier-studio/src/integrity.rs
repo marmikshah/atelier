@@ -411,11 +411,11 @@ impl Studio {
         let journal_path = dir.join(JOURNAL_FILE);
         match fs::symlink_metadata(&journal_path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => report.issue(
-                IntegritySeverity::Warning,
+                IntegritySeverity::Error,
                 Some(id),
                 JOURNAL_FILE,
-                "journal is missing; the current document can be edited but not replayed",
-                "restore doc.recipe from backup, or keep the document as an intentionally non-replayable asset",
+                "journal is missing and edits cannot be recorded",
+                "back up the document directory and restore a matching doc.recipe from backup",
             ),
             Err(error) => report.issue(
                 IntegritySeverity::Error,
@@ -436,18 +436,22 @@ impl Studio {
                 Some(id),
                 JOURNAL_FILE,
                 "journal is not a regular file",
-                "restore a regular doc.recipe or remove it if replay history is intentionally discarded",
+                "restore a matching regular doc.recipe from backup",
             ),
             Ok(_) => match parse_journal_file(id, &journal_path) {
                 Ok(journal) => {
                     report.journal_entries += journal.entries.len();
-                    if journal.torn_tail {
+                    if let Err(error) = journal.require_editable() {
                         report.issue(
-                            IntegritySeverity::Warning,
+                            IntegritySeverity::Error,
                             Some(id),
                             JOURNAL_FILE,
-                            "incomplete final journal line was ignored",
-                            "truncate the incomplete final line after confirming the preceding recipe is complete",
+                            error,
+                            if journal.torn_tail && !journal.entries.is_empty() {
+                                "back up the document directory, then replay this document ID to rebuild the complete steps as a separate document"
+                            } else {
+                                "back up the document directory and restore a matching complete recipe"
+                            },
                         );
                     }
                 }
@@ -456,7 +460,7 @@ impl Studio {
                     Some(id),
                     JOURNAL_FILE,
                     error,
-                    "restore doc.recipe from backup, or remove it if replay history is intentionally discarded",
+                    "back up the document directory and restore a matching complete recipe",
                 ),
             },
         }
@@ -1019,11 +1023,11 @@ mod tests {
         fs::write(path, journal).unwrap();
 
         let report = studio.verify_store().unwrap();
-        assert!(report.ok);
+        assert!(!report.ok);
         assert_eq!(report.journal_entries, 1);
         assert!(report.issues.iter().any(|issue| {
-            issue.severity == IntegritySeverity::Warning
-                && issue.message.contains("incomplete final journal line")
+            issue.severity == IntegritySeverity::Error
+                && issue.message.contains("incomplete final line")
         }));
     }
 

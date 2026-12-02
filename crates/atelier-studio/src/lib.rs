@@ -25,6 +25,7 @@ mod analysis;
 mod archive;
 mod atomic_rename;
 mod checkpoint;
+mod cleanup;
 mod control;
 mod craft;
 mod integrity;

@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { asset, briefs, data, models } from '../data.ts';
 import { canvasSize, number, title } from '../lib/comparison.ts';
 import type { Run } from '../lib/comparison.ts';
+import { ReplayCommand } from './ReplayCommand.tsx';
 import { Modal, Placard } from './ui.tsx';
 
 export function RunInspector({
@@ -101,8 +102,9 @@ export function RunInspector({
             </a>
             <a className="button button-primary" href={asset(run.replay)} download>
               <Download size={14} aria-hidden="true" />
-              Replay
+              Recipe
             </a>
+            <ReplayCommand key={run.replay} task={run.task} />
           </div>
         </div>
       )}
