@@ -74,6 +74,14 @@ the zero-based `op_index` and `iteration` and rolls back the pass. The recipe
 contains the expanded edits and works with regular `atelier replay`. Use
 separate tool calls for inspections, checkpoints, reference files, and export.
 
+The Saffron Line uses repeats to move a train and its reflection across 48
+frames. Rebuild it from the repository root and compare your contact sheet
+with the [original artwork](../artwork/the-saffron-line/).
+
+```sh
+atelier apply artwork/the-saffron-line/the-saffron-line.json --image-out saffron-frames.png
+```
+
 ### Compact MCP discovery
 
 For Claude Code or Codex, run `atelier connect --compact`. For other clients,
