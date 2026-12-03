@@ -19,14 +19,18 @@ use serde_json::{Map, Value, json};
 
 use atelier_mcp::server::{self, Atelier};
 use atelier_studio::{
-    JournalEntry, MAX_JOURNAL_BYTES, ParsedJournal, StoreTransaction, Studio, ToolName,
-    parse_journal,
+    JournalEntry, MAX_EXPORT_SCALE, MAX_JOURNAL_BYTES, ParsedJournal, StoreTransaction, Studio,
+    ToolName, parse_journal,
 };
 use rmcp::model::CallToolResult;
 
 /// One-line usage banner, shared by the `--help` path and the arg-error paths.
-const USAGE: &str =
-    "usage: atelier replay <file.recipe | doc-id> [--show | --export FILE.gif] [--home DIR]";
+const USAGE: &str = "usage: atelier replay <file.recipe | doc-id> [--show | --export FILE.gif [--scale N]] [--home DIR]";
+
+struct GifExport<'a> {
+    path: &'a str,
+    scale: Option<u32>,
+}
 
 /// Read the recipe to replay: either a file, or the journal of a document in
 /// the store.
@@ -97,11 +101,11 @@ fn resolve_source(path: &str, home: Option<&str>) -> Result<String, String> {
 /// `args` is everything after `replay` on the command line. Async because it
 /// runs inside main's tokio runtime, driving the dispatch loop.
 pub async fn run(args: &[String]) -> i32 {
-    // Parse args: a single positional recipe path plus optional `--home <dir>`.
     let mut path: Option<&str> = None;
     let mut home: Option<&str> = None;
     let mut show = false;
-    let mut export = None;
+    let mut export_path = None;
+    let mut scale = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -118,7 +122,7 @@ pub async fn run(args: &[String]) -> i32 {
             }
             "--export" => {
                 let Some(file) = args.get(i + 1).filter(|file| {
-                    export.is_none()
+                    export_path.is_none()
                         && !file.starts_with('-')
                         && Path::new(file)
                             .extension()
@@ -127,7 +131,19 @@ pub async fn run(args: &[String]) -> i32 {
                     eprintln!("replay: --export needs one GIF output path");
                     return 2;
                 };
-                export = Some(file.as_str());
+                export_path = Some(file.as_str());
+                i += 2;
+            }
+            "--scale" => {
+                let Some(value) = args
+                    .get(i + 1)
+                    .and_then(|arg| arg.parse::<u32>().ok())
+                    .filter(|value| scale.is_none() && (1..=MAX_EXPORT_SCALE).contains(value))
+                else {
+                    eprintln!("replay: --scale needs one integer from 1 to {MAX_EXPORT_SCALE}");
+                    return 2;
+                };
+                scale = Some(value);
                 i += 2;
             }
             "--show" => {
@@ -136,6 +152,7 @@ pub async fn run(args: &[String]) -> i32 {
             }
             "--help" | "-h" => {
                 println!("{USAGE}");
+                println!("  --scale N    GIF scale from 1 to {MAX_EXPORT_SCALE} (default 4)");
                 return 0;
             }
             other if other.starts_with('-') => {
@@ -158,11 +175,15 @@ pub async fn run(args: &[String]) -> i32 {
         return 2;
     };
 
-    if show && export.is_some() {
+    if scale.is_some() && export_path.is_none() {
+        eprintln!("replay: --scale requires --export");
+        return 2;
+    }
+    if show && export_path.is_some() {
         eprintln!("replay: choose --show or --export");
         return 2;
     }
-    if let Some(out) = export
+    if let Some(out) = export_path
         && let (Ok(source), Ok(destination)) =
             (std::fs::canonicalize(path), std::fs::canonicalize(out))
         && source == destination
@@ -194,6 +215,7 @@ pub async fn run(args: &[String]) -> i32 {
     if recipe.torn_tail {
         eprintln!("replay: ignored an incomplete final journal line");
     }
+    let export = export_path.map(|path| GifExport { path, scale });
     match drive(recipe, home, show, export).await {
         Ok(()) => 0,
         Err(e) => {
@@ -208,7 +230,7 @@ async fn drive(
     recipe: ParsedJournal,
     home: Option<&str>,
     show: bool,
-    export: Option<&str>,
+    export: Option<GifExport<'_>>,
 ) -> Result<(), String> {
     // `--home` roots an isolated store for the run; otherwise the ambient
     // ATELIER_HOME (or the default) is where the rebuild lands.
@@ -249,7 +271,7 @@ async fn show_session(recipe: &ParsedJournal, studio: &Studio) -> Result<(), Str
 async fn run_atomic_session(
     recipe: &ParsedJournal,
     studio: &Studio,
-    export: Option<&str>,
+    export: Option<GifExport<'_>>,
 ) -> Result<String, String> {
     let _store_lock = studio.lock_store_exclusive()?;
     studio.cleanup_stale_transactions()?;
@@ -271,13 +293,13 @@ async fn run_atomic_session(
         "replay: {} step(s) committed atomically",
         recipe.entries.len()
     );
-    if let Some(path) = export {
+    if let Some(GifExport { path, scale }) = export {
         studio
             .doc_export(
                 &minted,
                 atelier_studio::ExportOp::Anim,
                 path,
-                None,
+                scale,
                 None,
                 Some(atelier_studio::AnimationFormat::Gif),
                 None,

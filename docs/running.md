@@ -184,15 +184,18 @@ are re-recorded rather than edited; the showcase's CI job replays every recipe
 and compares the result with the committed animation, so such a change cannot
 slip through unnoticed.
 
-To rebuild a downloaded gallery recipe and save its animation at the gallery's
-4× scale, run this in the download directory. The command exports the document
-created by that replay, including when the library already contains other art.
+To rebuild a downloaded gallery recipe and save its animation, run this in the
+download directory. The command exports the document created by that replay,
+including when the library already contains other art.
 If writing the GIF fails after the rebuild succeeds, the error includes the
 saved document ID.
 
 ```sh
-atelier replay torch.recipe --export torch.gif
+atelier replay torch.recipe --export torch.gif --scale 2
 ```
+
+`--scale` accepts integers from 1 to 16. Use `--scale 1` for native pixel
+dimensions or omit the flag for the gallery's 4× default.
 
 To see what a recipe draws without saving anything, add `--show`. Each step is
 printed with its layer name and the pixels it changed, in terminal colour:
