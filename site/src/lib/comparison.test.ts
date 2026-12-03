@@ -22,7 +22,7 @@ const data: Dataset = JSON.parse(
 );
 const models = getModels(data);
 const gptModels = ['gpt-6.2-sol-xhigh', 'gpt-6.2-astra-xhigh'];
-const geminiModels = ['gemini-4-neon-xhigh'];
+const geminiModels = ['gemini-4-carbon-high', 'gemini-4-neon-xhigh'];
 const shown = (patch: object) =>
   visibleModels({ ...defaultState(models), ...patch }, models, data.tasks).map((model) => model.id);
 
@@ -48,6 +48,7 @@ test('every model belongs to one model line and one effort level', () => {
   );
   assert.ok(shown({ families: ['haiku'] }).every((id) => id.startsWith('haiku-')));
   assert.ok(shown({ efforts: ['xhigh'] }).every((id) => id.endsWith('-xhigh')));
+  assert.deepEqual(shown({ efforts: ['high'] }), ['gemini-4-carbon-high']);
 });
 
 test('model line, effort, hidden model, brief, and command filters combine', () => {

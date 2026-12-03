@@ -340,7 +340,7 @@ export function App() {
       </main>
       <footer className="colophon">
         <p>
-          All runs use xhigh reasoning effort.{' '}
+          Runs use xhigh reasoning effort, except Gemini 4 Carbon at high (its maximum effort).{' '}
           <button type="button" className="text-button" onClick={() => setMethodOpen(true)}>
             Read the methodology
           </button>
@@ -395,8 +395,9 @@ export function App() {
           <section>
             <h3>Reasoning effort</h3>
             <p>
-              Every model is tested at xhigh reasoning effort. Tool-call and token counts follow
-              each client’s reporting method.
+              Eleven models are tested at xhigh reasoning effort; Gemini 4 Carbon runs at high, the
+              highest effort level available for Carbon. Tool-call and token counts follow each
+              client’s reporting method.
             </p>
           </section>
           <section>

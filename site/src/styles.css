@@ -585,6 +585,9 @@ kbd {
 .effort-max {
   color: var(--orange);
 }
+.effort-high {
+  color: var(--yellow);
+}
 .effort-none {
   color: var(--line);
 }
