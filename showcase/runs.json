@@ -1,7 +1,7 @@
 {
-  "method": "One fresh agent session per task drives Atelier, loading the atelier-sprite skill and working only through Atelier's tools in its own isolated store. Every model draws the same ten tasks from identical frozen briefs (showcase/tasks/*.txt). The Anthropic models run in headless Claude Code (claude -p) with customizations and MCP servers disabled and only the Bash, Read, Write, Edit, Glob, and Grep tools available; the OpenAI models run in Codex; the Google model runs in headless Antigravity CLI (agy --print) with slash commands disabled and no MCP servers or plugins installed. All models run at xhigh reasoning effort. For Claude Code, xhigh is the level requested on the command line, and each assistant turn was checked for the requested model. For Codex, each session turn was checked for the requested model and reasoning effort. For Antigravity CLI, xhigh is selected via the model identifier and --effort flag, and each session init event was checked for the requested model. A CLI wrapper records every Atelier call, including failed calls and excluding harness export and verification. Tokens are cumulative input plus output from the session’s reported usage, including cached input and, for Claude Code, cache writes. The manifest also records the separate token-usage fields. Durations are omitted: agents ran concurrently, so wall-clock is queueing, not work. Interrupted sessions were resumed with their original stores and artwork. This includes GPT-6.2 Sol’s torch and GPT-6.2 Astra’s slash and torch. Five Claude Code sessions (sonnet-5-xhigh/potion, sonnet-5-xhigh/slash, opus-4.8-xhigh/slash, opus-5-xhigh/person, opus-5-xhigh/potion) were killed by a host restart before reporting usage; their input tokens are summed from per-message usage and their output tokens cover only the resumed invocation, so those totals slightly undercount. The same restart corrupted a few bytes of the sonnet-5-xhigh/potion call log, so its call count may be short by one. The Claude recipes were later re-recorded, first using newer tool features (cropped grids, replace mode, frame ranges, and hex colours) and then as the exact call log, one JSON line per call. Each still rebuilds its GIF byte for byte, but a recipe can hold fewer calls than the count recorded for its run.",
-  "server": "The 10 Gemini 4 Neon runs used the same atelier 0.2.0 binary (27-tool surface, built at a3ddd6d6b75ddbad6118f464b77e476430045790) with agy 1.5.22. The 20 GPT-6.2 Sol and Astra runs used that repository build with codex-cli 0.170.0. The 80 Anthropic runs used one binary built from the repository at ac90b5d6f096876776da670e7cd868c40012d354 (reported version 0.1.0, 26-tool surface) with Claude Code 2.1.295 or 2.1.296. Every run used isolated CLI dispatch with one store per task.",
-  "verified": "Every GIF has 10 frames at 100 ms each and a transparent background. The canvas is 32×32 (48×48 for beam) at scale 4, within the requested colour limits. CI replays all 110 committed recipes through the repository build and requires the exported GIFs to match byte for byte.",
+  "method": "One fresh agent session per task drives Atelier, loading the atelier-sprite skill and working only through Atelier's tools in its own isolated store. Every model draws the same ten tasks from identical frozen briefs (showcase/tasks/*.txt). The Anthropic models run in headless Claude Code (claude -p) with customizations and MCP servers disabled and only the Bash, Read, Write, Edit, Glob, and Grep tools available; the OpenAI models run in Codex; the Google models run in headless Antigravity CLI (agy --print) with slash commands disabled and no MCP servers or plugins installed. Eleven models run at xhigh reasoning effort; Gemini 4 Carbon runs at high, the highest effort level available for Carbon. For Claude Code, xhigh is the level requested on the command line, and each assistant turn was checked for the requested model. For Codex, each session turn was checked for the requested model and reasoning effort. For Antigravity CLI, reasoning effort is selected via the model identifier and --effort flag, and each session init event was checked for the requested model. A CLI wrapper records every Atelier call, including failed calls and excluding harness export and verification. Tokens are cumulative input plus output from the session’s reported usage, including cached input and, for Claude Code, cache writes. The manifest also records the separate token-usage fields. Durations are omitted: agents ran concurrently, so wall-clock is queueing, not work. Interrupted sessions were resumed with their original stores and artwork. This includes GPT-6.2 Sol’s torch, GPT-6.2 Astra’s slash and torch, and eight Gemini 4 Carbon sessions (alien, ball, beam, car, cat, explosion, person, and potion) paused by a five-hour quota limit; Antigravity CLI preserves cumulative token usage across resumed sessions. Five Claude Code sessions (sonnet-5-xhigh/potion, sonnet-5-xhigh/slash, opus-4.8-xhigh/slash, opus-5-xhigh/person, opus-5-xhigh/potion) were killed by a host restart before reporting usage; their input tokens are summed from per-message usage and their output tokens cover only the resumed invocation, so those totals slightly undercount. The same restart corrupted a few bytes of the sonnet-5-xhigh/potion call log, so its call count may be short by one. The Claude recipes were later re-recorded, first using newer tool features (cropped grids, replace mode, frame ranges, and hex colours) and then as the exact call log, one JSON line per call. Each still rebuilds its GIF byte for byte, but a recipe can hold fewer calls than the count recorded for its run.",
+  "server": "The 20 Gemini 4 Neon and Carbon runs used the same atelier 0.2.0 binary (27-tool surface, built at a3ddd6d6b75ddbad6118f464b77e476430045790) with agy 1.5.22. The 20 GPT-6.2 Sol and Astra runs used that repository build with codex-cli 0.170.0. The 80 Anthropic runs used one binary built from the repository at ac90b5d6f096876776da670e7cd868c40012d354 (reported version 0.1.0, 26-tool surface) with Claude Code 2.1.295 or 2.1.296. Every run used isolated CLI dispatch with one store per task.",
+  "verified": "Every GIF has 10 frames at 100 ms each and a transparent background. The canvas is 32×32 (48×48 for beam) at scale 4, within the requested colour limits. CI replays all 120 committed recipes through the repository build and requires the exported GIFs to match byte for byte.",
   "tasks": [
     "alien",
     "ball",
@@ -25,7 +25,8 @@
     "opus-5.5-xhigh",
     "sonnet-5.5-xhigh",
     "haiku-5.5-xhigh",
-    "gemini-4-neon-xhigh"
+    "gemini-4-neon-xhigh",
+    "gemini-4-carbon-high"
   ],
   "runs": [
     {
@@ -2337,6 +2338,216 @@
       },
       "model_id": "gemini-4-neon-xhigh",
       "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "alien",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/alien.gif",
+      "replay": "replays/gemini-4-carbon-high/alien.recipe",
+      "frames": 10,
+      "tool_calls": 246,
+      "looks": 12,
+      "tokens": 1800006,
+      "token_usage": {
+        "input_tokens": 1739201,
+        "cached_input_tokens": 1483254,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 60805,
+        "reasoning_output_tokens": 47198,
+        "total_tokens": 1800006
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "ball",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/ball.gif",
+      "replay": "replays/gemini-4-carbon-high/ball.recipe",
+      "frames": 10,
+      "tool_calls": 181,
+      "looks": 18,
+      "tokens": 3567700,
+      "token_usage": {
+        "input_tokens": 3492285,
+        "cached_input_tokens": 3155426,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 75415,
+        "reasoning_output_tokens": 59473,
+        "total_tokens": 3567700
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "beam",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/beam.gif",
+      "replay": "replays/gemini-4-carbon-high/beam.recipe",
+      "frames": 10,
+      "tool_calls": 301,
+      "looks": 19,
+      "tokens": 2656193,
+      "token_usage": {
+        "input_tokens": 2586695,
+        "cached_input_tokens": 2312368,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 69498,
+        "reasoning_output_tokens": 33813,
+        "total_tokens": 2656193
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "car",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/car.gif",
+      "replay": "replays/gemini-4-carbon-high/car.recipe",
+      "frames": 10,
+      "tool_calls": 229,
+      "looks": 12,
+      "tokens": 2869018,
+      "token_usage": {
+        "input_tokens": 2788375,
+        "cached_input_tokens": 2515436,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 80643,
+        "reasoning_output_tokens": 59594,
+        "total_tokens": 2869018
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "cat",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/cat.gif",
+      "replay": "replays/gemini-4-carbon-high/cat.recipe",
+      "frames": 10,
+      "tool_calls": 315,
+      "looks": 16,
+      "tokens": 3831661,
+      "token_usage": {
+        "input_tokens": 3757738,
+        "cached_input_tokens": 3566763,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 73923,
+        "reasoning_output_tokens": 43440,
+        "total_tokens": 3831661
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "explosion",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/explosion.gif",
+      "replay": "replays/gemini-4-carbon-high/explosion.recipe",
+      "frames": 10,
+      "tool_calls": 217,
+      "looks": 14,
+      "tokens": 2178631,
+      "token_usage": {
+        "input_tokens": 2128296,
+        "cached_input_tokens": 1904507,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 50335,
+        "reasoning_output_tokens": 26844,
+        "total_tokens": 2178631
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "person",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/person.gif",
+      "replay": "replays/gemini-4-carbon-high/person.recipe",
+      "frames": 10,
+      "tool_calls": 295,
+      "looks": 20,
+      "tokens": 3973188,
+      "token_usage": {
+        "input_tokens": 3897368,
+        "cached_input_tokens": 3700865,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 75820,
+        "reasoning_output_tokens": 49895,
+        "total_tokens": 3973188
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "potion",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/potion.gif",
+      "replay": "replays/gemini-4-carbon-high/potion.recipe",
+      "frames": 10,
+      "tool_calls": 160,
+      "looks": 10,
+      "tokens": 2680334,
+      "token_usage": {
+        "input_tokens": 2606669,
+        "cached_input_tokens": 2361991,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 73665,
+        "reasoning_output_tokens": 48690,
+        "total_tokens": 2680334
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "slash",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/slash.gif",
+      "replay": "replays/gemini-4-carbon-high/slash.recipe",
+      "frames": 10,
+      "tool_calls": 208,
+      "looks": 7,
+      "tokens": 3997921,
+      "token_usage": {
+        "input_tokens": 3915437,
+        "cached_input_tokens": 3732080,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 82484,
+        "reasoning_output_tokens": 44541,
+        "total_tokens": 3997921
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
+    },
+    {
+      "task": "torch",
+      "model": "gemini-4-carbon-high",
+      "vendor": "Google",
+      "gif": "gifs/gemini-4-carbon-high/torch.gif",
+      "replay": "replays/gemini-4-carbon-high/torch.recipe",
+      "frames": 10,
+      "tool_calls": 153,
+      "looks": 10,
+      "tokens": 2196113,
+      "token_usage": {
+        "input_tokens": 2135836,
+        "cached_input_tokens": 1984494,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 60277,
+        "reasoning_output_tokens": 38925,
+        "total_tokens": 2196113
+      },
+      "model_id": "gemini-4-carbon-high",
+      "reasoning_effort": "high"
     }
   ]
 }
