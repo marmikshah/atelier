@@ -90,7 +90,8 @@ USAGE:
                                   own journal (every document records one)
             [--show]              save nothing; print each step with its layer name
                                   and the pixels it changed, in terminal colour
-            [--export FILE.gif]   save the rebuilt animation at 4× scale
+            [--export FILE.gif [--scale N]]
+                                  save the rebuilt animation at 1–16× scale (default 4×)
             [--home DIR]          run against an isolated ATELIER_HOME
     atelier apply <pass.json> | --stdin
             [--home DIR] [--image-out PATH]
