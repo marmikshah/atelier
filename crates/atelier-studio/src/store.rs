@@ -608,6 +608,18 @@ impl Studio {
     /// the dispatch transaction must not publish pixels whose recipe could not
     /// be persisted.
     pub fn journal_append(&self, id: &str, tool: ToolName, args: &Value) -> Result<(), String> {
+        let args = args
+            .as_object()
+            .ok_or_else(|| format!("refusing to journal non-object args for {tool}"))?;
+        self.journal_append_entries(id, vec![JournalEntry::new(tool, args.clone())])
+    }
+
+    /// Append a pass of concrete edits to a staged document, validating its complete history once.
+    pub fn journal_append_entries(
+        &self,
+        id: &str,
+        entries: Vec<JournalEntry>,
+    ) -> Result<(), String> {
         // Defence in depth: `id` is joined onto the store path, so validate it
         // here too rather than trust every caller forever — a bad id must never
         // write doc.recipe outside the store (the repo has had a traversal bug
@@ -618,10 +630,10 @@ impl Studio {
         if !self.exists(id) {
             return Err(format!("no document '{id}' to journal"));
         }
-        let args = args
-            .as_object()
-            .ok_or_else(|| format!("refusing to journal non-object args for {tool}"))?;
-        let entry = JournalEntry::new(tool, args.clone());
+        let first = entries
+            .first()
+            .ok_or("cannot append an empty journal pass")?
+            .tool;
         let path = self.journal_path(id);
         let (mut existing_entries, existing_bytes) = match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), 0),
@@ -633,18 +645,29 @@ impl Studio {
             }
             Ok(metadata) => {
                 let parsed = parse_journal_file(id, &path)?;
-                if tool != ToolName::DocNew || parsed.torn_tail {
+                if first != ToolName::DocNew || parsed.torn_tail {
                     parsed.require_editable()?;
                 }
                 (parsed.entries, metadata.len())
             }
         };
-        if existing_entries.len() >= MAX_JOURNAL_ENTRIES {
+        if existing_entries.len().saturating_add(entries.len()) > MAX_JOURNAL_ENTRIES {
             return Err(format!(
                 "journal for '{id}' reached the {MAX_JOURNAL_ENTRIES}-entry safety limit"
             ));
         }
-        existing_entries.push(entry.clone());
+        let mut lines = String::new();
+        for entry in &entries {
+            let line = entry.encode(id)?;
+            let bytes = (lines.len() as u64).saturating_add(line.len() as u64);
+            if existing_bytes.saturating_add(bytes) > MAX_JOURNAL_BYTES {
+                return Err(format!(
+                    "journal for '{id}' would exceed the {MAX_JOURNAL_BYTES}-byte safety limit"
+                ));
+            }
+            lines.push_str(&line);
+        }
+        existing_entries.extend(entries);
         validate_journal(&existing_entries)
             .map_err(|error| format!("refusing journal append: {error}"))?;
         if existing_entries
@@ -655,14 +678,6 @@ impl Studio {
         {
             return Err(format!(
                 "refusing journal append: doc_new stamp does not match document '{id}'"
-            ));
-        }
-
-        let line = entry.encode(id)?;
-        let line_bytes = u64::try_from(line.len()).unwrap_or(u64::MAX);
-        if existing_bytes > MAX_JOURNAL_BYTES.saturating_sub(line_bytes) {
-            return Err(format!(
-                "journal for '{id}' would exceed the {MAX_JOURNAL_BYTES}-byte safety limit"
             ));
         }
 
@@ -678,8 +693,8 @@ impl Studio {
         let mut file = options
             .open(&path)
             .map_err(|e| format!("could not open journal for '{id}': {e}"))?;
-        std::io::Write::write_all(&mut file, line.as_bytes())
-            .map_err(|e| format!("could not journal {tool} for '{id}': {e}"))?;
+        std::io::Write::write_all(&mut file, lines.as_bytes())
+            .map_err(|e| format!("could not append to journal for '{id}': {e}"))?;
         file.sync_data()
             .map_err(|e| format!("could not sync journal for '{id}': {e}"))
     }

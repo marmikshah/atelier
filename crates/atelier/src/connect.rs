@@ -7,16 +7,18 @@
 //! start even when they do not see the shell's `PATH`. `atelier uninstall`
 //! undoes both.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::service;
 
-const USAGE: &str = "usage: atelier connect [claude] [codex]
+const USAGE: &str = "usage: atelier connect [--compact] [claude] [codex]
 
 Register atelier's MCP server with each agent and install its skills. With no
 names, connects every supported agent whose command is on PATH. Run it again
-after moving the binary; it replaces the earlier registration.";
+after moving the binary; it replaces the earlier registration. Pass --compact
+to register the seven-tool authoring interface.";
 
 /// An agent whose command-line program manages its MCP servers.
 #[derive(Debug, PartialEq, Eq)]
@@ -78,12 +80,9 @@ impl Agent {
                 .is_ok_and(|status| status.success())
     }
 
-    fn run(&self, args: &[&str], binary: Option<&Path>) -> Result<(), String> {
+    fn run(&self, args: &[&str], server_args: &[&OsStr]) -> Result<(), String> {
         let mut command = Command::new(self.command);
-        command.args(args).stdin(Stdio::null());
-        if let Some(binary) = binary {
-            command.arg(binary);
-        }
+        command.args(args).args(server_args).stdin(Stdio::null());
         let output = command
             .output()
             .map_err(|error| format!("{}: {error}", self.command))?;
@@ -102,16 +101,20 @@ impl Agent {
 
     /// Remove the registration `connect` made.
     pub fn unregister(&self) -> Result<(), String> {
-        self.run(self.remove, None)
+        self.run(self.remove, &[])
     }
 
     /// Register `binary` as the agent's `atelier` server, replacing any
     /// earlier registration, and install the skills under `home`.
-    fn connect(&self, binary: &Path, home: &Path) -> Result<Vec<String>, String> {
+    fn connect(&self, binary: &Path, home: &Path, compact: bool) -> Result<Vec<String>, String> {
         // Claude refuses to add over an existing name; Codex overwrites. A
         // failure here only means there was nothing to replace.
         let _ = self.unregister();
-        self.run(self.add, Some(binary))?;
+        let mut server_args = vec![binary.as_os_str()];
+        if compact {
+            server_args.push(OsStr::new("--compact"));
+        }
+        self.run(self.add, &server_args)?;
         let skills = crate::skill_target_root(self.command, home)
             .map(|root| root.join("skills"))
             .ok_or_else(|| format!("{}: no skills folder is known", self.command))?;
@@ -146,7 +149,8 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     let mut chosen: Vec<&'static Agent> = Vec::new();
-    for arg in args {
+    let compact = args.iter().any(|arg| arg == "--compact");
+    for arg in args.iter().filter(|arg| *arg != "--compact") {
         match Agent::by_command(arg) {
             Some(agent) if !chosen.iter().any(|c| c.command == agent.command) => chosen.push(agent),
             Some(_) => {}
@@ -161,8 +165,8 @@ pub fn run(args: &[String]) -> i32 {
         if chosen.is_empty() {
             eprintln!(
                 "No supported agent found on PATH (looked for {}).\n\
-                 For another MCP client, register this binary as a stdio server with no\n\
-                 arguments, and see `atelier skills install --help` for its skills.",
+                 For another MCP client, register this binary as a stdio server\n\
+                 and see `atelier skills install --help` for its skills.",
                 AGENTS
                     .iter()
                     .map(|agent| agent.command)
@@ -190,7 +194,7 @@ pub fn run(args: &[String]) -> i32 {
             failed = true;
             continue;
         }
-        match agent.connect(&binary, &home) {
+        match agent.connect(&binary, &home, compact) {
             Ok(done) => {
                 for what in done {
                     println!("✓ {}: {what}", agent.label);

@@ -161,6 +161,7 @@ macro_rules! parsed_control_enum {
     ) => {
         $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+        #[schemars(inline)]
         pub enum $name {
             $(#[serde(rename = $value)] $variant),+
         }
@@ -178,6 +179,7 @@ macro_rules! control_enum {
     ) => {
         $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+        #[schemars(inline)]
         pub enum $name {
             $(#[serde(rename = $value)] $variant),+
         }
@@ -213,6 +215,7 @@ macro_rules! default_control_enum {
         #[derive(
             Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema,
         )]
+        #[schemars(inline)]
         pub enum $name {
             #[default]
             #[serde(rename = $default_value)]
@@ -230,6 +233,7 @@ parsed_control_enum! {
         DeleteDoc => "delete_doc",
         DocAddTag => "doc_add_tag",
         DocAnimAudit => "doc_anim_audit",
+        DocApply => "doc_apply",
         DocCheckpoint => "doc_checkpoint",
         DocComponents => "doc_components",
         DocContactSheet => "doc_contact_sheet",
@@ -253,14 +257,16 @@ parsed_control_enum! {
         DocRescale => "doc_rescale",
         DocSeamReport => "doc_seam_report",
         DocSilhouette => "doc_silhouette",
-        ListDocs => "list_docs"
+        ListDocs => "list_docs",
+        ToolHelp => "tool_help"
     }
 }
 
 impl ToolName {
     pub const fn is_read_only(self) -> bool {
         match self {
-            Self::DocLook
+            Self::ToolHelp
+            | Self::DocLook
             | Self::DocInfo
             | Self::DocCritique
             | Self::DocSilhouette
@@ -273,6 +279,7 @@ impl ToolName {
             | Self::ListDocs
             | Self::DocExport => true,
             Self::DeleteDoc
+            | Self::DocApply
             | Self::DocAddTag
             | Self::DocCheckpoint
             | Self::DocDitherRamp
@@ -305,6 +312,7 @@ impl ToolName {
             | Self::DocRegion
             | Self::DocRescale => true,
             Self::DeleteDoc
+            | Self::DocApply
             | Self::DocAnimAudit
             | Self::DocCheckpoint
             | Self::DocComponents
@@ -318,7 +326,8 @@ impl ToolName {
             | Self::DocRef
             | Self::DocSeamReport
             | Self::DocSilhouette
-            | Self::ListDocs => false,
+            | Self::ListDocs
+            | Self::ToolHelp => false,
         }
     }
 }

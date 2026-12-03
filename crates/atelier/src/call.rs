@@ -14,6 +14,7 @@
 //! itself was malformed (bad JSON, unknown tool, bad params).
 
 use serde_json::Value;
+use std::io::Read;
 use std::path::Path;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -29,16 +30,40 @@ struct Call {
     image_out: Option<String>,
 }
 
+const CALL_USAGE: &str = "usage: atelier call <tool> ['<json>' | --file PATH | --stdin] \
+                          [--home DIR] [--image-out PATH]";
+const APPLY_USAGE: &str =
+    "usage: atelier apply <pass.json> | --stdin [--home DIR] [--image-out PATH]
+A pass contains ops of {name, arguments}. Begin with doc_new or supply an existing doc_id.
+Add repeat with count and step to increment integer arguments across frames.
+--image-out saves one contact sheet. Stdout contains doc_id, applied and revision.";
+
+fn read_json(reader: impl Read, source: &str, tool: ToolName) -> Result<String, String> {
+    let limit = if tool == ToolName::DocApply {
+        1024 * 1024
+    } else {
+        u64::MAX
+    };
+    let mut raw = String::new();
+    reader
+        .take(limit.saturating_add(1))
+        .read_to_string(&mut raw)
+        .map_err(|error| format!("{source}: {error}"))?;
+    if raw.len() as u64 > limit {
+        return Err("edit pass input exceeds 1 MiB".into());
+    }
+    Ok(raw)
+}
+
 /// Parse `<tool> ['<json>' | --file PATH | --stdin]`. The three
 /// arg sources are mutually exclusive — a paint-grid legend can outgrow a
 /// comfortable shell argument, which is what --file/--stdin are for.
 /// Every tool argument is explicit JSON; the CLI carries no active document,
 /// layer, or frame.
 /// Errors are usage errors (exit 2), never tool results.
-fn parse(args: &[String]) -> Result<Call, String> {
-    const USAGE: &str = "usage: atelier call <tool> ['<json>' | --file PATH | --stdin] \
-                         [--home DIR] [--image-out PATH]";
-    let mut tool = None;
+fn parse(args: &[String], apply: bool) -> Result<Call, String> {
+    let usage = if apply { APPLY_USAGE } else { CALL_USAGE };
+    let mut tool = apply.then(|| ToolName::DocApply.to_string());
     let mut positional_json = None;
     let mut file = None;
     let mut stdin = false;
@@ -48,9 +73,13 @@ fn parse(args: &[String]) -> Result<Call, String> {
     while i < args.len() {
         match args[i].as_str() {
             "--file" => {
+                if file.is_some() {
+                    return Err("pass only one input file".into());
+                }
                 i += 1;
                 file = Some(args.get(i).ok_or("--file needs a path")?.clone());
             }
+            "--stdin" if stdin => return Err("--stdin may only be passed once".into()),
             "--stdin" => stdin = true,
             "--home" => {
                 i += 1;
@@ -67,38 +96,45 @@ fn parse(args: &[String]) -> Result<Call, String> {
             other => {
                 if tool.is_none() {
                     tool = Some(other.to_string());
+                } else if apply {
+                    if file.is_some() {
+                        return Err("pass only one input file".into());
+                    }
+                    file = Some(other.to_owned());
                 } else if positional_json.is_none() {
                     positional_json = Some(other.to_string());
                 } else {
-                    return Err(format!("unexpected argument '{other}'\n{USAGE}"));
+                    return Err(format!("unexpected argument '{other}'\n{usage}"));
                 }
             }
         }
         i += 1;
     }
     let tool = tool
-        .ok_or(USAGE)?
+        .ok_or(usage)?
         .parse::<ToolName>()
-        .map_err(|error| format!("{error}\n{USAGE}"))?;
+        .map_err(|error| format!("{error}\n{usage}"))?;
     if positional_json.is_some() as u8 + file.is_some() as u8 + u8::from(stdin) > 1 {
         return Err("pass the args one way: '<json>' | --file PATH | --stdin".into());
     }
+    if apply && file.is_none() && !stdin {
+        return Err(usage.into());
+    }
     let raw = if let Some(path) = file {
-        std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?
+        let source = std::fs::File::open(&path).map_err(|error| format!("{path}: {error}"))?;
+        read_json(source, &path, tool)?
     } else if stdin {
-        use std::io::Read;
-        let mut s = String::new();
-        std::io::stdin()
-            .read_to_string(&mut s)
-            .map_err(|e| format!("reading stdin: {e}"))?;
-        s
+        read_json(std::io::stdin().lock(), "stdin", tool)?
     } else {
         positional_json.unwrap_or_else(|| "{}".into())
     };
-    let args: Value = serde_json::from_str(raw.trim())
+    let mut args: Value = serde_json::from_str(raw.trim())
         .map_err(|e| format!("args must be a JSON object — {e}"))?;
     if !args.is_object() {
         return Err("args must be a JSON object".into());
+    }
+    if tool == ToolName::DocApply && image_out.is_some() {
+        args["preview"] = Value::Bool(true);
     }
     Ok(Call {
         tool,
@@ -137,8 +173,12 @@ fn write_inline_image(result: &rmcp::model::CallToolResult, path: &Path) -> Resu
     Ok(true)
 }
 
-pub(crate) async fn run(args: &[String]) -> i32 {
-    let call = match parse(args) {
+pub(crate) async fn run(args: &[String], apply: bool) -> i32 {
+    if apply && matches!(args, [arg] if arg == "--help" || arg == "-h") {
+        println!("{APPLY_USAGE}");
+        return 0;
+    }
+    let call = match parse(args, apply) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("atelier: {e}");
@@ -179,7 +219,11 @@ pub(crate) async fn run(args: &[String]) -> i32 {
                 }
             }
             if let Some(error) = &image_error {
-                eprintln!("atelier: {error}");
+                if call.tool == ToolName::DocApply {
+                    eprintln!("atelier: pass committed. Saving the preview failed: {error}");
+                } else {
+                    eprintln!("atelier: {error}");
+                }
             } else if has_image && call.image_out.is_none() && !had_out_path {
                 eprintln!(
                     "atelier: the result carries an inline image — pass --image-out PATH to save it"
@@ -193,6 +237,10 @@ pub(crate) async fn run(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(args: &[String]) -> Result<Call, String> {
+        super::parse(args, false)
+    }
 
     fn argv(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| s.to_string()).collect()

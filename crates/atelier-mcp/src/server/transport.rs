@@ -103,7 +103,11 @@ async fn limit_http_body(
 
 /// Run over stdio (default transport).
 pub async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let atelier = Atelier::new();
+    run_with_compact_tools(false).await
+}
+
+pub async fn run_with_compact_tools(compact: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let atelier = Atelier::new().with_compact_tools(compact);
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         transport = "stdio",
@@ -127,6 +131,14 @@ pub async fn run_http(
     addr: &str,
     allowed_hosts: Vec<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    run_http_with_compact_tools(addr, allowed_hosts, false).await
+}
+
+pub async fn run_http_with_compact_tools(
+    addr: &str,
+    allowed_hosts: Vec<String>,
+    compact: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     use axum::http::header::{AUTHORIZATION, HeaderValue, WWW_AUTHENTICATE};
     use axum::response::IntoResponse;
     use rmcp::transport::streamable_http_server::{
@@ -148,7 +160,9 @@ pub async fn run_http(
     // Build the immutable tool router once. Each stateless request gets a cheap
     // clone sharing that router and the single write-order lock; `Studio`
     // itself is only a cloneable document-store path.
-    let atelier = Atelier::new().with_http_paths(import_root, export_root);
+    let atelier = Atelier::new()
+        .with_compact_tools(compact)
+        .with_http_paths(import_root, export_root);
     let mut config = StreamableHttpServerConfig::default();
     for h in allowed_hosts {
         if !config.allowed_hosts.contains(&h) {

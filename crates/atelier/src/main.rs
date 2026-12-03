@@ -65,10 +65,12 @@ const HELP: &str = "atelier — offline, headless pixel-art editing through a CL
 USAGE:
     atelier                       run the MCP server over stdio (for clients that spawn it)
     atelier --http [ADDR]         run the streamable-HTTP MCP server (default 127.0.0.1:8765, endpoint /mcp)
+    atelier --compact [--http [ADDR]]
+                                  advertise seven MCP tools and look up other schemas on demand
     atelier install               install/reconfigure the background daemon; asks for port
             [--port PORT | --bind LOOPBACK_ADDR] [--home DIR]
     atelier status                show daemon state and log locations
-    atelier connect [AGENT]...    register the MCP server with Claude Code and Codex
+    atelier connect [--compact] [AGENT]...\n                                  register the MCP server with Claude Code and Codex
                                   (claude, codex; default: those on PATH) and install
                                   their skills
     atelier uninstall             remove atelier from this machine: its agent registrations,
@@ -90,6 +92,9 @@ USAGE:
                                   and the pixels it changed, in terminal colour
             [--export FILE.gif]   save the rebuilt animation at 4× scale
             [--home DIR]          run against an isolated ATELIER_HOME
+    atelier apply <pass.json> | --stdin
+            [--home DIR] [--image-out PATH]
+                                  commit a JSON editing pass and optionally save its contact sheet
     atelier call <tool> ['<json>' | --file PATH | --stdin]
             [--home DIR] [--image-out PATH]
                                   run one tool call in-process — the whole op
@@ -289,7 +294,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Inspect / prune the document store.
         Some("library") => std::process::exit(library::run(&args[2..]).await),
         // The CLI front door: one tool call, in-process, through dispatch.
-        Some("call") => std::process::exit(call::run(&args[2..]).await),
+        Some("call") => std::process::exit(call::run(&args[2..], false).await),
+        Some("apply") => std::process::exit(call::run(&args[2..], true).await),
         // Stamp ./.atelier, opting into a directory-local store.
         Some("init") => std::process::exit(init::run(&args[2..])),
         // Runs inside this runtime: an in-process dispatch loop, no transport.
@@ -334,7 +340,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Any other first token that isn't a known server flag is a mistake —
         // erroring beats silently starting the stdio server (which then blocks
         // on stdin) under a typo like `atelier serve`.
-        Some(other) if other != "--http" => {
+        Some(other) if !matches!(other, "--http" | "--compact") => {
             eprintln!("atelier: unknown argument '{other}'\n\n{HELP}");
             std::process::exit(2);
         }
@@ -344,11 +350,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Resolve HTTP address from --http flag or env; otherwise stdio. The next
     // token is the address only when it isn't another flag; otherwise default.
     let mut http_addr: Option<String> = std::env::var("ATELIER_HTTP").ok();
-    if let Some(i) = args.iter().position(|a| a == "--http") {
-        http_addr = Some(match args.get(i + 1) {
-            Some(a) if !a.starts_with("--") => a.clone(),
-            _ => "127.0.0.1:8765".into(),
-        });
+    let mut compact = false;
+    let mut flags = args[1..].iter().peekable();
+    while let Some(flag) = flags.next() {
+        match flag.as_str() {
+            "--compact" => compact = true,
+            "--http" => {
+                http_addr = Some(
+                    flags
+                        .next_if(|value| !value.starts_with("--"))
+                        .cloned()
+                        .unwrap_or_else(|| "127.0.0.1:8765".into()),
+                );
+            }
+            other => {
+                eprintln!("atelier: unknown server argument '{other}'");
+                std::process::exit(2);
+            }
+        }
     }
 
     match http_addr {
@@ -367,9 +386,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some((host, _)) = addr.rsplit_once(':') {
                 allowed.push(host.to_string());
             }
-            server::run_http(&addr, allowed).await
+            server::run_http_with_compact_tools(&addr, allowed, compact).await
         }
-        None => server::run().await,
+        None => server::run_with_compact_tools(compact).await,
     }
 }
 

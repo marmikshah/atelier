@@ -52,7 +52,7 @@ pub fn tools_markdown() -> String {
     }
 
     let header = format!(
-        "# atelier tool reference\n\n**{}** tools — every one advertised, no profiles to pick.\n\n",
+        "# atelier tool reference\n\n**{}** tools. Start the server with `--compact` for on-demand discovery.\n\n",
         tools.len()
     );
     format!("{header}{body}")

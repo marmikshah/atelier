@@ -10,6 +10,32 @@ use super::{Atelier, alpha_snap, palette_list, region, res, rgba};
 
 #[tool_router(router = doc_router, vis = "pub(crate)")]
 impl Atelier {
+    #[tool(
+        description = "Apply up to 256 edits atomically. Start with doc_new or supply doc_id. Repeat with count and integer step increments. Set preview for one contact sheet."
+    )]
+    pub(super) fn doc_apply(&self, Parameters(pass): Parameters<DocApply>) -> CallToolResult {
+        self.apply_edits(pass)
+    }
+
+    #[tool(description = "List tool names, or get the input schema for one named tool.")]
+    pub(super) fn tool_help(&self, Parameters(p): Parameters<ToolHelp>) -> CallToolResult {
+        use atelier_studio::ToolName;
+        use serde_json::json;
+
+        let Some(name) = p.name else {
+            return res(Ok(json!({"tools": ToolName::ALL})));
+        };
+        let tool = self.tool_router.get(&name).cloned();
+        match tool.map(Self::scrub_tool_schema) {
+            Some(tool) => res(Ok(json!({
+                "name": tool.name,
+                "description": tool.description,
+                "inputSchema": tool.input_schema.as_ref(),
+            }))),
+            None => res(Err(format!("unknown tool '{name}'"))),
+        }
+    }
+
     // -- library --
     #[tool(
         description = "Create a persisted layered animation document and return its opaque `doc_id`."

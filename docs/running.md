@@ -6,7 +6,7 @@
 
 | Interface | How to use it | Best for |
 | --- | --- | --- |
-| CLI | `atelier call TOOL '<json>'` | Shell scripts and agents with shell access |
+| CLI | `atelier apply pass.json` or `atelier call TOOL '<json>'` | Local editing passes and individual tools |
 | MCP over stdio | Have your client launch `atelier` with no arguments | Clients that manage their own server process |
 | MCP over HTTP | Run `atelier --http`, then connect to `http://127.0.0.1:8765/mcp` | Clients connecting to a running server |
 
@@ -31,6 +31,59 @@ directory. Client configuration formats vary; many accept this shape:
   }
 }
 ```
+
+## Apply an editing pass
+
+Use one pass for the edits you can describe before you need to see the art
+again. This example creates four frames and paints a spark one pixel farther
+right on each frame. Save it as `spark.json`.
+
+```json
+{
+  "ops": [
+    {"name": "doc_new", "arguments": {"name": "spark", "width": 8, "height": 8}},
+    {"name": "doc_frame", "arguments": {"op": "add", "count": 3}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {"layer": 0, "frame": 0, "x": 0, "y": 2,
+                    "legend": {"X": "#ffd166"}, "rows": [".X.", "XXX", ".X."]},
+      "repeat": {"count": 4, "step": {"frame": 1, "x": 1}}
+    }
+  ]
+}
+```
+
+```sh
+atelier apply spark.json --image-out spark-frames.png
+```
+
+Atelier runs the pass in one local process. The command prints the new
+`doc_id`, `applied: 6`, and `revision: 6`. Use `atelier apply --stdin` to
+read the same JSON from standard input. MCP accepts the same object as the
+arguments to `doc_apply`. Set `"preview": true` for one inline contact sheet.
+
+To continue editing, put the returned `doc_id` at the top of the next pass.
+Include `expected_revision` there when other clients may be editing. Atelier
+checks it once before the first edit and advances the revision by the number
+of concrete edits. Each pass accepts up to 256 expanded edits. The first
+iteration uses the arguments as written. Each following iteration adds
+`step` to the named integer fields. Negative increments work too.
+
+The edits and their recipe entries commit together. An edit failure reports
+the zero-based `op_index` and `iteration` and rolls back the pass. The recipe
+contains the expanded edits and works with regular `atelier replay`. Use
+separate tool calls for inspections, checkpoints, reference files, and export.
+
+### Compact MCP discovery
+
+For Claude Code or Codex, run `atelier connect --compact`. For other clients,
+start stdio with `atelier --compact`, add `"args": ["--compact"]` to a stdio
+client registration, or run `atelier --http --compact`. The client receives
+seven tools for editing, inspecting, and exporting. Call `tool_help` with
+`{}` to list names or `{"name":"doc_paint_grid"}` to fetch one full input
+schema. Use that tool's arguments inside `doc_apply` and supply the document
+ID once per pass. Clients that need every tool in their picker can use the
+default server configuration.
 
 ## Agent skills
 
@@ -57,7 +110,7 @@ copies. Use `--dir PATH` instead of `--for` to choose a destination.
 
 Store selection follows this order:
 
-1. `--home DIR` on commands that support it (`call`, `library`, and `replay`).
+1. `--home DIR` on commands that support it (`apply`, `call`, `library`, and `replay`).
 2. The `ATELIER_HOME` environment variable.
 3. `./.atelier`, if it exists in the current working directory.
 4. `~/.atelier`.
