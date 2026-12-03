@@ -71,6 +71,41 @@ pub(crate) struct ListDocs {
     pub(crate) limit: Option<usize>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ToolHelp {
+    pub name: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DocApply {
+    pub doc_id: Option<DocumentId>,
+    #[schemars(length(min = 1, max = 256))]
+    pub ops: Vec<Edit>,
+    #[serde(default)]
+    pub preview: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub(super) struct Edit {
+    pub name: String,
+    pub arguments: serde_json::Map<String, Value>,
+    pub repeat: Option<Repeat>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub(super) struct Repeat {
+    #[schemars(range(min = 1, max = 256))]
+    pub count: u16,
+    #[serde(default)]
+    pub step: std::collections::BTreeMap<String, i64>,
+}
+
 // --- document params -------------------------------------------------------
 
 #[derive(Deserialize, JsonSchema)]
@@ -684,9 +719,8 @@ mod tests {
     fn schemas_advertise_closed_values_instead_of_free_strings() {
         let layer = schemars::schema_for!(DocLayer);
         let layer = layer.as_value();
-        assert_eq!(layer["properties"]["op"]["$ref"], "#/$defs/LayerOp");
         assert_eq!(
-            layer["$defs"]["LayerOp"]["enum"],
+            layer["properties"]["op"]["enum"],
             serde_json::json!([
                 "add",
                 "set",

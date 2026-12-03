@@ -322,6 +322,18 @@ fn http_server_handshakes_lists_and_calls_the_same_registry() {
         .and_then(Value::as_str)
         .unwrap_or_default();
     assert!(text.contains("\"w\":8"), "explicit-id call payload: {text}");
+    let pass = server.post(&json!({
+        "jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"doc_apply","arguments":{
+            "doc_id":doc_id,"expected_revision":1,
+            "ops":[{"name":"doc_layer","arguments":{"op":"add","name":"ink"}},
+                   {"name":"doc_frame","arguments":{"op":"add"}}]
+        }}
+    }));
+    assert_eq!(pass.status, 200);
+    assert_eq!(
+        pass.json()["result"]["structuredContent"],
+        json!({"doc_id":doc_id,"applied":2,"revision":3})
+    );
 }
 
 #[test]

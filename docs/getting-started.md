@@ -55,6 +55,10 @@ A typical workflow is create → draw → inspect → adjust → export. Use
 `doc_layer` to separate parts, `doc_frame` to animate, and `doc_export` for
 spritesheets, GIFs, APNGs, or fonts. Use `doc_look` for a PNG preview.
 
+For an animation, `atelier apply` can create the document, add frames,
+repeat a drawing operation, and save a contact sheet in one command.
+[Draw a four-frame spark](running.md#apply-an-editing-pass).
+
 ## Find tools and arguments
 
 ```sh

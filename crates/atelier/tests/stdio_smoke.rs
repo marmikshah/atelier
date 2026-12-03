@@ -46,11 +46,18 @@ struct Session {
 }
 
 impl Session {
-    fn spawn() -> Self {
+    fn spawn(compact: bool) -> Self {
         // An isolated store: the smoke doc must never land in a real one.
-        let home = std::env::temp_dir().join(format!("atelier-stdio-smoke-{}", std::process::id()));
+        let label = if compact { "compact" } else { "smoke" };
+        let home =
+            std::env::temp_dir().join(format!("atelier-stdio-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        let mut child = Command::new(env!("CARGO_BIN_EXE_atelier"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_atelier"));
+        if compact {
+            command.arg("--compact");
+        }
+        let mut child = command
+            .env_remove("ATELIER_HTTP")
             .env("ATELIER_HOME", &home)
             .env("ATELIER_LOG", "off") // stdout is the protocol stream; silence the log
             .stdin(Stdio::piped())
@@ -78,6 +85,19 @@ impl Session {
             rx,
             next_id: 0,
         }
+    }
+
+    fn initialize(&mut self) -> Value {
+        let info = self.request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "stdio-smoke", "version": "0"}
+            }),
+        );
+        self.notify("notifications/initialized");
+        info
     }
 
     /// One request/response round: send with a fresh id, wait for its answer.
@@ -116,15 +136,8 @@ impl Drop for Session {
 
 #[test]
 fn stdio_server_handshakes_lists_and_calls() {
-    let mut s = Session::spawn();
-    let init = s.request(
-        "initialize",
-        json!({
-            "protocolVersion": "2025-06-18",
-            "capabilities": {},
-            "clientInfo": {"name": "stdio-smoke", "version": "0"}
-        }),
-    );
+    let mut s = Session::spawn(false);
+    let init = s.initialize();
     assert!(
         init["capabilities"]["tools"].is_object(),
         "tools capability advertised: {init}"
@@ -138,7 +151,6 @@ fn stdio_server_handshakes_lists_and_calls() {
         env!("CARGO_PKG_VERSION"),
         "server version: {init}"
     );
-    s.notify("notifications/initialized");
 
     let list = s.request("tools/list", json!({}));
     assert_eq!(
@@ -226,4 +238,73 @@ fn stdio_server_handshakes_lists_and_calls() {
     );
     assert_ne!(rgb["isError"], true, "RGB export: {rgb}");
     assert_eq!(std::fs::read(out.join("rgb.png")).unwrap()[25], 2);
+}
+
+#[test]
+fn compact_client_fetches_one_schema_then_applies_a_pass_with_one_preview() {
+    let mut session = Session::spawn(true);
+    let info = session.initialize();
+    assert!(
+        info["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("Compact discovery")
+    );
+    let list = session.request("tools/list", json!({}));
+    assert_eq!(
+        advertised_tool_names(&list),
+        [
+            "doc_apply",
+            "doc_contact_sheet",
+            "doc_export",
+            "doc_info",
+            "doc_look",
+            "list_docs",
+            "tool_help"
+        ]
+    );
+    assert!(serde_json::to_vec(&list["tools"]).unwrap().len() <= 7 * 1024);
+    let names = session.request("tools/call", json!({"name":"tool_help","arguments":{}}));
+    assert!(
+        names["structuredContent"]["tools"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("doc_frame"))
+    );
+    let detail = session.request(
+        "tools/call",
+        json!({"name":"tool_help","arguments":{"name":"doc_frame"}}),
+    );
+    let full = Atelier::registry_tools()
+        .into_iter()
+        .find(|tool| tool.name == "doc_frame")
+        .unwrap();
+    assert_eq!(
+        detail["structuredContent"]["inputSchema"],
+        json!(full.input_schema.as_ref())
+    );
+    let pass = session.request(
+        "tools/call",
+        json!({"name":"doc_apply","arguments":{
+            "ops":[{"name":"doc_new","arguments":{"name":"compact","width":3,"height":3}},
+                   {"name":"doc_frame","arguments":{"op":"add"}}], "preview":true
+        }}),
+    );
+    assert_eq!(pass["structuredContent"]["revision"], 2, "{pass}");
+    assert_eq!(pass["structuredContent"]["applied"], 2);
+    let content = pass["content"].as_array().unwrap();
+    assert_eq!(
+        content
+            .iter()
+            .filter(|c| c["type"] == "image" && c["mimeType"] == "image/png")
+            .count(),
+        1
+    );
+    let text = content.iter().find(|c| c["type"] == "text").unwrap()["text"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(text).unwrap(),
+        pass["structuredContent"]
+    );
 }

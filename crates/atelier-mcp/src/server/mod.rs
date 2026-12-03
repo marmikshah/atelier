@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 
 use atelier_studio::{AlphaMode, Studio, ToolName};
 
+mod batch;
 mod params;
 mod reference;
 mod replay;
@@ -23,7 +24,7 @@ mod transport;
 
 pub use reference::{tools_markdown, tools_text};
 pub use replay::ReplaySession;
-pub use transport::{run, run_http};
+pub use transport::{run, run_http, run_http_with_compact_tools, run_with_compact_tools};
 
 use params::*;
 
@@ -148,6 +149,7 @@ const fn supports_expected_revision(tool: ToolName) -> bool {
     matches!(
         tool,
         ToolName::DeleteDoc
+            | ToolName::DocApply
             | ToolName::DocAddTag
             | ToolName::DocCheckpoint
             | ToolName::DocDitherRamp
@@ -298,7 +300,8 @@ fn compact_font_schema(schema: &mut Value) {
 fn tool_annotations(tool: ToolName) -> ToolAnnotations {
     let read_only = matches!(
         tool,
-        ToolName::ListDocs
+        ToolName::ToolHelp
+            | ToolName::ListDocs
             | ToolName::DocInfo
             | ToolName::DocDumpRegion
             | ToolName::DocSilhouette
@@ -573,6 +576,7 @@ pub struct Atelier {
     /// for each operation; the async write-order lock and advisory store lock
     /// provide the actual concurrency guarantees.
     studio: Studio,
+    compact_tools: bool,
     /// Immutable after startup and shared by cheap `Atelier` clones (notably
     /// the stateless HTTP service's per-request handlers).
     tool_router: std::sync::Arc<ToolRouter<Self>>,
@@ -599,11 +603,18 @@ impl Atelier {
     pub fn with_studio(studio: Studio) -> Self {
         Self {
             studio,
+            compact_tools: false,
             tool_router: std::sync::Arc::new(Self::tool_router()),
             write_order: std::sync::Arc::new(tokio::sync::Mutex::new(())),
             work_permits: std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_BLOCKING_TOOL_CALLS)),
             http_paths: None,
         }
+    }
+
+    /// Advertise the small authoring surface. All tools remain available by name.
+    pub fn with_compact_tools(mut self, compact: bool) -> Self {
+        self.compact_tools = compact;
+        self
     }
 
     /// Rebind the shared handler path to a transaction's isolated store while
@@ -612,10 +623,7 @@ impl Atelier {
     fn with_dispatch_studio(&self, studio: Studio) -> Self {
         Self {
             studio,
-            tool_router: self.tool_router.clone(),
-            write_order: self.write_order.clone(),
-            work_permits: self.work_permits.clone(),
-            http_paths: self.http_paths.clone(),
+            ..self.clone()
         }
     }
 
@@ -635,15 +643,23 @@ impl Atelier {
         Self::doc_router() + Self::draw_router() + Self::read_router() + Self::export_router()
     }
 
-    /// Every tool the server has. There is no profile filter: the surface is
-    /// small enough that hiding part of it behind a flag would cost more in
-    /// confusion than it ever saved in context.
-    ///
-    /// Schemas are scrubbed of schemars' Rust-integer `format` markers
-    /// (`uint32` & co.) — they are not JSON Schema formats, and Ajv-based
-    /// clients warn on every one of them (`unknown format "uint32" ignored`).
     fn advertised_tools(&self) -> Vec<rmcp::model::Tool> {
-        Self::scrub_tool_schemas(self.tool_router.list_all())
+        let mut tools = self.tool_router.list_all();
+        if self.compact_tools {
+            tools.retain(|tool| {
+                matches!(
+                    tool.name.parse::<ToolName>(),
+                    Ok(ToolName::ToolHelp
+                        | ToolName::ListDocs
+                        | ToolName::DocApply
+                        | ToolName::DocInfo
+                        | ToolName::DocLook
+                        | ToolName::DocContactSheet
+                        | ToolName::DocExport)
+                )
+            });
+        }
+        tools.into_iter().map(Self::scrub_tool_schema).collect()
     }
 
     /// The advertised tool surface without a server instance: `atelier tools`
@@ -652,48 +668,45 @@ impl Atelier {
     /// business having. The router is an associated fn, so the whole registry
     /// is instance-free.
     pub fn registry_tools() -> Vec<rmcp::model::Tool> {
-        Self::scrub_tool_schemas(Self::tool_router().list_all())
+        Self::tool_router()
+            .list_all()
+            .into_iter()
+            .map(Self::scrub_tool_schema)
+            .collect()
     }
 
-    fn scrub_tool_schemas(tools: Vec<rmcp::model::Tool>) -> Vec<rmcp::model::Tool> {
-        tools
-            .into_iter()
-            .map(|mut t| {
-                let mut schema = Value::Object((*t.input_schema).clone());
-                strip_nonstandard_formats(&mut schema);
-                // MCP defaults to 2020-12. Omit that repeated declaration;
-                // keep any explicitly different dialect intact.
-                // https://modelcontextprotocol.io/specification/2025-11-25/basic#schema-dialect
-                if schema.get("$schema").and_then(Value::as_str)
-                    == Some("https://json-schema.org/draft/2020-12/schema")
-                {
-                    schema.as_object_mut().unwrap().remove("$schema");
-                }
-                if t.name == "doc_font" {
-                    compact_font_schema(&mut schema);
-                }
-                if let Ok(tool) = t.name.parse::<ToolName>()
-                    && supports_expected_revision(tool)
-                    && let Some(properties) =
-                        schema.get_mut("properties").and_then(Value::as_object_mut)
-                {
-                    // Keep this deliberately description-free: the same compact
-                    // property appears on thirteen schemas and must fit the fixed
-                    // 32 KiB registry budget. Server instructions explain it once.
-                    properties.insert(
-                        "expected_revision".into(),
-                        json!({"type": "integer", "minimum": 0}),
-                    );
-                }
-                if let Value::Object(obj) = schema {
-                    t.input_schema = std::sync::Arc::new(obj);
-                }
-                if let Ok(tool) = t.name.parse::<ToolName>() {
-                    t.annotations = Some(tool_annotations(tool));
-                }
-                t
-            })
-            .collect()
+    fn scrub_tool_schema(mut t: rmcp::model::Tool) -> rmcp::model::Tool {
+        let mut schema = Value::Object((*t.input_schema).clone());
+        strip_nonstandard_formats(&mut schema);
+        // MCP defaults to 2020-12. Omit that repeated declaration;
+        // keep any explicitly different dialect intact.
+        // https://modelcontextprotocol.io/specification/2025-11-25/basic#schema-dialect
+        if schema.get("$schema").and_then(Value::as_str)
+            == Some("https://json-schema.org/draft/2020-12/schema")
+        {
+            schema.as_object_mut().unwrap().remove("$schema");
+        }
+        if t.name == "doc_font" {
+            compact_font_schema(&mut schema);
+        }
+        if let Ok(tool) = t.name.parse::<ToolName>()
+            && supports_expected_revision(tool)
+            && let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)
+        {
+            // Keep this deliberately description-free: the same compact
+            // property appears on many schemas. Server instructions explain it once.
+            properties.insert(
+                "expected_revision".into(),
+                json!({"type": "integer", "minimum": 0}),
+            );
+        }
+        if let Value::Object(obj) = schema {
+            t.input_schema = std::sync::Arc::new(obj);
+        }
+        if let Ok(tool) = t.name.parse::<ToolName>() {
+            t.annotations = Some(tool_annotations(tool));
+        }
+        t
     }
 
     /// The document-store handle. `Studio` contains only the store path; there
@@ -717,6 +730,13 @@ impl Atelier {
         mut args: Value,
         caller: &str,
     ) -> Result<CallToolResult, ErrorData> {
+        // Schema discovery reads the immutable router and can run while a pass owns the store.
+        if tool == ToolName::ToolHelp {
+            let started = std::time::Instant::now();
+            let result = self.invoke(tool, args)?;
+            log_call(tool, &Value::Null, caller, &result, started.elapsed());
+            return Ok(result);
+        }
         let expected_revision = take_expected_revision(tool, &mut args)?;
         // For mutations, hold the order lock from before the dispatch until
         // after the journal write, so journal order can never diverge from
@@ -894,19 +914,6 @@ impl Atelier {
         {
             return Ok(revision_conflict(target, expected, current_revision));
         }
-        let next_revision = if tool == ToolName::DeleteDoc {
-            None
-        } else {
-            match current_revision.checked_add(1) {
-                Some(revision) => Some(revision),
-                None => {
-                    return Ok(res(Err(format!(
-                        "document revision overflow for {}; no mutation was applied",
-                        initial_target.as_deref().unwrap_or("new document")
-                    ))));
-                }
-            }
-        };
         let transaction = match self.studio().begin_transaction(initial_target.as_deref()) {
             Ok(transaction) => transaction,
             Err(error) => return Ok(res(Err(error))),
@@ -917,12 +924,10 @@ impl Atelier {
             return Ok(result);
         }
 
-        // doc_new mints its target inside the staged handler. Every other
-        // mutation has already resolved its explicit document argument.
-        let target = if tool == ToolName::DocNew {
-            journal_target(tool, &args, &result)
-        } else {
+        let target = if initial_target.is_some() {
             initial_target
+        } else {
+            result_document_target(tool, &args, &result)
         };
         let Some(target) = target else {
             return Ok(res(Err(format!(
@@ -931,6 +936,25 @@ impl Atelier {
             ))));
         };
 
+        let next_revision = if tool == ToolName::DeleteDoc {
+            None
+        } else {
+            let edits = if tool == ToolName::DocApply {
+                result
+                    .structured_content
+                    .as_ref()
+                    .and_then(|report| report["applied"].as_u64())
+                    .ok_or_else(|| ErrorData::internal_error("missing applied edit count", None))?
+            } else {
+                1
+            };
+            let Some(revision) = current_revision.checked_add(edits) else {
+                return Ok(res(Err(format!(
+                    "document revision overflow for {target}; no mutation was applied"
+                ))));
+            };
+            Some(revision)
+        };
         if journaled {
             let recorded = journal_args(tool, args, Some(&target));
             if let Err(error) = transaction
@@ -988,6 +1012,8 @@ impl Atelier {
             }};
         }
         Ok(match tool {
+            ToolName::DocApply => call!(DocApply, doc_apply),
+            ToolName::ToolHelp => call!(ToolHelp, tool_help),
             ToolName::DocNew => call!(DocNew, doc_new),
             ToolName::ListDocs => call!(ListDocs, list_docs),
             ToolName::DocInfo => call!(DocRef, doc_info),
@@ -1057,6 +1083,12 @@ fn take_expected_revision(tool: ToolName, args: &mut Value) -> Result<Option<u64
     let revision = value.as_u64().ok_or_else(|| {
         ErrorData::invalid_params("expected_revision must be an unsigned 64-bit integer", None)
     })?;
+    if tool == ToolName::DocApply && args.get("doc_id").is_none_or(Value::is_null) {
+        return Err(ErrorData::invalid_params(
+            "expected_revision requires an existing doc_id",
+            None,
+        ));
+    }
     if !is_store_mutation(tool, args) {
         return Err(ErrorData::invalid_params(
             format!("expected_revision is only valid when '{tool}' performs a document mutation"),
@@ -1078,23 +1110,28 @@ fn revision_conflict(id: &str, expected: u64, actual: u64) -> CallToolResult {
     }))
 }
 
+/// Palette generation writes its result to `set_doc`. Other edits take `doc_id`.
+fn target_argument(tool: ToolName, args: &Value) -> &'static str {
+    if tool == ToolName::DocPalette && matches!(call_op(args), None | Some("generate")) {
+        "set_doc"
+    } else {
+        "doc_id"
+    }
+}
+
 /// Resolve the document generation represented by a successful result. This is
 /// intentionally broader than `journal_target`: exports and reads are not
 /// recipe steps, but their reports still need a revision so callers can safely
 /// cache them and guard the next write.
 fn result_document_target(tool: ToolName, args: &Value, result: &CallToolResult) -> Option<String> {
     match tool {
-        ToolName::ListDocs => None,
-        ToolName::DocNew => result_json(result)?
+        ToolName::ListDocs | ToolName::ToolHelp => None,
+        ToolName::DocNew | ToolName::DocApply => result_json(result)?
             .get("doc_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        ToolName::DocPalette if matches!(call_op(args), None | Some("generate")) => args
-            .get("set_doc")
             .and_then(Value::as_str)
             .map(str::to_owned),
         _ => args
-            .get("doc_id")
+            .get(target_argument(tool, args))
             .and_then(Value::as_str)
             .map(str::to_owned),
     }
@@ -1104,14 +1141,10 @@ fn result_document_target(tool: ToolName, args: &Value, result: &CallToolResult)
 /// `doc_new` deliberately has no target yet; palette generation uses
 /// `set_doc` instead of the usual `doc_id`.
 fn mutation_target(tool: ToolName, args: &Value) -> Result<Option<String>, String> {
-    let raw = match tool {
-        ToolName::DocNew => None,
-        ToolName::DocPalette if matches!(call_op(args), None | Some("generate")) => {
-            args.get("set_doc")
-        }
-        ToolName::DocPalette => args.get("doc_id"),
-        _ => args.get("doc_id"),
-    };
+    if tool == ToolName::DocNew {
+        return Ok(None);
+    }
+    let raw = args.get(target_argument(tool, args));
     let Some(Value::String(id)) = raw else {
         // Leave missing and wrong-typed values to the normal typed
         // deserializer so callers retain the established invalid_params
@@ -1139,33 +1172,11 @@ fn is_journaled(tool: ToolName, args: &Value) -> bool {
 /// The document a call belongs to. `doc_new` returns it in the result (the id
 /// is minted there, not passed in); everything else carries `doc_id`.
 fn journal_target(tool: ToolName, args: &Value, result: &CallToolResult) -> Option<String> {
-    match tool {
-        // The id is minted in the result, not passed in.
-        ToolName::DocNew => result_json(result)?
-            .get("doc_id")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        // doc_export writes an external artifact; it does not define the
-        // document's pixels, so it must NOT enter the per-document recipe —
-        // replaying a rebuild would re-run the export against the author's
-        // out_path (or fail-abort if that path is gone).
-        ToolName::DocExport => None,
-        // op=generate locks its palette onto `set_doc`, carrying no `doc_id`;
-        // without this the lock is silently dropped from the recipe and replay
-        // rebuilds the document off-palette.
-        ToolName::DocPalette => args
-            .get(if matches!(call_op(args), None | Some("generate")) {
-                "set_doc"
-            } else {
-                "doc_id"
-            })
-            .and_then(Value::as_str)
-            .map(str::to_string),
-        _ => args
-            .get("doc_id")
-            .and_then(Value::as_str)
-            .map(str::to_string),
+    if tool == ToolName::DocExport {
+        // Replaying an export would write to the original author's path.
+        return None;
     }
+    result_document_target(tool, args, result)
 }
 
 /// `doc_new`'s minted id exists only in its result. Stamping it into the
@@ -1208,9 +1219,7 @@ fn caller_from_meta(
 
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Atelier {
-    /// Advertise the tool surface — all of it. It is small enough that hiding
-    /// part of it behind a profile flag would cost more in confusion than it
-    /// ever saved in context.
+    /// Clients can opt into the authoring surface and request other schemas on demand.
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
@@ -1273,8 +1282,15 @@ impl ServerHandler for Atelier {
             .with_title("Atelier")
             .with_description("Offline, headless pixel-art editor exposed through a CLI and MCP.")
             .with_website_url(env!("CARGO_PKG_HOMEPAGE"));
-        info.instructions = Some(format!(
-            "Atelier is a stateless, offline pixel-art editor. Keep the doc_id returned \
+        info.instructions = Some(if self.compact_tools {
+            "Compact discovery is active. Use tool_help with {} to list names or with name for one schema. \
+             Submit edits in doc_apply as ops of {name, arguments}. Omit doc_id, set_doc and expected_revision \
+             inside edits. Start a new document with doc_new as the first edit. For later passes, supply \
+             doc_id and optionally expected_revision at the top. Repeat an edit with count and integer step \
+             increments. Set preview to receive one contact sheet.".into()
+        } else {
+            format!(
+                "Atelier is a stateless, offline pixel-art editor. Keep the doc_id returned \
              by doc_new and pass it explicitly on every later document call; its first 8 \
              or more characters are enough while they are unique. Each doc_draw \
              or doc_fx call applies exactly one operation; use doc_paint_grid for dense pixel \
@@ -1284,9 +1300,12 @@ impl ServerHandler for Atelier {
              HTTP, CLI, and replay stay equivalent. Save a \
              doc_checkpoint before destructive edits. Successful document calls return a \
              revision; pass it as expected_revision on a later mutation to reject stale writes. \
+             For an editing pass, call doc_apply with ops. Omit doc_id and start with doc_new \
+             to create a document. Use repeat for integer increments and preview for one contact sheet. \
              All {} tools are advertised.",
-            ToolName::ALL.len()
-        ));
+                ToolName::ALL.len()
+            )
+        });
         info
     }
 }
@@ -1345,7 +1364,7 @@ mod tests {
         assert_eq!(
             Atelier::registry_tools().len(),
             ToolName::ALL.len(),
-            "every tool is advertised; there is no profile filter"
+            "the full registry contains every tool"
         );
         let instructions = temp_atelier("info")
             .get_info()
@@ -1400,6 +1419,7 @@ mod tests {
             [
                 "delete_doc",
                 "doc_add_tag",
+                "doc_apply",
                 "doc_checkpoint",
                 "doc_dither_ramp",
                 "doc_draw",
@@ -1514,9 +1534,9 @@ mod tests {
         // `atelier tools` lists the registry only; building a `Studio` for it
         // used to create ~/.atelier/documents as a side effect of `--help`-level
         // work. The router is an associated fn, so nothing here touches disk.
-        assert_eq!(Atelier::registry_tools().len(), 27);
-        assert!(tools_text().starts_with("atelier tools — 27 tools\n"));
-        assert!(tools_markdown().contains("**27** tools"));
+        assert_eq!(Atelier::registry_tools().len(), 29);
+        assert!(tools_text().starts_with("atelier tools — 29 tools\n"));
+        assert!(tools_markdown().contains("**29** tools"));
     }
 
     #[test]

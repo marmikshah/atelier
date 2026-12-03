@@ -170,8 +170,15 @@ fn connect_registers_every_agent_and_uninstall_takes_it_all_back() {
     }
 
     // Again, over the existing registrations: Claude would refuse a bare add.
-    assert_ok(&machine.atelier(&["connect"]));
-    assert!(machine.registered("claude") && machine.registered("codex"));
+    assert_ok(&machine.atelier(&["connect", "--compact"]));
+    for agent in ["claude", "codex"] {
+        assert!(machine.registered(agent));
+        let calls = machine.calls(agent);
+        assert!(
+            calls.last().unwrap().ends_with("/atelier --compact"),
+            "{calls:?}"
+        );
+    }
 
     std::fs::create_dir_all(machine.path(".atelier/documents")).unwrap();
     let uninstalled = machine.atelier(&["uninstall", "--yes"]);

@@ -9,6 +9,8 @@ Atelier is an offline, headless pixel-art editor for command-line tools and AI a
 
 Use it directly from a shell, or connect an agent such as Claude Code or Codex through MCP (Model Context Protocol). Both interfaces expose the same editing tools; no graphical editor or running server is needed for CLI calls.
 
+Build an animation in one pass with `atelier apply`. Atelier can repeat a drawing across frames and return one contact sheet. [Try the four-frame example](docs/running.md#apply-an-editing-pass).
+
 <p align="center">
   <img src="showcase/gifs/opus-5.5-xhigh/cat.gif" width="128" height="128" alt="Animated pixel-art cat">
   <img src="showcase/gifs/opus-5.5-xhigh/torch.gif" width="128" height="128" alt="Animated pixel-art torch">

@@ -1,6 +1,12 @@
 # Drawing one subject
 
-*Every tool named below is one call: `atelier call <tool> '<json-args>'` from a shell — or the same-named tool over MCP. Run `atelier init` once per project to keep its art in its own `./.atelier`.*
+Run `atelier init` once per project to keep its art in `./.atelier`. Group edits
+until the next visual check with `atelier apply pass.json` or MCP `doc_apply`.
+Put `doc_id` at the top, or start the `ops` array with a `doc_new` edit. Each
+edit has `name` and `arguments`. Add `"repeat":{"count":4,"step":{"frame":1}}`
+to paint an edit on four consecutive frames starting at its explicit `frame`.
+Set `preview` for a contact sheet, or use `--image-out sheet.png` on the CLI.
+Inspect one tool's arguments with `atelier tools --schema <tool>` or MCP `tool_help`.
 
 A sprite is one subject on a transparent field. You are not painting a picture —
 you are building an object that a game will move, tint, and cut apart. Build it
