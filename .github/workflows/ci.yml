@@ -97,6 +97,16 @@ jobs:
         run: |
           docker run --rm atelier:ci --version
           tools/container-smoke.sh atelier:ci
+      - name: Verify the release image can be promoted without changing its digest
+        run: |
+          set -euo pipefail
+          if ! command -v skopeo >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y skopeo
+          fi
+          cd "$RUNNER_TEMP"
+          skopeo copy docker-daemon:atelier:ci oci-archive:atelier-ci.tar
+          skopeo copy --preserve-digests oci-archive:atelier-ci.tar dir:atelier-ci-copy
+          cmp <(skopeo inspect --raw oci-archive:atelier-ci.tar) <(skopeo inspect --raw dir:atelier-ci-copy)
       - name: Validate Compose configuration
         env:
           ATELIER_HTTP_TOKEN: ci-configuration-check

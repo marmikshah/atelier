@@ -1,6 +1,7 @@
 """Regression proofs for the portable verifier and its artifact contract."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -114,6 +115,47 @@ class ShowcaseTests(unittest.TestCase):
         (self.matrix / "replays/fixture/tiny.recipe").unlink()
         with self.assertRaisesRegex(ValueError, "replays differs"):
             showcase.showcase_matrix(self.matrix)
+
+    def test_wrapper_logs_apply_as_one_call_and_enforces_the_store(self):
+        wrapper = self.root / "wrapper.py"
+        wrapper.write_text(showcase.WRAPPER)
+        store = self.root / "isolated"
+        log = self.root / "calls.jsonl"
+        batch = self.root / "pass.json"
+        batch.write_text(
+            json.dumps(
+                {
+                    "ops": [
+                        {
+                            "name": "doc_new",
+                            "arguments": {"name": "sprite", "width": 4, "height": 4},
+                        }
+                    ]
+                }
+            )
+        )
+        env = {
+            **os.environ,
+            "ATELIER_BENCHMARK_HOME": str(store),
+            "ATELIER_BENCHMARK_LOG": str(log),
+            "ATELIER_BENCHMARK_BINARY": str(showcase.ROOT / "target/debug/atelier"),
+        }
+        command = [sys.executable, str(wrapper), "apply", str(batch)]
+        result = subprocess.run(
+            command, env=env, cwd=self.root, capture_output=True, text=True, check=True
+        )
+        identity = json.loads(result.stdout)["doc_id"]
+        self.assertTrue((store / "documents" / identity / "doc.recipe").is_file())
+        self.assertNotEqual(
+            subprocess.run(
+                [*command, "--home", str(self.root)], env=env, capture_output=True
+            ).returncode,
+            0,
+        )
+        self.assertEqual(
+            [json.loads(line)["tool"] for line in log.read_text().splitlines()],
+            ["doc_apply"],
+        )
 
     def draw(self, wrapper, environment):
         """Draw the fixture recipe through the benchmark wrapper, as an agent would."""

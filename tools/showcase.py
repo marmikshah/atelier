@@ -25,14 +25,15 @@ import os
 import sys
 
 args = sys.argv[1:]
-if not args or args[0] not in ("call", "tools", "skills", "--version"):
-    sys.exit("Use call, tools, or skills for benchmark artwork.")
-if args[0] == "call":
+if not args or args[0] not in ("call", "apply", "tools", "skills", "--version"):
+    sys.exit("Use call, apply, tools, or skills for benchmark artwork.")
+if args[0] in ("call", "apply"):
     if "--home" in args:
         sys.exit("The benchmark wrapper supplies the isolated home.")
+    tool = "doc_apply" if args[0] == "apply" else (args[1] if len(args) > 1 else None)
+    arguments = args[1:] if args[0] == "apply" else args[2:]
     with open(os.environ["ATELIER_BENCHMARK_LOG"], "a") as log:
-        log.write(json.dumps({"tool": args[1] if len(args) > 1 else None,
-                              "args": args[2:]}) + "\\n")
+        log.write(json.dumps({"tool": tool, "args": arguments}) + "\\n")
     args += ["--home", os.environ["ATELIER_BENCHMARK_HOME"]]
 os.execv(os.environ["ATELIER_BENCHMARK_BINARY"], ["atelier", *args])
 """
@@ -381,7 +382,8 @@ def run_task(task, args, manifest, binary, wrapper, schema):
 Load and follow the atelier-sprite skill by reading
 {ROOT / "crates/atelier/skills/sprite.md"}.
 Use {wrapper} for every Atelier invocation. It supplies this task's isolated
-store and records calls. Inspect tool schemas with its tools command as needed.
+store and records each call or apply pass as one tool invocation. Inspect tool
+schemas with its tools command as needed.
 Create all artwork through Atelier's editing tools. Shell/Python can construct
 arguments and loops that call those tools. Use doc_look with --image-out and
 your image viewer to inspect the actual images, and follow the skill's drawing

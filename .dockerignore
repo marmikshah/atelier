@@ -1,15 +1,8 @@
-# Keep local and derived content out of the release image build context.
-# Crate skills and the root LICENSE must stay available to the Dockerfile.
-target
-.git
-.github
-.claude
-assets
-site
-showcase
-tools
-*.gif
-*.png
-.env
-.env.*
-.DS_Store
+# The release image builds from the Rust workspace and its bundled skills.
+**
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!LICENSE
+!crates/
+!crates/**
