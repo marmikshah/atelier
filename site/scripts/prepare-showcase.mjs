@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -45,13 +45,8 @@ for (const run of data.runs) {
 if (seen.size !== expected.size) throw new Error('The declared model/brief matrix is incomplete');
 for (const task of data.tasks) await readFile(path.join(source, 'tasks', `${task}.txt`), 'utf8');
 
-await mkdir(output, { recursive: true });
-for (const directory of ['gifs', 'replays', 'tasks']) {
-    const destination = path.join(output, directory);
-    await rm(destination, { recursive: true, force: true });
-    await cp(path.join(source, directory), destination, { recursive: true });
-}
-await cp(path.join(source, 'runs.json'), path.join(output, 'runs.json'));
+await rm(output, { recursive: true, force: true });
+await cp(source, output, { recursive: true });
 await writeFile(path.join(output, '..', '.nojekyll'), '');
 const fontLicenses = await Promise.all(
     ['jersey-10', 'vt323'].map(

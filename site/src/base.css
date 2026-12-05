@@ -1,0 +1,103 @@
+@font-face {
+  font-family: 'Jersey 10';
+  font-display: swap;
+  src: url('@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'VT323';
+  font-display: swap;
+  src: url('@fontsource/vt323/files/vt323-latin-400-normal.woff2') format('woff2');
+}
+
+/* Shared site colours, gallery provider labels and pixel fonts. */
+:root {
+  --bg: #141b1d;
+  --panel: #202a2d;
+  --raised: #303d40;
+  --line: #596d70;
+  --border: #435052;
+  --dim: #b0bfbd;
+  --text: #f6f2e9;
+  --yellow: #ffbf85;
+  --orange: #ef7d57;
+  --red: #b13e53;
+  --lime: #a7f070;
+  --green: #38b764;
+  --blue: #41a6f6;
+  --cyan: #73eff7;
+  --claude: var(--orange);
+  --codex: var(--green);
+  --agy: var(--blue);
+  /* Jersey 10 is drawn on a 10px grid and VT323 on 16px; sizes stay on those grids. */
+  --ui: 'Jersey 10', ui-monospace, monospace;
+  --mono: 'VT323', ui-monospace, monospace;
+  --reading: system-ui, -apple-system, sans-serif;
+  --gutter: clamp(12px, 3vw, 40px);
+  --px: 3px;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--text);
+  font: 400 16px/1.55 var(--reading);
+  background: var(--bg);
+}
+img {
+  display: block;
+  image-rendering: pixelated;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+a {
+  color: inherit;
+}
+:focus-visible {
+  outline: var(--px) solid var(--cyan);
+  outline-offset: 2px;
+}
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+blockquote {
+  margin: 0;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 50;
+  padding: 8px 12px;
+  background: var(--yellow);
+  color: var(--bg);
+}
+.skip-link:focus {
+  top: 12px;
+}

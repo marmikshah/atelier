@@ -1,110 +1,3 @@
-@font-face {
-  font-family: 'Jersey 10';
-  font-display: swap;
-  src: url('@fontsource/jersey-10/files/jersey-10-latin-400-normal.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'VT323';
-  font-display: swap;
-  src: url('@fontsource/vt323/files/vt323-latin-400-normal.woff2') format('woff2');
-}
-
-/* A sixteen-colour palette, used like a sprite sheet's. */
-:root {
-  --bg: #1a1c2c;
-  --panel: #262b44;
-  --raised: #333c57;
-  --line: #566c86;
-  --dim: #94b0c2;
-  --text: #f4f4f4;
-  --yellow: #ffcd75;
-  --orange: #ef7d57;
-  --red: #b13e53;
-  --lime: #a7f070;
-  --green: #38b764;
-  --blue: #41a6f6;
-  --cyan: #73eff7;
-  --claude: var(--orange);
-  --codex: var(--green);
-  --agy: var(--blue);
-  /* Jersey 10 is drawn on a 10px grid and VT323 on 16px; sizes stay on those grids. */
-  --ui: 'Jersey 10', ui-monospace, monospace;
-  --mono: 'VT323', ui-monospace, monospace;
-  --gutter: clamp(12px, 3vw, 40px);
-  --px: 3px;
-  color-scheme: dark;
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-body {
-  margin: 0;
-  min-height: 100vh;
-  color: var(--text);
-  font: 400 20px/1.2 var(--ui);
-  /* Both faces have one weight; faux bold would smear their pixels. */
-  font-synthesis: none;
-  background:
-    linear-gradient(var(--panel) 2px, transparent 2px) 0 0 / 32px 32px,
-    linear-gradient(90deg, var(--panel) 2px, transparent 2px) 0 0 / 32px 32px,
-    var(--bg);
-}
-img {
-  display: block;
-  image-rendering: pixelated;
-}
-button,
-input,
-select {
-  font: inherit;
-  color: inherit;
-}
-button {
-  cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 0;
-}
-a {
-  color: inherit;
-}
-:focus-visible {
-  outline: var(--px) solid var(--cyan);
-  outline-offset: 2px;
-}
-h1,
-h2,
-h3,
-p,
-dl,
-dd,
-blockquote {
-  margin: 0;
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.skip-link {
-  position: absolute;
-  left: 12px;
-  top: -48px;
-  z-index: 50;
-  padding: 8px 12px;
-  background: var(--yellow);
-  color: var(--bg);
-}
-.skip-link:focus {
-  top: 12px;
-}
-
 /* Stepped corners: four offset shadows draw a border with the corners notched out. */
 .hud,
 .piece,
@@ -114,8 +7,7 @@ blockquote {
 .view-switch,
 .command,
 .run-preview,
-.inspector-stage,
-.tally div {
+.inspector-stage {
   box-shadow:
     calc(var(--px) * -1) 0 0 0 var(--edge),
     var(--px) 0 0 0 var(--edge),
@@ -205,52 +97,31 @@ blockquote {
   color: var(--yellow);
 }
 
-/* Masthead */
-.masthead {
+.gallery-page,
+.modal {
+  font: 400 20px/1.2 var(--ui);
+}
+.gallery-intro {
+  padding: 32px var(--gutter) 24px;
   display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 28px;
-  padding: 18px var(--gutter) 0;
 }
-.tally {
-  display: flex;
-  gap: 14px;
-  margin-right: auto;
+.gallery-intro h1 {
+  font: 400 clamp(42px, 6vw, 72px)/1 var(--ui);
 }
-.tally div {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 2px 10px;
-  background: var(--panel);
-}
-.tally dt {
-  font-family: var(--mono);
-  font-size: 16px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.gallery-intro p,
+.gallery-summary {
+  font: 400 15px/1.6 var(--reading);
   color: var(--dim);
 }
-.tally dd {
-  font-size: 20px;
-  color: var(--yellow);
+.gallery-summary {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
 }
-.masthead nav {
-  display: flex;
-  gap: 20px;
-}
-.tagline {
-  padding: 22px var(--gutter) 18px;
-  font-size: clamp(30px, 3.4vw, 40px);
-  line-height: 1.15;
-  text-wrap: balance;
-}
-.tagline em {
-  font-style: normal;
-  color: var(--yellow);
-}
-
 /* One compact control bar. */
 .gallery {
   padding: 0 var(--gutter) 32px;
@@ -302,7 +173,7 @@ blockquote {
   font-size: 20px;
 }
 .command input::placeholder {
-  color: var(--line);
+  color: var(--dim);
 }
 .command input::-webkit-search-cancel-button {
   display: none;
@@ -310,7 +181,7 @@ blockquote {
 kbd {
   font-family: var(--mono);
   font-size: 16px;
-  color: var(--line);
+  color: var(--dim);
   white-space: nowrap;
 }
 .command-hint {
@@ -366,7 +237,7 @@ kbd {
 .chip small {
   font-family: var(--mono);
   font-size: 16px;
-  color: var(--line);
+  color: var(--dim);
 }
 .chip:hover {
   color: var(--text);
@@ -383,7 +254,6 @@ kbd {
 }
 .chip[aria-pressed='true'] small {
   color: inherit;
-  opacity: 0.6;
 }
 .chip-effort {
   margin-left: 10px;
@@ -589,7 +459,7 @@ kbd {
   color: var(--yellow);
 }
 .effort-none {
-  color: var(--line);
+  color: var(--dim);
 }
 .hide-model {
   position: absolute;
@@ -787,18 +657,6 @@ kbd {
   vertical-align: middle;
 }
 
-.colophon {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 8px 32px;
-  padding: 18px var(--gutter) 32px;
-  border-top: var(--px) solid var(--panel);
-  font-family: var(--mono);
-  font-size: 16px;
-  color: var(--dim);
-}
-
 /* Dialogs */
 .modal-overlay {
   position: fixed;
@@ -895,7 +753,7 @@ kbd {
 .run-metrics dd.unreported {
   font-family: var(--mono);
   font-size: 16px;
-  color: var(--line);
+  color: var(--dim);
 }
 .inspector-footer {
   grid-column: 1 / -1;
@@ -910,7 +768,7 @@ kbd {
   margin-right: auto;
   font-family: var(--mono);
   font-size: 16px;
-  color: var(--line);
+  color: var(--dim);
 }
 .inspector-steps {
   display: flex;
@@ -957,10 +815,6 @@ kbd {
 }
 
 @media (max-width: 720px) {
-  .tally {
-    order: 3;
-    width: 100%;
-  }
   .hud {
     position: static;
   }

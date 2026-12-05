@@ -1,0 +1,138 @@
+import { useState } from 'react';
+import { ArrowRight, ArrowUpRight, BookOpen, Code2, Square, Play } from 'lucide-react';
+import anthropicCat from '../assets/cat-opus-5.5-xhigh.png';
+import googleCat from '../assets/cat-gemini-4-carbon-high.png';
+import openaiCat from '../assets/cat-gpt-6.2-astra-xhigh.png';
+import { SiteHeader } from '../components/SiteHeader.tsx';
+import { guideURL } from '../lib/navigation.ts';
+
+const projects = `${import.meta.env.BASE_URL}showcase/projects`;
+const cats = [
+  { provider: 'Anthropic', image: anthropicCat },
+  { provider: 'OpenAI', image: openaiCat },
+  { provider: 'Google', image: googleCat },
+];
+
+export default function Home() {
+  const [playing, setPlaying] = useState(false);
+  return (
+    <>
+      <SiteHeader current="home" />
+      <main id="content" tabIndex={-1} className="home">
+        <section className="intro" aria-labelledby="intro-title">
+          <div className="intro-copy">
+            <h1 id="intro-title">
+              Pixel art from <span>the terminal.</span>
+            </h1>
+            <p>
+              Atelier is an offline editor for layered sprites and animation. Draw from the command
+              line or connect an agent through MCP. Your artwork stays on your machine.
+            </p>
+            <div className="intro-actions">
+              <a className="action" href={guideURL('getting-started')}>
+                Draw your first sprite <ArrowRight size={18} aria-hidden="true" />
+              </a>
+              <a className="quiet-link" href="./gallery.html">
+                Explore the gallery <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+          <figure className="featured-work">
+            <div className="featured-stage">
+              <img
+                src={`${projects}/the-saffron-line/${playing ? 'the-saffron-line.gif' : 'poster.png'}`}
+                width={576}
+                height={352}
+                alt="An orange train crossing a stone viaduct above an alpine lake at sunset."
+              />
+              <button className="playback" type="button" onClick={() => setPlaying(!playing)}>
+                {playing ? (
+                  <Square size={15} aria-hidden="true" />
+                ) : (
+                  <Play size={15} aria-hidden="true" />
+                )}
+                {playing ? 'Stop animation' : 'Play animation'}
+              </button>
+            </div>
+            <figcaption>
+              <div>
+                <strong>The Saffron Line</strong>
+                <span>144 × 88 pixels · 48 frames</span>
+              </div>
+              <a className="quiet-link" href={guideURL('projects/the-saffron-line')}>
+                Open project <ArrowRight size={15} aria-hidden="true" />
+              </a>
+            </figcaption>
+          </figure>
+        </section>
+
+        <section className="work-section" id="projects" aria-labelledby="work-title">
+          <div className="section-heading">
+            <h2 id="work-title">Explore the artwork</h2>
+            <a className="quiet-link" href={guideURL('artwork')}>
+              Artwork guide <ArrowRight size={15} aria-hidden="true" />
+            </a>
+          </div>
+          <div className="work-grid">
+            <a className="work-card" href="./gallery.html?task=cat">
+              <div className="cat-lineup" aria-hidden="true">
+                {cats.map(({ provider, image }) => (
+                  <div key={provider}>
+                    <img src={image} alt="" width={96} height={96} loading="lazy" />
+                    <span>{provider}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="work-caption">
+                <div>
+                  <h3>One brief, different cats</h3>
+                  <p>Compare the original runs, tool calls, and replays.</p>
+                </div>
+                <ArrowUpRight size={21} aria-hidden="true" />
+              </div>
+            </a>
+            <a className="work-card" href={guideURL('projects/physics-fight')}>
+              <img
+                className="fight-preview"
+                src={`${projects}/physics-fight/poster.png`}
+                width={512}
+                height={288}
+                loading="lazy"
+                alt="Two pixel-art fighters facing off in a dark arena."
+              />
+              <div className="work-caption">
+                <div>
+                  <h3>Physics Fight</h3>
+                  <p>A physics simulation animated through Atelier.</p>
+                </div>
+                <ArrowUpRight size={21} aria-hidden="true" />
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <section className="contributor-section" aria-labelledby="contributor-title">
+          <h2 id="contributor-title">Work on Atelier</h2>
+          <div className="resource-list">
+            <a href={guideURL('contributing')}>
+              <BookOpen aria-hidden="true" />
+              <div>
+                <strong>Contributor guide</strong>
+                <span>Pick a first change and run its checks.</span>
+              </div>
+              <ArrowRight aria-hidden="true" />
+            </a>
+            <a href={guideURL('development')}>
+              <Code2 aria-hidden="true" />
+              <div>
+                <strong>Development guide</strong>
+                <span>Follow an edit through the code and build the site.</span>
+              </div>
+              <ArrowRight aria-hidden="true" />
+            </a>
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}

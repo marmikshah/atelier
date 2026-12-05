@@ -5,12 +5,16 @@ on:
     branches: [master]
     paths:
       - "site/**"
+      - "docs/**"
+      - "CONTRIBUTING.md"
       - "showcase/**"
       - ".github/workflows/pages.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "site/**"
+      - "docs/**"
+      - "CONTRIBUTING.md"
       - "showcase/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch: {}
@@ -37,9 +41,9 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci --prefix site
-      - name: Check types and comparison behavior
+      - name: Check types, comparisons and guide links
         run: npm --prefix site run check
-      - name: Build the Vite showcase
+      - name: Build the Atelier site
         run: npm --prefix site run build
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
@@ -58,6 +62,6 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
-      - name: Publish the showcase
+      - name: Publish the site
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
