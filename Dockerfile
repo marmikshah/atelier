@@ -20,7 +20,8 @@ FROM rust:1.98.0-alpine3.22 AS build
 # musl is the default target here, so the binary is fully static — no package
 # installs at all (the default build links no openssl, no C deps).
 WORKDIR /src
-COPY . .
+COPY Cargo.toml Cargo.lock rust-toolchain.toml LICENSE ./
+COPY crates/ crates/
 RUN cargo build --release --locked -p atelier
 
 # ---- runtime -----------------------------------------------------------------

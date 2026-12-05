@@ -132,20 +132,24 @@ Releases are never tagged by hand. Merge the version bump to `master`, with
 Actions page on `master`. The run:
 
 1. Verifies it was started on the live `master` commit, that the version is
-   consistent, and that no tag, GitHub Release, or image for `vX.Y.Z` exists
-   yet (`tools/release-vacancy.sh`).
+   consistent, and that the Git tag and GitHub Release for `vX.Y.Z` are available
+   (`tools/release-vacancy.sh`).
 2. Runs the CI and Showcase workflows as its gate.
 3. Builds the native binaries for macOS and Linux on x86-64 and arm64
    ([binaries.yml](../.github/workflows/binaries.yml)), installing,
    using, and uninstalling each through [install.sh](../install.sh) on its
    own platform and on fresh Ubuntu images.
-4. Builds and smoke-tests the linux/amd64 image, then pushes it to
-   `ghcr.io/marmikshah/atelier` as `X.Y.Z` and `latest`.
-5. Creates the `vX.Y.Z` tag and a GitHub Release recording the commit and
-   image digest, with the binary archives, `install.sh`, and `SHA256SUMS`
-   attached. The installer downloads from the latest release. The tag is
-   written last, so a failed run leaves no tag.
+4. Builds and smoke-tests the linux/amd64 image. The prepare job saves its OCI
+   archive, binary distributions, installer and checksums as one Actions artifact.
+5. Publishes the versioned image, verifies the downloadable assets in a draft
+   GitHub Release, publishes the release and then updates the container's
+   `latest` tag to the same digest.
 6. Publishes `server.json` to the MCP Registry.
+
+If publication stops partway, use **Re-run failed jobs** on the original run
+while its commit is still the head of `master`. The publisher reuses the
+prepared artifact, checks the image digest and each uploaded asset, and resumes
+the remaining steps. A conflicting tag, release or asset stops publication.
 
 The `publish` and `registry` jobs run in the `release` environment, where
 protection rules such as required reviewers can be added. The registry reads
