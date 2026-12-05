@@ -115,10 +115,9 @@ impl Agent {
             server_args.push(OsStr::new("--compact"));
         }
         self.run(self.add, &server_args)?;
-        let skills = crate::skill_target_root(self.command, home)
-            .map(|root| root.join("skills"))
+        let skills = crate::skills::target_directory(self.command, home)
             .ok_or_else(|| format!("{}: no skills folder is known", self.command))?;
-        let count = crate::write_skills(&skills)?;
+        let count = crate::skills::write_to(&skills)?;
         Ok(vec![
             format!("MCP server registered → {}", tilde(binary, home)),
             format!("{count} skills installed in {}", tilde(&skills, home)),

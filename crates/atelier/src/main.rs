@@ -130,128 +130,12 @@ STORE:
     keeps documents that are only in another format.
 ";
 
-/// Agents that load the standard `SKILL.md`: `--for` selector → skills dir
-/// under the user's home. Codex and Cursor additionally read project-level
-/// skill directories; that is what `--dir` is for.
-const SKILL_TARGETS: &[&str] = &["claude", "codex", "cursor"];
-
-/// Root directory for one client's skills, under the user's home. `--dir`
-/// writes them anywhere else.
-fn skill_target_root(target: &str, home: &std::path::Path) -> Option<std::path::PathBuf> {
-    match target {
-        "claude" => Some(home.join(".claude")),
-        "codex" => Some(home.join(".agents")),
-        "cursor" => Some(home.join(".cursor")),
-        _ => None,
-    }
-}
-
-/// `atelier skills` — inspect or install the shipped skills. Pure markdown
-/// generation from the typed registry; no network, no key.
-fn skills_cmd(args: &[String]) -> i32 {
-    match args.first().map(String::as_str) {
-        // Write each SKILL.md for the selected agent(s) into <dir>/<name>/SKILL.md.
-        Some("install") => {
-            const USAGE: &str =
-                "usage: atelier skills install [--for claude|codex|cursor|all | --dir DIR]";
-            let options = &args[1..];
-            if options
-                .iter()
-                .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
-            {
-                println!("{USAGE}");
-                return 0;
-            }
-            let (flag, value) = match options {
-                [] => ("--for", "claude"),
-                [flag, value]
-                    if matches!(flag.as_str(), "--for" | "--dir")
-                        && !value.is_empty()
-                        && !value.starts_with('-') =>
-                {
-                    (flag.as_str(), value.as_str())
-                }
-                _ => {
-                    eprintln!("{USAGE}");
-                    return 2;
-                }
-            };
-            let dirs: Vec<std::path::PathBuf> = if flag == "--dir" {
-                vec![std::path::PathBuf::from(value)]
-            } else {
-                // Agent skills dirs, not near the document store.
-                let home = service::home().unwrap_or_else(|| std::path::PathBuf::from("."));
-                match value {
-                    "all" => SKILL_TARGETS
-                        .iter()
-                        .filter_map(|target| skill_target_root(target, &home))
-                        .map(|root| root.join("skills"))
-                        .collect(),
-                    target => match skill_target_root(target, &home) {
-                        Some(root) => vec![root.join("skills")],
-                        None => {
-                            eprintln!(
-                                "atelier: unknown --for '{target}' (claude | codex | cursor | all)"
-                            );
-                            return 2;
-                        }
-                    },
-                }
-            };
-            for dir in &dirs {
-                match write_skills(dir) {
-                    Ok(count) => eprintln!("installed {count} skills into {}", dir.display()),
-                    Err(e) => {
-                        eprintln!("atelier: {e}");
-                        return 1;
-                    }
-                }
-            }
-            0
-        }
-        // Print one skill's SKILL.md.
-        Some("show") => match args.get(1).and_then(|n| skills::Skill::by_short(n)) {
-            Some(sk) => {
-                print!("{}", sk.skill_md());
-                0
-            }
-            None => {
-                eprintln!("atelier: skills show <sprite|scene|review>");
-                2
-            }
-        },
-        None => {
-            for sk in skills::ALL {
-                println!("  {:<14} {}", sk.short, first_sentence(sk.description));
-            }
-            0
-        }
-        Some(other) => {
-            eprintln!("atelier: unknown skills command '{other}' (install | show <name>)");
-            2
-        }
-    }
-}
-
-/// Write each shipped skill to `<dir>/<name>/SKILL.md`, replacing existing
-/// copies. Returns how many were written.
-fn write_skills(dir: &std::path::Path) -> Result<usize, String> {
-    for sk in skills::ALL {
-        fsutil::write_text(&dir.join(sk.name).join("SKILL.md"), &sk.skill_md())?;
-    }
-    Ok(skills::ALL.len())
-}
-
 /// Value following `flag` in `args`, if present.
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter()
         .position(|a| a == flag)
         .and_then(|i| args.get(i + 1))
         .map(String::as_str)
-}
-
-fn first_sentence(s: &str) -> &str {
-    s.split_once(". ").map(|(a, _)| a).unwrap_or(s)
 }
 
 /// Install the global `tracing` subscriber. Logs go to **stderr only** —
@@ -331,7 +215,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         // Emit the shipped skills. `install [--dir DIR]` writes SKILL.md files
         // for supported agents; bare / `show <name>` prints. No network, no key.
-        Some("skills") => std::process::exit(skills_cmd(&args[2..])),
+        Some("skills") => std::process::exit(skills::run(&args[2..])),
         Some("--help") | Some("-h") => {
             println!("{HELP}");
             return Ok(());
@@ -393,8 +277,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HELP, skill_target_root};
-    use std::path::Path;
+    use super::HELP;
 
     #[test]
     fn core_commands_are_listed() {
@@ -407,20 +290,5 @@ mod tests {
         }
         assert!(HELP.contains("pack <id> --out FILE"));
         assert!(HELP.contains("unpack FILE [--home DIR] [--replace --yes]"));
-    }
-
-    #[test]
-    fn each_skill_target_resolves_under_the_user_home() {
-        let home = Path::new("user-home");
-        assert_eq!(
-            skill_target_root("claude", home),
-            Some(home.join(".claude"))
-        );
-        assert_eq!(skill_target_root("codex", home), Some(home.join(".agents")));
-        assert_eq!(
-            skill_target_root("cursor", home),
-            Some(home.join(".cursor"))
-        );
-        assert_eq!(skill_target_root("unknown", home), None);
     }
 }
