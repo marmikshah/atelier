@@ -2,17 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useRef } from 'react';
 import type { KeyboardEvent, MouseEvent, ReactNode } from 'react';
-import wordmark from '../assets/wordmark.png';
 import type { Model } from '../lib/comparison.ts';
 import { effortKey, effortName } from '../lib/comparison.ts';
-
-export function Brand() {
-  return (
-    <a className="brand" href="./" aria-label="Atelier home">
-      <img src={wordmark} width={151} height={48} alt="atelier" />
-    </a>
-  );
-}
 
 /** Follow a link normally with a modifier key; otherwise run the in-page action. */
 export function inspectLink(event: MouseEvent<HTMLAnchorElement>, action: () => void) {

@@ -5,15 +5,13 @@ import {
   defaultState,
   effortsOf,
   familiesOf,
-  filterRuns,
+  selectComparison,
   getModels,
   parseCommand,
   readState,
   runsCSV,
   sortRuns,
   stateURL,
-  visibleModels,
-  visibleTasks,
 } from './comparison.ts';
 import type { Dataset } from './comparison.ts';
 
@@ -24,12 +22,14 @@ const models = getModels(data);
 const gptModels = ['gpt-6.2-sol-xhigh', 'gpt-6.2-astra-xhigh'];
 const geminiModels = ['gemini-4-carbon-high', 'gemini-4-neon-xhigh'];
 const shown = (patch: object) =>
-  visibleModels({ ...defaultState(models), ...patch }, models, data.tasks).map((model) => model.id);
+  selectComparison(data, { ...defaultState(models), ...patch }, models).selectedModels.map(
+    (model) => model.id,
+  );
 
 test('the default comparison includes every original model and run', () => {
   const state = defaultState(models);
   assert.equal(new Set(shown({})).size, data.models.length);
-  assert.equal(filterRuns(data, state, models).length, data.runs.length);
+  assert.equal(selectComparison(data, state, models).runs.length, data.runs.length);
   assert.equal(models[0].vendor, 'Anthropic');
   assert.equal(models[1].vendor, 'OpenAI');
   assert.equal(models[2].vendor, 'Google');
@@ -56,7 +56,7 @@ test('model line, effort, hidden model, brief, and command filters combine', () 
   assert.ok(opus.length > 1);
   assert.deepEqual(shown({ families: ['gpt'], efforts: ['xhigh'] }), gptModels);
   assert.deepEqual(shown({ families: ['opus'], models: [opus[1]] }), [opus[1]]);
-  const results = filterRuns(
+  const { runs: results } = selectComparison(
     data,
     {
       ...defaultState(models),
@@ -72,7 +72,8 @@ test('model line, effort, hidden model, brief, and command filters combine', () 
     ['gpt-6.2-astra-xhigh/cat', 'gpt-6.2-sol-xhigh/cat'],
   );
   assert.deepEqual(
-    visibleTasks({ ...defaultState(models), task: 'cat', query: 'alien' }, models, data.tasks),
+    selectComparison(data, { ...defaultState(models), task: 'cat', query: 'alien' }, models)
+      .selectedTasks,
     [],
   );
 });
@@ -93,11 +94,18 @@ test('typed commands name models and briefs by the start of a word', () => {
   const command = parseCommand('son', models, data.tasks);
   assert.equal(command.tasks, null);
   assert.ok(command.models!.size > 0);
-  const mixed = filterRuns(data, { ...defaultState(models), query: 'haiku cat torch' }, models);
+  const mixed = selectComparison(
+    data,
+    { ...defaultState(models), query: 'haiku cat torch' },
+    models,
+  ).runs;
   assert.deepEqual(new Set(mixed.map((run) => run.task)), new Set(['cat', 'torch']));
   assert.ok(mixed.every((run) => run.model.startsWith('haiku-')));
   assert.deepEqual(parseCommand('haiku zzz', models, data.tasks).unknown, ['zzz']);
-  assert.equal(filterRuns(data, { ...defaultState(models), query: 'haiku zzz' }, models).length, 0);
+  assert.equal(
+    selectComparison(data, { ...defaultState(models), query: 'haiku zzz' }, models).runs.length,
+    0,
+  );
 });
 
 test('an empty model selection survives shared-link round trips', () => {
@@ -105,7 +113,7 @@ test('an empty model selection survives shared-link round trips', () => {
   const url = stateURL(state, models, 'https://example.test/atelier/');
   const restored = readState(url.search, models, data.tasks);
   assert.deepEqual(restored, state);
-  assert.equal(filterRuns(data, restored, models).length, 0);
+  assert.equal(selectComparison(data, restored, models).runs.length, 0);
 });
 
 test('shared links preserve column order and every comparison preference', () => {

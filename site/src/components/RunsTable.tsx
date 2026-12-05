@@ -118,7 +118,7 @@ export function RunsTable({
                   className="replay-link"
                   href={asset(run.replay)}
                   download
-                  aria-label={`Download ${run.task} replay by ${model.name}`}
+                  aria-label={`Recipe for ${run.task} by ${model.name} (download)`}
                 >
                   <Download size={13} aria-hidden="true" />
                   Recipe

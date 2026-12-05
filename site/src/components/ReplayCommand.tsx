@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 export function ReplayCommand({ task, compact = false }: { task: string; compact?: boolean }) {
   const command = `atelier replay ${task}.recipe --export ${task}.gif`;
   const [status, setStatus] = useState<'ready' | 'copied' | 'select'>('ready');
+  const label = status === 'copied' ? 'Copied' : 'Copy command';
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -39,14 +40,14 @@ export function ReplayCommand({ task, compact = false }: { task: string; compact
         className={compact ? 'icon-button' : 'button'}
         onClick={copy}
         title={command}
-        aria-label={`Copy replay command for ${task}`}
+        aria-label={`${label} for ${task} replay`}
       >
         {status === 'copied' ? (
           <Check size={14} aria-hidden="true" />
         ) : (
           <Copy size={14} aria-hidden="true" />
         )}
-        {!compact && (status === 'copied' ? 'Copied' : 'Copy command')}
+        {!compact && label}
       </button>
       <span className={status === 'select' ? 'subtle' : 'visually-hidden'} role="status">
         {status === 'copied'

@@ -1,3 +1,5 @@
+import type { comparisonParameters } from './navigation.ts';
+
 export type Provider = 'claude' | 'codex' | 'agy';
 export type View = 'artwork' | 'models' | 'runs';
 export type Sort = 'task' | 'model' | 'provider' | 'calls' | 'looks' | 'tokens';
@@ -69,10 +71,11 @@ export const effortKey = (model: Model) => model.effort || 'none';
 export const effortName = (effort: string) => (effort === 'none' ? 'unrecorded' : effort);
 
 export function getModels(data: Dataset): Model[] {
+  const vendors = new Map(data.runs.map((run) => [run.model, run.vendor]));
+  const newest = [...data.models].reverse();
   const groups = providers.map((provider) =>
-    [...data.models]
-      .reverse()
-      .filter((id) => data.runs.find((run) => run.model === id)?.vendor === provider.name)
+    newest
+      .filter((id) => vendors.get(id) === provider.name)
       .map((id) => {
         const match = id.match(/-(low|medium|high|xhigh|max)$/);
         const effort = match?.[1] ?? '';
@@ -153,7 +156,7 @@ export function readState(search: string, models: Model[], tasks: string[]): Com
 export function stateURL(state: ComparisonState, models: Model[], current: string): URL {
   const url = new URL(current);
   const defaults = defaultState(models);
-  const values: Record<string, string | null> = {
+  const values: Record<(typeof comparisonParameters)[number], string | null> = {
     families: state.families.join(',') || null,
     efforts: state.efforts.join(',') || null,
     models: state.models.join(',') === defaults.models.join(',') ? null : state.models.join(','),
@@ -221,25 +224,34 @@ export function parseCommand(query: string, models: Model[], tasks: string[]): C
   return command;
 }
 
-export function visibleModels(state: ComparisonState, models: Model[], tasks: string[]): Model[] {
-  const command = parseCommand(state.query, models, tasks);
-  return state.models.flatMap((id) => {
-    const model = models.find((model) => model.id === id);
-    return model &&
-      (!state.families.length || state.families.includes(model.family)) &&
-      (!state.efforts.length || state.efforts.includes(effortKey(model))) &&
-      (!command.models || command.models.has(id))
-      ? [model]
-      : [];
+/** Derive the controls, wall and data table from the same parsed filter. */
+export function selectComparison(data: Dataset, state: ComparisonState, models: Model[]) {
+  const command = parseCommand(state.query, models, data.tasks);
+  const byId = new Map(models.map((model) => [model.id, model]));
+  const selectedModels = state.models.flatMap((id) => {
+    const model = byId.get(id);
+    if (
+      !model ||
+      (state.families.length && !state.families.includes(model.family)) ||
+      (state.efforts.length && !state.efforts.includes(effortKey(model))) ||
+      (command.models && !command.models.has(id))
+    )
+      return [];
+    return [model];
   });
-}
-
-export function visibleTasks(state: ComparisonState, models: Model[], tasks: string[]): string[] {
-  const command = parseCommand(state.query, models, tasks);
-  return tasks.filter(
+  const selectedTasks = data.tasks.filter(
     (task) =>
       (state.task === 'all' || task === state.task) && (!command.tasks || command.tasks.has(task)),
   );
+  const ids = new Set(selectedModels.map((model) => model.id));
+  const tasks = new Set(selectedTasks);
+  const runs = data.runs.filter((run) => ids.has(run.model) && tasks.has(run.task));
+  return {
+    selectedModels,
+    selectedTasks,
+    runs: sortRuns(runs, models, state.sort, state.direction),
+    unknown: command.unknown,
+  };
 }
 
 export function sortRuns(
@@ -248,16 +260,22 @@ export function sortRuns(
   sort: Sort,
   direction: ComparisonState['direction'],
 ): Run[] {
+  const names = new Map(models.map((model) => [model.id, `${model.name} ${model.effort}`]));
   const value = (run: Run): string | number | null => {
-    const model = models.find((model) => model.id === run.model)!;
-    return {
-      task: run.task,
-      model: `${model.name} ${model.effort}`,
-      provider: run.vendor,
-      calls: run.tool_calls,
-      looks: run.looks,
-      tokens: run.tokens,
-    }[sort];
+    switch (sort) {
+      case 'model':
+        return names.get(run.model) ?? run.model;
+      case 'provider':
+        return run.vendor;
+      case 'task':
+        return run.task;
+      case 'calls':
+        return run.tool_calls;
+      case 'looks':
+        return run.looks;
+      case 'tokens':
+        return run.tokens;
+    }
   };
   return [...runs].sort((left, right) => {
     const a = value(left),
@@ -270,17 +288,6 @@ export function sortRuns(
         : String(a).localeCompare(String(b), 'en');
     return direction === 'desc' ? -difference : difference;
   });
-}
-
-export function filterRuns(data: Dataset, state: ComparisonState, models: Model[]): Run[] {
-  const ids = new Set(visibleModels(state, models, data.tasks).map((model) => model.id));
-  const tasks = new Set(visibleTasks(state, models, data.tasks));
-  return sortRuns(
-    data.runs.filter((run) => ids.has(run.model) && tasks.has(run.task)),
-    models,
-    state.sort,
-    state.direction,
-  );
 }
 
 export function runsCSV(runs: Run[], current: string): string {
