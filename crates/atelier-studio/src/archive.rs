@@ -7,16 +7,16 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::{BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use atelier_core::document::Document;
 use crc32fast::Hasher;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::atomic_rename::rename_no_replace;
-use super::store::{parse_journal_file, read_bounded_utf8, read_revision};
+use super::state::{StateKind, validate_state};
+use super::store::{read_bounded_utf8, read_revision};
 use super::{CommitOutcome, JOURNAL_FILE, REVISION_FILE, Studio};
 
 const ARCHIVE_MAGIC: &[u8; 8] = b"ATLRPACK";
@@ -32,12 +32,6 @@ const MAX_ARCHIVE_PATH_BYTES: usize = 255;
 const MAX_ARCHIVE_CHECKPOINTS: usize = 32;
 const MAX_CHECKPOINT_LABEL_BYTES: u64 = 4096;
 const COPY_BUFFER_BYTES: usize = 64 * 1024;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum StateKind {
-    Main,
-    Checkpoint,
-}
 
 struct SourceEntry {
     archive_path: String,
@@ -452,6 +446,17 @@ impl Studio {
             return Err("archive contains trailing bytes after its checksum".into());
         }
 
+        // The wire format stores files only. A blank generation still needs its cel directory.
+        fs::create_dir_all(staged_dir.join("cels")).map_err(|e| e.to_string())?;
+        for checkpoint in &checkpoint_ids {
+            fs::create_dir_all(
+                staged_dir
+                    .join(".checkpoints")
+                    .join(checkpoint)
+                    .join("cels"),
+            )
+            .map_err(|e| e.to_string())?;
+        }
         let actual_entries = collect_document_entries(&staged_dir, id)?;
         let actual_manifest: Vec<(String, u64)> = actual_entries
             .into_iter()
@@ -519,7 +524,7 @@ fn collect_state_entries(
     entries: &mut Vec<SourceEntry>,
 ) -> Result<(), String> {
     require_real_directory(root, "document state directory")?;
-    let document = Document::load(root)
+    let document = validate_state(root, id, kind)
         .map_err(|error| format!("invalid document state '{}': {error}", root.display()))?;
     let expected_cels: HashSet<String> = document
         .meta()
@@ -527,9 +532,6 @@ fn collect_state_entries(
         .iter()
         .map(|cel| cel.file.clone())
         .collect();
-    if kind == StateKind::Main {
-        read_revision(&root.join(REVISION_FILE))?;
-    }
     let expects_reference = document.meta().reference.as_deref() == Some("reference.png");
     drop(document);
 
@@ -554,14 +556,6 @@ fn collect_state_entries(
                 push_source(entries, archive_prefix, &name, entry.path())?;
             }
             JOURNAL_FILE if file_type.is_file() => {
-                let parsed = parse_journal_file(id, &entry.path())
-                    .map_err(|error| format!("invalid journal in '{}': {error}", root.display()))?;
-                if parsed.torn_tail {
-                    return Err(format!(
-                        "journal in '{}' has an incomplete final line",
-                        root.display()
-                    ));
-                }
                 push_source(entries, archive_prefix, &name, entry.path())?;
             }
             REVISION_FILE if kind == StateKind::Main && file_type.is_file() => {
@@ -574,7 +568,6 @@ fn collect_state_entries(
                         root.display()
                     ));
                 }
-                validate_image(&entry.path(), "stored reference")?;
                 saw_reference = true;
                 push_source(entries, archive_prefix, &name, entry.path())?;
             }
@@ -796,32 +789,6 @@ fn is_canonical_decimal(value: &str) -> bool {
         && value.bytes().all(|byte| byte.is_ascii_digit())
         && (value == "0" || !value.starts_with('0'))
         && value.parse::<usize>().is_ok()
-}
-
-fn validate_image(path: &Path, label: &str) -> Result<(), String> {
-    let source = SourceEntry::new("reference.png".into(), path.to_path_buf())?;
-    let reader = image::ImageReader::new(BufReader::new(source.open()?))
-        .with_guessed_format()
-        .map_err(|error| format!("cannot identify {label} '{}': {error}", path.display()))?;
-    let dimensions = reader
-        .into_dimensions()
-        .map_err(|error| format!("cannot read {label} '{}': {error}", path.display()))?;
-    atelier_core::raster::checked_rgba_dimensions(
-        label,
-        u64::from(dimensions.0),
-        u64::from(dimensions.1),
-    )?;
-    let mut reader = image::ImageReader::new(BufReader::new(source.open()?))
-        .with_guessed_format()
-        .map_err(|error| format!("cannot identify {label} '{}': {error}", path.display()))?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(dimensions.0);
-    limits.max_image_height = Some(dimensions.1);
-    reader.limits(limits);
-    reader
-        .decode()
-        .map(|_| ())
-        .map_err(|error| format!("cannot decode {label} '{}': {error}", path.display()))
 }
 
 fn archive_sizes(entries: &[SourceEntry]) -> Result<(u64, u64), String> {
@@ -1164,6 +1131,87 @@ mod tests {
 
     fn write_bytes(path: &Path, bytes: &[u8]) {
         fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn empty_documents_and_checkpoints_keep_their_cel_directories() {
+        let area = TestArea::new("empty");
+        let source = area.studio("source");
+        let id = source.doc_new("empty", 4, 4).unwrap()["doc_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        source
+            .journal_append(&id, ToolName::DocNew, &json!({"doc_id":id}))
+            .unwrap();
+        source
+            .checkpoint(&id, CheckpointAction::Save, None, None)
+            .unwrap();
+        let path = area.root.join("empty.atelierpack");
+        source.pack_document(&id, &path).unwrap();
+        let imported = area.studio("imported");
+        imported.unpack_document(&path, false).unwrap();
+        imported
+            .checkpoint(&id, CheckpointAction::Restore, None, Some("cp1"))
+            .unwrap();
+        imported
+            .checkpoint(&id, CheckpointAction::Save, None, None)
+            .unwrap();
+        // A store already unpacked by an older binary can lack both directories.
+        fs::remove_dir(imported.doc_dir(&id).join("cels")).unwrap();
+        fs::remove_dir(imported.doc_dir(&id).join(".checkpoints/cp1/cels")).unwrap();
+        imported
+            .checkpoint(&id, CheckpointAction::Save, None, None)
+            .unwrap();
+        imported
+            .checkpoint(&id, CheckpointAction::Restore, None, Some("cp1"))
+            .unwrap();
+        assert!(imported.verify_store().unwrap().ok);
+    }
+
+    #[test]
+    fn a_bad_recipe_cannot_replace_a_live_generation() {
+        let area = TestArea::new("bad-recipe");
+        let studio = area.studio("live");
+        let id = make_document(&area, &studio);
+        let dir = studio.doc_dir(&id);
+        let state = || {
+            ["doc.json", JOURNAL_FILE, REVISION_FILE, "cels/L0_F0.png"]
+                .map(|name| fs::read(dir.join(name)).unwrap())
+        };
+        let original = state();
+        let cp = dir.join(".checkpoints/cp1").join(JOURNAL_FILE);
+        let good_recipe = fs::read(&cp).unwrap();
+        fs::write(&cp, []).unwrap();
+        let report = studio.verify_store().unwrap();
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|issue| issue.component == ".checkpoints/cp1")
+        );
+        assert!(
+            studio
+                .checkpoint(&id, CheckpointAction::Restore, None, Some("cp1"))
+                .is_err()
+        );
+        assert_eq!(state(), original);
+        fs::write(cp, good_recipe).unwrap();
+
+        let entries: Vec<_> = collect_document_entries(&dir, &id)
+            .unwrap()
+            .into_iter()
+            .filter(|entry| entry.archive_path != JOURNAL_FILE)
+            .map(|entry| (entry.archive_path, fs::read(entry.source_path).unwrap()))
+            .collect();
+        let invalid = area.root.join("invalid.atelierpack");
+        fs::write(&invalid, test_archive(&id, entries)).unwrap();
+        assert!(studio.unpack_document(&invalid, true).is_err());
+        assert_eq!(state(), original);
+        fs::remove_file(dir.join(JOURNAL_FILE)).unwrap();
+        let output = area.root.join("broken.atelierpack");
+        assert!(studio.pack_document(&id, &output).is_err());
+        assert!(!output.exists());
     }
 
     #[test]

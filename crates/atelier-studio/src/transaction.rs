@@ -374,11 +374,7 @@ mod tests {
     use super::*;
     use crate::{CheckpointAction, ToolName};
 
-    fn studio(tag: &str) -> Studio {
-        let root = std::env::temp_dir().join(format!("atelier-transaction-{tag}"));
-        let _ = fs::remove_dir_all(&root);
-        Studio::with_docs_dir(root)
-    }
+    use crate::test_support::studio;
 
     #[test]
     fn dropped_transaction_leaves_pixels_and_journal_unchanged() {

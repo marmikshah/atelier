@@ -476,6 +476,7 @@ pub(crate) struct DocLook {
     pub(crate) grid: Option<bool>,
     pub(crate) coords: Option<bool>,
     pub(crate) onion: Option<bool>,
+    /// Maximum long edge of the final preview, including tiles. Zero leaves the size uncapped.
     pub(crate) max_size: Option<u32>,
     /// Repeat the result N×N to eyeball seamlessness (tileability check).
     pub(crate) tile: Option<u32>,

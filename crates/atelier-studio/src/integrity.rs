@@ -136,16 +136,10 @@ fn is_managed_cel_path(path: &str) -> bool {
 
 /// Validate one persisted image with the same decode budget as document load,
 /// while also rejecting links that could make a store depend on outside data.
-fn verify_stored_image(path: &Path, require_png: bool) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
-    if metadata.file_type().is_symlink() {
-        return Err("stored image is a symbolic link".into());
-    }
-    if !metadata.is_file() {
-        return Err("stored image is not a regular file".into());
-    }
-    let probe = image::ImageReader::open(path)
-        .map_err(|error| error.to_string())?
+pub(crate) fn verify_stored_image(path: &Path, require_png: bool) -> Result<(), String> {
+    use std::io::{BufReader, Seek};
+    let mut file = atelier_core::document::open_regular_file(path, "stored image")?;
+    let probe = image::ImageReader::new(BufReader::new(&mut file))
         .with_guessed_format()
         .map_err(|error| error.to_string())?;
     if require_png && probe.format() != Some(image::ImageFormat::Png) {
@@ -157,8 +151,8 @@ fn verify_stored_image(path: &Path, require_png: bool) -> Result<(), String> {
         dimensions.0 as u64,
         dimensions.1 as u64,
     )?;
-    let mut reader = image::ImageReader::open(path)
-        .map_err(|error| error.to_string())?
+    file.rewind().map_err(|error| error.to_string())?;
+    let mut reader = image::ImageReader::new(BufReader::new(file))
         .with_guessed_format()
         .map_err(|error| error.to_string())?;
     let mut limits = image::Limits::default();
@@ -346,21 +340,21 @@ impl Studio {
                 }
             }
         };
-        let metadata = metadata_source.as_deref().and_then(|source| {
-            match serde_json::from_str::<DocMeta>(source) {
+        let metadata = metadata_source
+            .as_deref()
+            .and_then(|source| match DocMeta::parse(source) {
                 Ok(metadata) => Some(metadata),
                 Err(error) => {
                     report.issue(
                         IntegritySeverity::Error,
                         Some(id),
                         "doc.json",
-                        format!("invalid metadata JSON: {error}"),
+                        error.to_string(),
                         "restore doc.json from a backup made by a compatible Atelier version",
                     );
                     None
                 }
-            }
-        });
+            });
 
         if let Some(metadata) = &metadata {
             if let Err(error) = metadata.validate() {
@@ -745,6 +739,32 @@ impl Studio {
                     }
                 }
                 verify_tree_types(Some(id), dir, &entry.path(), report);
+                match crate::checkpoint::scan_checkpoints(&entry.path(), true) {
+                    Ok(checkpoints) => {
+                        for checkpoint in checkpoints {
+                            if let Err(error) = crate::state::validate_state(
+                                &entry.path().join(&checkpoint),
+                                id,
+                                crate::state::StateKind::Checkpoint,
+                            ) {
+                                report.issue(
+                                    IntegritySeverity::Error,
+                                    Some(id),
+                                    format!(".checkpoints/{checkpoint}"),
+                                    error.to_string(),
+                                    "restore this checkpoint from backup or prune it",
+                                );
+                            }
+                        }
+                    }
+                    Err(error) => report.issue(
+                        IntegritySeverity::Error,
+                        Some(id),
+                        ".checkpoints",
+                        error,
+                        "inspect checkpoint directories and restore them from backup",
+                    ),
+                }
                 continue;
             }
 
@@ -883,11 +903,7 @@ mod tests {
     use crate::ToolName;
     use serde_json::json;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-integrity-{tag}"));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     fn journal_path(studio: &Studio, id: &str) -> std::path::PathBuf {
         studio.doc_dir(id).join(JOURNAL_FILE)

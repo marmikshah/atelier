@@ -271,32 +271,27 @@ impl Studio {
         let mode = *mode;
         let bands = if *bands == 0 { 4 } else { (*bands).min(256) };
         let out_path = out_path.as_deref();
-        let (_dir, doc) = self.open(id)?;
-        if frame >= doc.meta().frames.len() {
-            return Err(format!(
-                "no frame {} (frames={})",
-                frame,
-                doc.meta().frames.len()
-            ));
-        }
+        let doc = atelier_core::document::AnalysisDocument::load_preview(
+            &self.existing_doc_dir(id)?,
+            frame,
+            onion && mode == LookMode::Render,
+        )?;
         // Adaptive default: big enough to judge a small sprite, clamped so a
         // large canvas doesn't waste vision tokens.
         let scale = scale.unwrap_or_else(|| crate::preview_scale(doc.meta().w, doc.meta().h));
         // Native, full-canvas image for the requested mode.
-        let native = match mode {
-            LookMode::Render => {
-                if onion {
-                    doc.flatten_onion(frame)
-                } else {
-                    doc.flatten(frame)
-                }
+        let native = if mode == LookMode::Render && onion {
+            doc.flatten_onion(frame)?
+        } else {
+            let image = doc.analysis_image(None, frame)?;
+            match mode {
+                LookMode::Render => image,
+                LookMode::Value => ValueView::Grayscale.apply(image, 1),
+                LookMode::Bands => ValueView::Bands.apply(image, bands.max(2)),
+                LookMode::Saturation => ValueView::Saturation.apply(image, 1),
+                LookMode::Hue => ValueView::Hue.apply(image, 1),
+                LookMode::Notan => ValueView::Bands.apply(image, 3),
             }
-            LookMode::Value => doc.value_image(frame, ValueView::Grayscale, 1)?,
-            LookMode::Bands => doc.value_image(frame, ValueView::Bands, bands.max(2))?,
-            LookMode::Saturation => doc.value_image(frame, ValueView::Saturation, 1)?,
-            LookMode::Hue => doc.value_image(frame, ValueView::Hue, 1)?,
-            // Notan = 3-value massing (dark / mid / light) — the squint test.
-            LookMode::Notan => doc.value_image(frame, ValueView::Bands, 3)?,
         };
         let (view, ox, oy) = crop_region(&native, region)?;
         // Per-band coverage is the value-structure read; meaningful only for the
@@ -307,49 +302,37 @@ impl Studio {
             _ => None,
         };
         let stats = look_stats(&view, band_arg);
-        // Scale: explicit nearest upscale, or a max_size thumbnail (no grid).
-        // applied_scale goes through the same clamp scale_nn applies internally,
-        // so the report, the grid ruler and the matte all agree with the
-        // actual resize (a caller's scale=1000 used to report 1000 while the
-        // image came out at 16×).
-        let mut out;
-        let mut applied_scale = crate::export_scale(scale);
-        let (planned_w, planned_h) = match max_size {
-            Some(ms) if view.width().max(view.height()) > ms && ms > 0 => {
-                let factor = ms as f32 / view.width().max(view.height()) as f32;
-                (
-                    (view.width() as f32 * factor).round().max(1.0) as u64,
-                    (view.height() as f32 * factor).round().max(1.0) as u64,
-                )
-            }
-            _ => (
-                view.width() as u64 * applied_scale as u64,
-                view.height() as u64 * applied_scale as u64,
-            ),
+        // max_size bounds the complete tiled output. A tile needs at least one pixel.
+        let repeats = tile.unwrap_or(1).clamp(1, MAX_TILE);
+        let scale = crate::export_scale(scale);
+        let (w, h) = view.dimensions();
+        let long = w.max(h);
+        let limit = max_size.filter(|&ms| ms > 0).map(|ms| ms / repeats);
+        if limit == Some(0) {
+            return Err("max_size must allow at least one pixel per tile".into());
+        }
+        let target = limit.unwrap_or(u32::MAX).min(long * scale);
+        let dimension = |n: u32| {
+            ((u64::from(n) * u64::from(target) + u64::from(long / 2)) / u64::from(long)).max(1)
+                as u32
         };
-        let tile_factor = tile.map(|value| value.min(MAX_TILE)).unwrap_or(1).max(1) as u64;
+        let (out_w, out_h) = (dimension(w), dimension(h));
         raster::checked_rgba_dimensions(
             "look preview",
-            planned_w * tile_factor,
-            planned_h * tile_factor,
+            u64::from(out_w) * u64::from(repeats),
+            u64::from(out_h) * u64::from(repeats),
         )?;
-        if let Some(ms) = max_size {
-            let long = view.width().max(view.height());
-            if long > ms && ms > 0 {
-                let f = ms as f32 / long as f32;
-                out = image::imageops::resize(
-                    &view,
-                    (view.width() as f32 * f).round().max(1.0) as u32,
-                    (view.height() as f32 * f).round().max(1.0) as u32,
-                    image::imageops::FilterType::Nearest,
-                );
-                applied_scale = 1; // thumbnail; grid would be meaningless
-            } else {
-                out = scale_nn(&view, applied_scale)?;
-            }
+        // Fractional scaling cannot place a pixel grid at integer intervals.
+        let applied_scale = if target.is_multiple_of(long) {
+            target / long
         } else {
-            out = scale_nn(&view, applied_scale)?;
-        }
+            1
+        };
+        let mut out = if (w, h) == (out_w, out_h) {
+            view
+        } else {
+            image::imageops::resize(&view, out_w, out_h, image::imageops::FilterType::Nearest)
+        };
         // Matte transparency on request — a white viewer backdrop (the common
         // default) makes white-hot FX pixels invisible; checker/dark keep the
         // silhouette readable. Applied under the art, before the grid overlay.
@@ -358,17 +341,14 @@ impl Studio {
         }
         if grid && applied_scale >= 2 {
             // Aim for ~8px native grid cells; at least every pixel boundary.
-            let step = (8).min((view.width().max(view.height()) as i32 / 2).max(1));
+            let step = (8).min((long as i32 / 2).max(1));
             overlay_grid(&mut out, ox, oy, applied_scale, step, coords);
         }
         // Tile the result N×N to eyeball seamlessness (the retired doc_render's
         // `tile`); applied after scale/grid so each cell shows the upscaled art.
         // Clamped: the buffer grows with N² — an unbounded N was a memory-abort.
-        if let Some(t) = tile {
-            let t = t.min(MAX_TILE);
-            if t > 1 {
-                out = tile_image(&out, t)?;
-            }
+        if repeats > 1 {
+            out = tile_image(&out, repeats)?;
         }
         // Optional file write for export/file workflows (the retired doc_render's
         // `out_path`). look stays inline-primary, so we only touch disk on request.
@@ -387,7 +367,7 @@ impl Studio {
         let png = encode_png(&out)?;
         let mut report = json!({
             "doc_id": id, "frame": frame, "mode": mode,
-            "native_size": [view.width(), view.height()],
+            "native_size": [w, h],
             "render_size": [out.width(), out.height()],
             "scale": applied_scale,
             "region_origin": [ox, oy],
@@ -496,10 +476,49 @@ impl Studio {
 mod tests {
     use super::*;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-view-{}", tag));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
+    use crate::test_support::studio;
+
+    #[test]
+    fn max_size_bounds_the_final_preview_including_tiles_and_explicit_zoom() {
+        let s = studio("look-limit");
+        let created = s.doc_new("c", 32, 16).unwrap();
+        let id = created["doc_id"].as_str().unwrap();
+        for (limit, scale, tile, width, height) in [
+            (16, None, None, 16, 8),
+            (32, None, None, 32, 16),
+            (64, None, None, 64, 32),
+            (40, Some(12), None, 40, 20),
+            (32, Some(1), Some(2), 32, 16),
+            (64, Some(1), None, 32, 16),
+        ] {
+            let (png, report) = s
+                .look(
+                    id,
+                    0,
+                    &LookOptions {
+                        max_size: Some(limit),
+                        scale,
+                        tile,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            assert_eq!(report["render_size"], json!([width, height]));
+            let image = image::load_from_memory(&png).unwrap();
+            assert_eq!((image.width(), image.height()), (width, height));
+        }
+        assert!(
+            s.look(
+                id,
+                0,
+                &LookOptions {
+                    max_size: Some(1),
+                    tile: Some(2),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -627,9 +646,7 @@ mod hardening_tests {
 
     #[test]
     fn look_tile_and_scale_are_capped_not_fatal() {
-        let dir = std::env::temp_dir().join("atelier-view-hard");
-        let _ = fs::remove_dir_all(&dir);
-        let s = Studio::with_docs_dir(dir);
+        let s = crate::test_support::studio("atelier-view-hard");
         let created = s.doc_new("c", 8, 8).unwrap();
         let id = created["doc_id"].as_str().unwrap();
         // tile=u32::MAX used to attempt a (8·4·4G)² buffer; now clamps to 16.
@@ -666,9 +683,7 @@ mod hardening_tests {
 
     #[test]
     fn previews_and_contact_sheets_obey_the_shared_output_budget() {
-        let dir = std::env::temp_dir().join("atelier-view-output-cap");
-        let _ = fs::remove_dir_all(&dir);
-        let s = Studio::with_docs_dir(dir);
+        let s = crate::test_support::studio("atelier-view-output-cap");
         let created = s.doc_new("large", 1024, 1024).unwrap();
         let id = created["doc_id"].as_str().unwrap();
 

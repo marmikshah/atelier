@@ -1390,11 +1390,7 @@ mod tests {
     };
     use serde_json::{Value, json};
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-test-{}", tag));
-        let _ = std::fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     /// Single draw-op shorthand: `params` is the op's JSON object (as `json!`).
     fn draw(s: &Studio, id: &str, frame: usize, op: &str, params: Value) -> Value {

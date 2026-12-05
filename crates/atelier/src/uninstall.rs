@@ -166,7 +166,10 @@ fn plan(places: Places, store: &Path, remove_documents: bool) -> Plan {
         .map(skill_dirs)
         .unwrap_or_default()
         .into_iter()
-        .filter(|dir| dir.is_dir())
+        .filter(|dir| {
+            std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+                && dir.join("SKILL.md").symlink_metadata().is_ok()
+        })
         .collect();
     let real_dir = |path: &Path| {
         std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_dir())
@@ -261,10 +264,18 @@ fn remove_binary(binary: &Path, cargo_bin: Option<&Path>) -> Result<String, Stri
         .map_err(|error| format!("{}: {error}", binary.display()))
 }
 
-fn remove_dir(what: &str, dir: &Path) -> Result<String, String> {
-    std::fs::remove_dir_all(dir)
-        .map(|_| format!("{what} {}", dir.display()))
-        .map_err(|error| format!("{}: {error}", dir.display()))
+fn remove_skill(dir: &Path) -> Result<String, String> {
+    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return Err(format!("expected a skill directory at {}", dir.display()));
+    }
+    let file = dir.join("SKILL.md");
+    std::fs::remove_file(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    match std::fs::remove_dir(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
+        Err(e) => return Err(format!("{}: {e}", dir.display())),
+    }
+    Ok(format!("skill {}", file.display()))
 }
 
 /// Delete everything in the plan. Returns what was removed and what failed;
@@ -287,7 +298,7 @@ fn apply(plan: &Plan, cargo_bin: Option<&Path>) -> (Vec<String>, Vec<String>) {
         record(service::remove_daemon().map(|unit| format!("daemon {}", unit.display())));
     }
     for dir in &plan.skills {
-        record(remove_dir("skill", dir));
+        record(remove_skill(dir));
     }
     for profile in &plan.profiles {
         record(remove_profile_lines(profile));
@@ -323,7 +334,7 @@ fn describe(plan: &Plan) -> String {
         lines.push("  skills:    none installed".into());
     } else {
         for dir in &plan.skills {
-            lines.push(format!("  skill:     {}", dir.display()));
+            lines.push(format!("  skill:     {}", dir.join("SKILL.md").display()));
         }
     }
     for profile in &plan.profiles {
@@ -429,6 +440,30 @@ mod tests {
     fn touch(path: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "x").unwrap();
+    }
+
+    #[test]
+    fn uninstall_preserves_user_files_beside_the_skill() {
+        let home = fake_home();
+        let dir = crate::skill_target_root("codex", &home)
+            .unwrap()
+            .join("skills/atelier-sprite");
+        let user_file = dir.join("my-palette.txt");
+        touch(&dir.join("SKILL.md"));
+        std::fs::write(&user_file, "ochre").unwrap();
+        let plan = plan(
+            Places {
+                home: Some(home.clone()),
+                ..Default::default()
+            },
+            &home.join("store"),
+            false,
+        );
+        let (_, errors) = apply(&plan, None);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(!dir.join("SKILL.md").exists());
+        assert_eq!(std::fs::read_to_string(user_file).unwrap(), "ochre");
+        std::fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

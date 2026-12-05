@@ -307,7 +307,12 @@ impl Document {
     /// Validate and compile before opening the output file.
     pub fn export_font(&self, out: &Path) -> Result<Value, String> {
         let bytes = self.font_bytes()?;
-        std::fs::write(out, &bytes).map_err(|e| e.to_string())?;
+        let stage = super::publication::ExportStage::new(out).map_err(|e| e.to_string())?;
+        let staged = stage.path("font.ttf");
+        std::fs::write(&staged, &bytes).map_err(|e| e.to_string())?;
+        stage
+            .publish_file(&staged, out)
+            .map_err(|e| e.to_string())?;
         let meta = self
             .meta
             .font

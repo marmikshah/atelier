@@ -319,7 +319,7 @@ impl Studio {
         }
     }
 
-    fn existing_doc_dir(&self, id: &str) -> Result<PathBuf, String> {
+    pub(crate) fn existing_doc_dir(&self, id: &str) -> Result<PathBuf, String> {
         if !Self::valid_id(id) {
             return Err(format!("invalid document id '{}'", id));
         }
@@ -729,11 +729,7 @@ impl Studio {
 mod tests {
     use super::*;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-test-{}", tag));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     #[test]
     fn current_revision_round_trips_through_the_sidecar() {
@@ -1115,13 +1111,10 @@ mod tests {
     }
 
     /// A scratch cwd with (or without) a `.atelier` for the resolver tests.
-    fn scratch_cwd(tag: &str, with_local: bool) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("atelier-test-resolve-{tag}"));
-        let _ = fs::remove_dir_all(&dir);
+    fn scratch_cwd(tag: &str, with_local: bool) -> tempfile::TempDir {
+        let dir = tempfile::Builder::new().prefix(tag).tempdir().unwrap();
         if with_local {
-            fs::create_dir_all(dir.join(".atelier")).unwrap();
-        } else {
-            fs::create_dir_all(&dir).unwrap();
+            fs::create_dir(dir.path().join(".atelier")).unwrap();
         }
         dir
     }
@@ -1131,30 +1124,27 @@ mod tests {
         let cwd = scratch_cwd("env", true);
         let path = Studio::resolve_home(
             Some(std::ffi::OsStr::new("/custom")),
-            &cwd,
+            cwd.path(),
             Some(PathBuf::from("/home/u/.atelier")),
         );
         assert_eq!(path, PathBuf::from("/custom"));
-        let _ = fs::remove_dir_all(&cwd);
     }
 
     #[test]
     fn a_present_dot_atelier_marks_a_local_store() {
         let cwd = scratch_cwd("project", true);
-        let path = Studio::resolve_home(None, &cwd, Some(PathBuf::from("/home/u/.atelier")));
-        assert_eq!(path, cwd.join(".atelier"));
-        let _ = fs::remove_dir_all(&cwd);
+        let path = Studio::resolve_home(None, cwd.path(), Some(PathBuf::from("/home/u/.atelier")));
+        assert_eq!(path, cwd.path().join(".atelier"));
     }
 
     #[test]
     fn an_absent_dot_atelier_falls_back_to_global_and_creates_nothing() {
         let cwd = scratch_cwd("global", false);
-        let path = Studio::resolve_home(None, &cwd, Some(PathBuf::from("/home/u/.atelier")));
+        let path = Studio::resolve_home(None, cwd.path(), Some(PathBuf::from("/home/u/.atelier")));
         assert_eq!(path, PathBuf::from("/home/u/.atelier"));
         assert!(
-            !cwd.join(".atelier").exists(),
+            !cwd.path().join(".atelier").exists(),
             "resolution must never stamp a local store implicitly"
         );
-        let _ = fs::remove_dir_all(&cwd);
     }
 }

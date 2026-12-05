@@ -638,7 +638,10 @@ fn reset(args: &[String]) -> i32 {
     let id = &options.id;
     match studio.document_damage(id) {
         Ok(Some(reason))
-            if atelier_studio::is_format_mismatch(&reason) && !options.discard_unsupported =>
+            if matches!(
+                reason,
+                atelier_studio::DocumentReadError::UnsupportedFormat(_)
+            ) && !options.discard_unsupported =>
         {
             eprintln!(
                 "atelier library reset: document {id} is not damaged; it was saved in a format this build does not read ({reason})."
@@ -667,7 +670,7 @@ fn reset(args: &[String]) -> i32 {
             return 1;
         }
     }
-    match studio.reset_document(id) {
+    match studio.reset_document(id, options.discard_unsupported) {
         Ok(Some(report)) => print_report("reset", &report),
         Ok(None) => {
             println!("nothing to reset: document {id} is missing or readable");

@@ -953,6 +953,33 @@ fn analysis_load_decodes_only_the_requested_frame_and_layer() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn preview_only_decodes_the_frame_and_optional_onion_neighbours() {
+    let dir = std::env::temp_dir().join(format!("atelier-preview-{}", uuid::Uuid::new_v4()));
+    let mut doc = Document::new("timeline", 4, 4);
+    doc.add_frames(DEFAULT_FRAME_MS, None, 3).unwrap();
+    for frame in 0..4 {
+        doc.fill_cel(0, frame, [40 * frame as u8, 120, 160, 128])
+            .unwrap();
+    }
+    doc.save(&dir).unwrap();
+    for frame in 0..4 {
+        let one = AnalysisDocument::load_preview(&dir, frame, false).unwrap();
+        assert_eq!(one.cels.len(), 1);
+        assert_eq!(one.analysis_image(None, frame).unwrap(), doc.flatten(frame));
+        let onion = AnalysisDocument::load_preview(&dir, frame, true).unwrap();
+        assert_eq!(
+            onion.cels.len(),
+            if frame == 0 || frame == 3 { 2 } else { 3 }
+        );
+        assert_eq!(
+            onion.flatten_onion(frame).unwrap(),
+            doc.flatten_onion(frame)
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn analysis_load_probes_unselected_cels_without_decoding_them() {

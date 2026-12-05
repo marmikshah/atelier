@@ -51,6 +51,20 @@ pub(super) fn flatten_cels(meta: &DocMeta, cels: &CelMap, frame: usize) -> RgbaI
 }
 
 impl AnalysisDocument {
+    /// Render an onion preview only when all of its contributing frames were loaded.
+    pub fn flatten_onion(&self, frame: usize) -> Result<RgbaImage, String> {
+        if frame >= self.meta.frames.len()
+            || self.layer.is_some()
+            || !(frame.saturating_sub(1)..=(frame + 1).min(self.meta.frames.len() - 1))
+                .all(|f| self.frames.contains(&f))
+        {
+            return Err(format!(
+                "frame {frame} and its neighbours must be loaded for an onion preview"
+            ));
+        }
+        Ok(flatten_onion_cels(&self.meta, &self.cels, frame))
+    }
+
     /// Render one frame from the cels selected when this snapshot was loaded.
     /// Requests outside that selection fail instead of returning an incomplete
     /// image.
@@ -78,6 +92,66 @@ pub enum ValueView {
     Bands,
     Saturation,
     Hue,
+}
+
+impl ValueView {
+    /// Map a rendered composite to this value view, preserving its alpha channel.
+    pub fn apply(self, mut src: RgbaImage, bands: u32) -> RgbaImage {
+        let bands = bands.max(1);
+        for p in src.pixels_mut() {
+            let c = p.0;
+            if c[3] == 0 {
+                *p = Rgba([0; 4]);
+                continue;
+            }
+            let g = match self {
+                ValueView::Grayscale => raster::luma(c),
+                ValueView::Bands => {
+                    // Posterise luma into `bands` even buckets, spread back to 0..255.
+                    let l = raster::luma(c) as u32;
+                    let b = (l * bands / 256).min(bands - 1);
+                    if bands == 1 {
+                        128
+                    } else {
+                        (b * 255 / (bands - 1)) as u8
+                    }
+                }
+                ValueView::Saturation => (raster::saturation(c) * 255.0).round() as u8,
+                ValueView::Hue => (raster::hue_deg(c) / 360.0 * 255.0)
+                    .round()
+                    .clamp(0.0, 255.0) as u8,
+            };
+            *p = Rgba([g, g, g, c[3]]);
+        }
+        src
+    }
+}
+
+fn flatten_onion_cels(meta: &DocMeta, cels: &CelMap, frame: usize) -> RgbaImage {
+    let n = meta.frames.len();
+    let mut out = RgbaImage::from_pixel(meta.w, meta.h, Rgba([0, 0, 0, 0]));
+    let ghost = |src: RgbaImage, tint: [u8; 3]| -> RgbaImage {
+        let mut g = src;
+        for p in g.pixels_mut() {
+            if p.0[3] == 0 {
+                continue;
+            }
+            let mix = |i: usize| ((p.0[i] as u32 + tint[i] as u32 * 2) / 3) as u8;
+            p.0 = [mix(0), mix(1), mix(2), (p.0[3] as u32 * 90 / 255) as u8];
+        }
+        g
+    };
+    if frame > 0 {
+        let g = ghost(flatten_cels(meta, cels, frame - 1), [70, 110, 255]);
+        raster::composite(&mut out, &g, 0, 0, 255, raster::Blend::Normal);
+    }
+    if frame + 1 < n {
+        let g = ghost(flatten_cels(meta, cels, frame + 1), [255, 90, 90]);
+        raster::composite(&mut out, &g, 0, 0, 255, raster::Blend::Normal);
+    }
+    let cur = flatten_cels(meta, cels, frame);
+    raster::composite(&mut out, &cur, 0, 0, 255, raster::Blend::Normal);
+    out
 }
 
 impl Document {
@@ -111,33 +185,7 @@ impl Document {
         bands: u32,
     ) -> Result<RgbaImage, String> {
         let src = self.analysis_image(None, frame)?;
-        let bands = bands.max(1);
-        let mut out = RgbaImage::from_pixel(src.width(), src.height(), Rgba([0, 0, 0, 0]));
-        for (x, y, p) in src.enumerate_pixels() {
-            let c = p.0;
-            if c[3] == 0 {
-                continue;
-            }
-            let g = match mode {
-                ValueView::Grayscale => raster::luma(c),
-                ValueView::Bands => {
-                    // Posterise luma into `bands` even buckets, spread back to 0..255.
-                    let l = raster::luma(c) as u32;
-                    let b = (l * bands / 256).min(bands - 1);
-                    if bands == 1 {
-                        128
-                    } else {
-                        (b * 255 / (bands - 1)) as u8
-                    }
-                }
-                ValueView::Saturation => (raster::saturation(c) * 255.0).round() as u8,
-                ValueView::Hue => (raster::hue_deg(c) / 360.0 * 255.0)
-                    .round()
-                    .clamp(0.0, 255.0) as u8,
-            };
-            out.put_pixel(x, y, Rgba([g, g, g, c[3]]));
-        }
-        Ok(out)
+        Ok(mode.apply(src, bands))
     }
 
     pub fn flatten(&self, frame: usize) -> RgbaImage {
@@ -148,30 +196,7 @@ impl Document {
     /// previous frame tinted blue and the next tinted red, both faded, so motion
     /// is visible at a glance.
     pub fn flatten_onion(&self, frame: usize) -> RgbaImage {
-        let n = self.meta.frames.len();
-        let mut out = RgbaImage::from_pixel(self.meta.w, self.meta.h, Rgba([0, 0, 0, 0]));
-        let ghost = |src: RgbaImage, tint: [u8; 3]| -> RgbaImage {
-            let mut g = src;
-            for p in g.pixels_mut() {
-                if p.0[3] == 0 {
-                    continue;
-                }
-                let mix = |i: usize| ((p.0[i] as u32 + tint[i] as u32 * 2) / 3) as u8;
-                p.0 = [mix(0), mix(1), mix(2), (p.0[3] as u32 * 90 / 255) as u8];
-            }
-            g
-        };
-        if frame > 0 {
-            let g = ghost(self.flatten(frame - 1), [70, 110, 255]);
-            raster::composite(&mut out, &g, 0, 0, 255, raster::Blend::Normal);
-        }
-        if frame + 1 < n {
-            let g = ghost(self.flatten(frame + 1), [255, 90, 90]);
-            raster::composite(&mut out, &g, 0, 0, 255, raster::Blend::Normal);
-        }
-        let cur = self.flatten(frame);
-        raster::composite(&mut out, &cur, 0, 0, 255, raster::Blend::Normal);
-        out
+        flatten_onion_cels(&self.meta, &self.cels, frame)
     }
 
     // -- animation & tiling feedback (read-only diff/seam primitives) --------

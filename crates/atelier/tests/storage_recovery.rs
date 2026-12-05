@@ -84,6 +84,7 @@ fn unsupported_and_corrupt_metadata_is_refused_until_an_explicit_reset() {
         "missing schema",
         "unsupported marker",
         "future schema",
+        "future schema with changed fields",
         "invalid JSON",
     ] {
         let store = Store::new();
@@ -99,6 +100,11 @@ fn unsupported_and_corrupt_metadata_is_refused_until_an_explicit_reset() {
                 meta["format_version"] = schema;
             }
             "future schema" => meta["schema"] = json!(99),
+            "future schema with changed fields" => {
+                meta["schema"] = json!(2);
+                meta["color_profile"] = json!("display-p3");
+                meta.as_object_mut().unwrap().remove("frames");
+            }
             _ => {}
         }
         fs::write(
@@ -135,7 +141,7 @@ fn unsupported_and_corrupt_metadata_is_refused_until_an_explicit_reset() {
 
         // Intact work in another format is never pointed at reset, and reset
         // keeps it unless explicitly told to discard it.
-        let confirm: &[&str] = if corruption == "future schema" {
+        let confirm: &[&str] = if corruption.starts_with("future schema") {
             assert!(error.contains("does not read"), "{error}");
             assert!(!error.contains("library reset"), "{error}");
             assert!(!store.reset(&id, &["--yes"]).0);
@@ -151,15 +157,20 @@ fn unsupported_and_corrupt_metadata_is_refused_until_an_explicit_reset() {
         assert_eq!(report["doc_id"], id);
         let (ok, result) = store.call("doc_info", json!({"doc_id":id}));
         assert!(ok, "{result}");
-        assert_eq!(result["revision"], 0);
+        assert_eq!(result["revision"], 2);
         assert_eq!(read_json(&path)["schema"], 1);
         assert!(read_json(&path).get("format_version").is_none());
     }
 }
 
 #[test]
-fn reset_of_broken_cels_revisions_and_journals_keeps_the_named_canvas_and_uuid() {
-    for component in ["cels/L0_F0.png", "revision", "doc.recipe"] {
+fn reset_preserves_the_canvas_and_rotates_identity_when_the_revision_has_no_successor() {
+    for component in [
+        "cels/L0_F0.png",
+        "revision",
+        "exhausted revision",
+        "doc.recipe",
+    ] {
         let store = Store::new();
         let id = store.create();
         assert!(
@@ -172,10 +183,16 @@ fn reset_of_broken_cels_revisions_and_journals_keeps_the_named_canvas_and_uuid()
                 )
                 .0
         );
-        fs::write(store.document(&id).join(component), "broken\n").unwrap();
-        let tool = if component.starts_with("cels/") {
+        let damaged = if component == "exhausted revision" {
+            fs::write(store.document(&id).join("revision"), u64::MAX.to_string()).unwrap();
+            "doc.recipe"
+        } else {
+            component
+        };
+        fs::write(store.document(&id).join(damaged), "broken\n").unwrap();
+        let tool = if damaged.starts_with("cels/") {
             "doc_dump_region"
-        } else if component == "doc.recipe" {
+        } else if damaged == "doc.recipe" {
             "doc_draw"
         } else {
             "doc_info"
@@ -188,12 +205,27 @@ fn reset_of_broken_cels_revisions_and_journals_keeps_the_named_canvas_and_uuid()
         let (ok, refused) = store.call(tool, args);
         assert!(!ok, "{component}: {refused}");
         assert_eq!(
-            fs::read(store.document(&id).join(component)).unwrap(),
+            fs::read(store.document(&id).join(damaged)).unwrap(),
             b"broken\n",
             "{component} stays as found"
         );
         let (ok, report) = store.reset(&id, &["--yes"]);
         assert!(ok, "{component}: {report}");
+        let report: Value = serde_json::from_str(&report).unwrap();
+        let recovered = report["doc_id"].as_str().unwrap();
+        if component.contains("revision") {
+            assert_ne!(recovered, id);
+            assert!(!store.document(&id).exists());
+        } else {
+            assert_eq!(recovered, id);
+            assert_eq!(report["revision"], 3);
+        }
+        let (_, stale) = store.call(
+            "doc_draw",
+            json!({"doc_id":id, "layer":0,"frame":0,"op":"clear_cel","expected_revision":2}),
+        );
+        assert!(stale.get("error").is_some(), "{stale}");
+        let id = recovered;
         let (ok, result) = store.call("doc_info", json!({"doc_id":id}));
         assert!(ok, "{result}");
         assert_eq!(result["name"], "named canvas");

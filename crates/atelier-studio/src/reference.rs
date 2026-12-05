@@ -498,11 +498,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-ref-test-{tag}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     /// Paint the reference's 8x8 block footprint (x 4..=11) in `color`.
     fn block(s: &Studio, id: &str, color: [u8; 4]) {
@@ -521,14 +517,14 @@ mod tests {
     }
 
     /// 16x8 source: flat grey backdrop with a red 8x8 block in the middle.
-    fn sample_png(tag: &str) -> std::path::PathBuf {
+    fn sample_png(studio: &Studio) -> std::path::PathBuf {
         let mut src = RgbaImage::from_pixel(16, 8, Rgba([90, 90, 90, 255]));
         for y in 0..8 {
             for x in 4..12 {
                 src.put_pixel(x, y, Rgba([200, 30, 30, 255]));
             }
         }
-        let p = std::env::temp_dir().join(format!("atelier-ref-src-{tag}.png"));
+        let p = studio.documents_dir().join("source.png");
         src.save(&p).unwrap();
         p
     }
@@ -538,7 +534,7 @@ mod tests {
         let s = studio("set");
         let created = s.doc_new("d", 16, 8).unwrap();
         let id = created["doc_id"].as_str().unwrap();
-        let p = sample_png("set");
+        let p = sample_png(&s);
         let r = s.set_reference(id, p.to_str()).unwrap();
         assert_eq!(r["source_size"], json!([16, 8]));
         // Stored with the doc: a fresh open still sees it.
@@ -563,7 +559,7 @@ mod tests {
         let s = studio("cmp");
         let created = s.doc_new("d", 16, 8).unwrap();
         let id = created["doc_id"].as_str().unwrap();
-        let p = sample_png("cmp");
+        let p = sample_png(&s);
         s.set_reference(id, p.to_str()).unwrap();
         // Faithful recreation: the same red block, backdrop left transparent.
         block(&s, id, [200, 30, 30, 255]);
@@ -588,7 +584,7 @@ mod tests {
         let s = studio("diff");
         let created = s.doc_new("d", 16, 8).unwrap();
         let id = created["doc_id"].as_str().unwrap();
-        let p = sample_png("diff");
+        let p = sample_png(&s);
         s.set_reference(id, p.to_str()).unwrap();
         // Same silhouette as the reference's red block, but darker -> "lighten".
         block(&s, id, [120, 18, 18, 255]);
