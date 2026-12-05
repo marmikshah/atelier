@@ -76,10 +76,10 @@ separate tool calls for inspections, checkpoints, reference files, and export.
 
 The Saffron Line uses repeats to move a train and its reflection across 48
 frames. Rebuild it from the repository root and compare your contact sheet
-with the [original artwork](../artwork/the-saffron-line/).
+with the [original artwork and editable inputs](../showcase/projects/the-saffron-line/README.md).
 
 ```sh
-atelier apply artwork/the-saffron-line/the-saffron-line.json --image-out saffron-frames.png
+atelier apply showcase/projects/the-saffron-line/the-saffron-line.json --image-out saffron-frames.png
 ```
 
 ### Compact MCP discovery

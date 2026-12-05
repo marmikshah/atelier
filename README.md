@@ -9,7 +9,7 @@ Atelier is an offline, headless pixel-art editor for command-line tools and AI a
 
 Use it directly from a shell, or connect an agent such as Claude Code or Codex through MCP (Model Context Protocol). Both interfaces expose the same editing tools; no graphical editor or running server is needed for CLI calls.
 
-Build an animation in one pass with `atelier apply`. Atelier can repeat a drawing across frames and return one contact sheet. [Try the four-frame example](docs/running.md#apply-an-editing-pass).
+The current checkout can build an animation in one pass with `atelier apply`. Atelier can repeat a drawing across frames and return one contact sheet. [Try the four-frame example](docs/running.md#apply-an-editing-pass).
 
 <p align="center">
   <img src="showcase/gifs/opus-5.5-xhigh/cat.gif" width="128" height="128" alt="Animated pixel-art cat">
@@ -26,7 +26,7 @@ Build an animation in one pass with `atelier apply`. Atelier can repeat a drawin
 <p align="center">
   A more complex design made by combining physics simulation with Atelier MCP using Opus 5.5.
   <br>
-  <img src="assets/fight.gif" alt="Animated fight created using physics simulation and Atelier MCP">
+  <img src="showcase/projects/physics-fight/fight.gif" alt="Animated fight created using physics simulation and Atelier MCP">
   <br>
   The replay file is too large to include here.
   Download it from <a href="https://drive.google.com/file/d/1dZl9sXa4SlbGT6gEoKtsmA2a4VU4oGYy/view?usp=share_link">Google Drive</a> if needed.
@@ -34,7 +34,9 @@ Build an animation in one pass with `atelier apply`. Atelier can repeat a drawin
 
 ## Showcase
 
-- [Animation showcase](https://marmikshah.github.io/atelier/) — compare models and briefs, view animations, and download replays.
+- [Atelier website](https://marmikshah.github.io/atelier/) — explore the editor, artwork, and guides.
+- [Model gallery](https://marmikshah.github.io/atelier/gallery.html) — compare the same drawing brief across models and download the replays.
+- [Standalone projects](showcase/README.md#standalone-projects) — open The Saffron Line as an editable document or explore the physics animation.
 - [Frayed](https://apps.apple.com/app/id6806894761)
 - [Orbital Dodge](https://apps.apple.com/app/id6740900205)
 
@@ -110,12 +112,13 @@ atelier connect
 | Make art from the terminal | [Getting started](docs/getting-started.md) |
 | Run a server, use Docker, or choose where art is stored | [Running Atelier](docs/running.md) |
 | Find a tool's arguments | `atelier tools --markdown` or `atelier tools --schema NAME` |
-| Build from a checkout, understand the code, or work on the showcase | [Development guide](docs/development.md) |
+| Make a first change to the editor, site, or artwork | [Contributor guide](CONTRIBUTING.md) |
+| Trace an edit through the four crates or run the full checks | [Development guide](docs/development.md) |
 | Report a bug or security issue | [Issues](https://github.com/marmikshah/atelier/issues) · [Security](.github/SECURITY.md) |
 
 ## Stability
 
-Atelier is at 0.2. `master` is the current source; releases are dispatched from it and publish the macOS and Linux binaries, the container image, a `vX.Y.Z` tag, and the MCP Registry entry.
+`master` contains the current source. The [latest release](https://github.com/marmikshah/atelier/releases/latest) lists the published version and binaries.
 
 - **Your documents are not discarded.** Edits are journaled and committed atomically. A document that is damaged, or saved by a build with a different document schema, is refused with an error and left unchanged on disk.
 - **The document format is versioned, with no migration.** If an update changes it, documents saved before it are refused, stay on disk untouched, and open again with the commit that wrote them.
@@ -124,16 +127,16 @@ Atelier is at 0.2. `master` is the current source; releases are dispatched from 
 
 ## How it is built
 
-**100% of this code was written by AI.** Atelier began as an experiment in whether agents, using only tool calls, can make art useful in games. My part has been giving direction, and I hope the result helps you make something of your own.
+Atelier began as an experiment in whether agents, using only tool calls, could make art useful in games. The original implementation was written by AI under Marmik Shah’s direction.
 
 CI checks formatting, strict Clippy, and the Rust test suite on Linux and macOS, smoke-tests the container, and replays every showcase recipe, which must reproduce its GIF byte for byte. The [security policy](.github/SECURITY.md) describes the network and file-access boundaries.
 
 > [!NOTE]
-> **None of the code has had line-by-line human review.** Bugs, security issues, and breaking changes are still possible. Please review the code and work with copies of important data before using it in production.
+> The original implementation shipped before a line-by-line human review. For production use, review the code paths you depend on and test with copies of important documents.
 
 ## Contributing
 
-Bug reports and questions are welcome as issues; include the checkout commit and a minimal command sequence or recipe file. Pull requests from outside the project are not accepted. Report vulnerabilities privately through the [security policy](.github/SECURITY.md).
+Start with the [contributor guide](CONTRIBUTING.md) for project policy, a first change, and the checks to run. Report vulnerabilities privately through the [security policy](.github/SECURITY.md).
 
 ## License
 

@@ -2,19 +2,22 @@
 
 [README](../README.md) · [Getting started](getting-started.md) · [Running Atelier](running.md)
 
-Run commands below from the repository root. The [README](../README.md#contributing)
-states the contribution policy.
+Run commands below from the repository root. The [contributor guide](../CONTRIBUTING.md)
+walks through a first change and traces a drawing tool through the code.
 
 ## Repository map
 
 | Path | Responsibility |
 | --- | --- |
-| `crates/atelier/` | CLI commands, replay, archives, agent skills, and Linux daemon |
+| `crates/atelier/` | CLI commands, replay, library commands, client registration, bundled skills, and Linux daemon |
 | `crates/atelier-mcp/` | Tool schemas and dispatch, plus stdio and HTTP transports |
-| `crates/atelier-studio/` | Storage, transactions, journals, checkpoints, and analysis |
+| `crates/atelier-studio/` | Storage, transactions, journals, portable archives, checkpoints, and analysis |
 | `crates/atelier-core/` | Document model, pixel operations, rendering, and exports |
-| `site/` | React + TypeScript showcase website, built with Vite |
-| `showcase/` | Frozen briefs, recorded runs, recipes, and GIFs |
+| `site/` | Vite website with an editor homepage, model gallery, and guides |
+| `docs/` | User and development guides published from the same Markdown on GitHub and the site |
+| `showcase/` | Frozen briefs, recorded model runs, their recipes and expected GIFs |
+| `showcase/projects/` | Standalone artwork with its editable inputs or a link to the original source |
+| `assets/` | Wordmarks used by the repository README |
 | `tools/` | Development checks, showcase runner, and container smoke test |
 
 An edit travels through these layers:
@@ -48,7 +51,7 @@ python3 tools/showcase.py verify
 ```
 
 `tools/check.sh` checks formatting, strict Clippy, rustdoc, and Rust tests.
-The Python tests cover showcase tooling. The replay verifier rebuilds every
+The Python tests cover showcase tooling, CLI output, and release retries. The replay verifier rebuilds every
 committed showcase GIF offline and checks for byte-identical output; build the
 editor first so `target/debug/atelier` exists.
 
@@ -70,22 +73,33 @@ npm ci --prefix site
 npm --prefix site run dev
 ```
 
-The dev command prepares showcase data and starts Vite with hot reload. Before
-submitting site changes, run:
+The dev command prepares the artwork and starts Vite with hot reload. Open
+`/` for the editor, `/gallery.html` for comparisons, and `/guide.html` for the
+documentation. Before submitting site changes, run:
 
 ```sh
 npm --prefix site run check
 npm --prefix site run build
 ```
 
-The check covers formatting, strict TypeScript, and comparison tests. The
-production build is written to `site/dist`.
+The check covers formatting, strict TypeScript, gallery state, and guide links.
+The production build is written to `site/dist`. Use `npm --prefix site run preview`
+to inspect that build.
+
+The three pages live in [site/src/pages/](../site/src/pages/).
+[Gallery data](../site/src/data.ts) comes from the recorded matrix.
+[Guide rendering](../site/scripts/guides.ts) reads the contributor guide, the
+Markdown in `docs/`, and the showcase READMEs at build time. Edit the source
+Markdown to update both GitHub and the site. Published guide links stay on the
+site, project assets open their original files, and code links open on GitHub.
 
 ## Understand and reproduce the showcase
 
 [showcase/runs.json](../showcase/runs.json) describes the runs and tasks.
 Each recorded animation has a recipe under `showcase/replays/` and a GIF
 under `showcase/gifs/`. The website prepares its data from these committed files.
+Standalone scenes live in [showcase/projects/](../showcase/README.md#standalone-projects).
+Adding a scene there leaves the counts in the benchmark intact.
 
 To inspect one recipe in an isolated store:
 
