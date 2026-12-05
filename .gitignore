@@ -5,7 +5,7 @@
 .env
 .env.*
 
-# Local exports are build outputs; source art lives in assets/ and showcase/.
+# Local exports are build outputs. Committed artwork lives under showcase/.
 /*.gif
 /*.png
 
