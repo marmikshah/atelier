@@ -129,13 +129,11 @@ impl Plan {
 /// The skill directories `atelier skills install --for all` would have
 /// written under `home`, whether or not they exist.
 fn skill_dirs(home: &Path) -> Vec<PathBuf> {
-    crate::SKILL_TARGETS
-        .iter()
-        .filter_map(|target| crate::skill_target_root(target, home))
-        .flat_map(|root| {
+    skills::target_directories(home)
+        .flat_map(|(_, directory)| {
             skills::ALL
                 .iter()
-                .map(move |skill| root.join("skills").join(skill.name))
+                .map(move |skill| directory.join(skill.name))
         })
         .collect()
 }
@@ -445,9 +443,9 @@ mod tests {
     #[test]
     fn uninstall_preserves_user_files_beside_the_skill() {
         let home = fake_home();
-        let dir = crate::skill_target_root("codex", &home)
+        let dir = skills::target_directory("codex", &home)
             .unwrap()
-            .join("skills/atelier-sprite");
+            .join("atelier-sprite");
         let user_file = dir.join("my-palette.txt");
         touch(&dir.join("SKILL.md"));
         std::fs::write(&user_file, "ochre").unwrap();
@@ -597,7 +595,10 @@ mod tests {
     #[test]
     fn skill_dirs_cover_every_agent_and_skill() {
         let dirs = skill_dirs(Path::new("h"));
-        assert_eq!(dirs.len(), crate::SKILL_TARGETS.len() * skills::ALL.len());
+        assert_eq!(
+            dirs.len(),
+            skills::target_directories(Path::new("h")).count() * skills::ALL.len()
+        );
         assert!(dirs.contains(&PathBuf::from("h/.agents/skills/atelier-scene")));
     }
 }

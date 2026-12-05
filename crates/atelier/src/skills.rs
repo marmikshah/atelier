@@ -1,10 +1,9 @@
-//! The atelier drawing skills as data.
+//! Bundled drawing guides and the `atelier skills` command.
 //!
-//! A skill is a document, so its prose lives as markdown in `skills/*.md`. Rust
-//! owns the *metadata* (name, description) and the *renderers* that wrap that
-//! prose for each consumer — the standard `SKILL.md` Claude Code, Codex
-//! and Cursor all load. One source, compile-checked, and adding a consumer
-//! is one method or one install dir, not another copy of the text.
+//! The prose lives in `skills/*.md`. This module owns its metadata, renders
+//! each SKILL.md and resolves the destinations shared by connect and uninstall.
+
+use std::path::{Path, PathBuf};
 
 /// One skill: typed metadata plus a pure-prose markdown body (no frontmatter).
 pub struct Skill {
@@ -60,6 +59,123 @@ impl Skill {
     }
 }
 
+/// Skill search directories relative to the user's home, in installation order.
+pub(crate) fn target_directories(
+    home: &Path,
+) -> impl Iterator<Item = (&'static str, PathBuf)> + '_ {
+    [
+        ("claude", ".claude"),
+        ("codex", ".agents"),
+        ("cursor", ".cursor"),
+    ]
+    .into_iter()
+    .map(move |(name, root)| (name, home.join(root).join("skills")))
+}
+
+pub(crate) fn target_directory(target: &str, home: &Path) -> Option<PathBuf> {
+    target_directories(home)
+        .find(|(name, _)| *name == target)
+        .map(|(_, directory)| directory)
+}
+
+/// `atelier skills` — inspect or install the shipped skills. Pure markdown
+/// generation from the typed registry; no network, no key.
+pub(crate) fn run(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        // Write each SKILL.md for the selected agent(s) into <dir>/<name>/SKILL.md.
+        Some("install") => {
+            const USAGE: &str =
+                "usage: atelier skills install [--for claude|codex|cursor|all | --dir DIR]";
+            let options = &args[1..];
+            if options
+                .iter()
+                .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+            {
+                println!("{USAGE}");
+                return 0;
+            }
+            let (flag, value) = match options {
+                [] => ("--for", "claude"),
+                [flag, value]
+                    if matches!(flag.as_str(), "--for" | "--dir")
+                        && !value.is_empty()
+                        && !value.starts_with('-') =>
+                {
+                    (flag.as_str(), value.as_str())
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return 2;
+                }
+            };
+            let dirs: Vec<PathBuf> = if flag == "--dir" {
+                vec![PathBuf::from(value)]
+            } else {
+                // Agent skills dirs, not near the document store.
+                let home = crate::service::home().unwrap_or_else(|| PathBuf::from("."));
+                match value {
+                    "all" => target_directories(&home)
+                        .map(|(_, directory)| directory)
+                        .collect(),
+                    target => match target_directory(target, &home) {
+                        Some(directory) => vec![directory],
+                        None => {
+                            eprintln!(
+                                "atelier: unknown --for '{target}' (claude | codex | cursor | all)"
+                            );
+                            return 2;
+                        }
+                    },
+                }
+            };
+            for dir in &dirs {
+                match write_to(dir) {
+                    Ok(count) => eprintln!("installed {count} skills into {}", dir.display()),
+                    Err(e) => {
+                        eprintln!("atelier: {e}");
+                        return 1;
+                    }
+                }
+            }
+            0
+        }
+        // Print one skill's SKILL.md.
+        Some("show") => match args.get(1).and_then(|n| Skill::by_short(n)) {
+            Some(sk) => {
+                print!("{}", sk.skill_md());
+                0
+            }
+            None => {
+                eprintln!("atelier: skills show <sprite|scene|review>");
+                2
+            }
+        },
+        None => {
+            for sk in ALL {
+                println!("  {:<14} {}", sk.short, first_sentence(sk.description));
+            }
+            0
+        }
+        Some(other) => {
+            eprintln!("atelier: unknown skills command '{other}' (install | show <name>)");
+            2
+        }
+    }
+}
+
+/// Write each shipped skill to `<dir>/<name>/SKILL.md`, replacing existing
+/// copies. Returns how many were written.
+pub(crate) fn write_to(dir: &Path) -> Result<usize, String> {
+    for sk in ALL {
+        crate::fsutil::write_text(&dir.join(sk.name).join("SKILL.md"), &sk.skill_md())?;
+    }
+    Ok(ALL.len())
+}
+
+fn first_sentence(s: &str) -> &str {
+    s.split_once(". ").map(|(a, _)| a).unwrap_or(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,5 +221,23 @@ mod tests {
                 skill.name
             );
         }
+    }
+
+    #[test]
+    fn each_skill_target_resolves_under_the_user_home() {
+        let home = Path::new("user-home");
+        assert_eq!(
+            target_directory("claude", home),
+            Some(home.join(".claude/skills"))
+        );
+        assert_eq!(
+            target_directory("codex", home),
+            Some(home.join(".agents/skills"))
+        );
+        assert_eq!(
+            target_directory("cursor", home),
+            Some(home.join(".cursor/skills"))
+        );
+        assert_eq!(target_directory("unknown", home), None);
     }
 }
