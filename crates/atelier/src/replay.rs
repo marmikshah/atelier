@@ -88,6 +88,8 @@ fn resolve_source(path: &str, home: Option<&str>) -> Result<String, String> {
             root.join("documents").display()
         ));
     }
+    let studio = Studio::with_home(root);
+    let _lock = studio.lock_store_shared()?;
     let journal = doc.join(atelier_studio::JOURNAL_FILE);
     if !journal.is_file() {
         return Err(format!(
@@ -232,15 +234,15 @@ async fn drive(
     show: bool,
     export: Option<GifExport<'_>>,
 ) -> Result<(), String> {
+    if show {
+        return show_session(&recipe).await;
+    }
     // `--home` roots an isolated store for the run; otherwise the ambient
     // ATELIER_HOME (or the default) is where the rebuild lands.
     let studio = match home {
         Some(dir) => Studio::with_home(dir.into()),
         None => Studio::new(),
     };
-    if show {
-        return show_session(&recipe, &studio).await;
-    }
     run_atomic_session(&recipe, &studio, export)
         .await
         .map(|_| ())
@@ -248,9 +250,12 @@ async fn drive(
 
 /// `--show`: replay in a private generation that is never published, printing
 /// each call with the pixels it changed.
-async fn show_session(recipe: &ParsedJournal, studio: &Studio) -> Result<(), String> {
-    let _store_lock = studio.lock_store_exclusive()?;
-    studio.cleanup_stale_transactions()?;
+async fn show_session(recipe: &ParsedJournal) -> Result<(), String> {
+    let temporary = tempfile::Builder::new()
+        .prefix("atelier-replay-")
+        .tempdir()
+        .map_err(|e| e.to_string())?;
+    let studio = Studio::with_home(temporary.path().to_owned());
     let transaction = studio.begin_transaction(None)?;
     match run_session(recipe, &transaction, true).await {
         // The reader closed the pager or pipe: stop without complaint.

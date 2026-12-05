@@ -83,6 +83,13 @@ fn write_checkpoint_label(checkpoint_dir: &Path, label: &str) -> Result<(), Stri
 }
 
 fn list_checkpoints(checkpoint_root: &Path) -> Result<Vec<String>, String> {
+    scan_checkpoints(checkpoint_root, false)
+}
+
+pub(crate) fn scan_checkpoints(
+    checkpoint_root: &Path,
+    include_incomplete: bool,
+) -> Result<Vec<String>, String> {
     let root_metadata = match fs::symlink_metadata(checkpoint_root) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -146,7 +153,11 @@ fn list_checkpoints(checkpoint_root: &Path) -> Result<Vec<String>, String> {
         }
         let metadata_path = checkpoint_path.join("doc.json");
         match fs::symlink_metadata(&metadata_path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if include_incomplete {
+                    checkpoints.push(checkpoint_id);
+                }
+            }
             Err(error) => {
                 return Err(format!(
                     "cannot inspect checkpoint metadata {}: {error}",
@@ -199,24 +210,30 @@ fn managed_file_logical_bytes(path: &Path, context: &str, required: bool) -> Res
     Ok(metadata.len())
 }
 
+/// Older file-only archives can leave an empty generation without a cels directory.
+fn cel_files(dir: &Path, context: &str) -> Result<Option<fs::ReadDir>, String> {
+    match fs::symlink_metadata(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot inspect {context} {}: {e}", dir.display())),
+        Ok(meta) if !meta.is_dir() => Err(format!(
+            "{context} {} must be a real directory (symlinks and special files are refused)",
+            dir.display()
+        )),
+        Ok(_) => fs::read_dir(dir)
+            .map(Some)
+            .map_err(|e| format!("cannot read {context} {}: {e}", dir.display())),
+    }
+}
+
 fn managed_cels_logical_bytes(
     cels_dir: &Path,
     context: &str,
     max_entries: usize,
 ) -> Result<u64, String> {
-    let metadata = fs::symlink_metadata(cels_dir)
-        .map_err(|error| format!("cannot inspect {context} {}: {error}", cels_dir.display()))?;
-    if !metadata.file_type().is_dir() {
-        return Err(format!(
-            "{context} {} must be a real directory (symlinks and special files are refused)",
-            cels_dir.display()
-        ));
-    }
-    let entries = fs::read_dir(cels_dir)
-        .map_err(|error| format!("cannot read {context} {}: {error}", cels_dir.display()))?;
+    let entries = cel_files(cels_dir, context)?;
     let mut total = 0u64;
     let mut inspected = 0usize;
-    for entry in entries {
+    for entry in entries.into_iter().flatten() {
         inspected = inspected.checked_add(1).ok_or_else(|| {
             format!("checkpoint traversal counter overflow while inspecting {context}")
         })?;
@@ -409,22 +426,7 @@ fn copy_optional_managed_file(src: &Path, dst: &Path, context: &str) -> Result<(
 
 /// Snapshot every file that defines live document state. Checkpoint metadata
 /// itself is intentionally excluded.
-fn snapshot_files(src: &Path, dst: &Path) -> Result<(), String> {
-    let dst_parent = dst
-        .parent()
-        .ok_or_else(|| format!("snapshot destination {} has no parent", dst.display()))?;
-    fs::create_dir_all(dst_parent).map_err(|error| {
-        format!(
-            "cannot create snapshot parent {}: {error}",
-            dst_parent.display()
-        )
-    })?;
-    fs::create_dir(dst).map_err(|error| {
-        format!(
-            "cannot create snapshot directory {}: {error}",
-            dst.display()
-        )
-    })?;
+fn copy_snapshot_files(src: &Path, dst: &Path) -> Result<(), String> {
     copy_managed_regular_file(
         &src.join("doc.json"),
         &dst.join("doc.json"),
@@ -432,18 +434,7 @@ fn snapshot_files(src: &Path, dst: &Path) -> Result<(), String> {
     )?;
 
     let source_cels = src.join("cels");
-    let cels_metadata = fs::symlink_metadata(&source_cels).map_err(|error| {
-        format!(
-            "cannot inspect snapshot cels {}: {error}",
-            source_cels.display()
-        )
-    })?;
-    if !cels_metadata.file_type().is_dir() {
-        return Err(format!(
-            "snapshot cels {} must be a real directory (symlinks and special files are refused)",
-            source_cels.display()
-        ));
-    }
+    let entries = cel_files(&source_cels, "snapshot cels")?;
     let destination_cels = dst.join("cels");
     fs::create_dir(&destination_cels).map_err(|error| {
         format!(
@@ -451,14 +442,8 @@ fn snapshot_files(src: &Path, dst: &Path) -> Result<(), String> {
             destination_cels.display()
         )
     })?;
-    let entries = fs::read_dir(&source_cels).map_err(|error| {
-        format!(
-            "cannot read snapshot cels {}: {error}",
-            source_cels.display()
-        )
-    })?;
     let mut inspected = 0usize;
-    for entry in entries {
+    for entry in entries.into_iter().flatten() {
         inspected = inspected
             .checked_add(1)
             .ok_or("snapshot cel traversal counter overflowed")?;
@@ -487,6 +472,36 @@ fn snapshot_files(src: &Path, dst: &Path) -> Result<(), String> {
         copy_optional_managed_file(&src.join(name), &dst.join(name), name)?;
     }
     Ok(())
+}
+
+fn stage_checkpoint(source: &Path, destination: &Path, id: &str) -> Result<(), String> {
+    let parent = destination.parent().ok_or_else(|| {
+        format!(
+            "snapshot destination {} has no parent",
+            destination.display()
+        )
+    })?;
+    fs::create_dir_all(parent).map_err(|error| {
+        format!(
+            "cannot create snapshot parent {}: {error}",
+            parent.display()
+        )
+    })?;
+    fs::create_dir(destination).map_err(|error| {
+        format!(
+            "cannot create snapshot directory {}: {error}",
+            destination.display()
+        )
+    })?;
+    let result = copy_snapshot_files(source, destination).and_then(|()| {
+        crate::state::validate_state(destination, id, crate::state::StateKind::Checkpoint)
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    });
+    if result.is_err() {
+        let _ = fs::remove_dir_all(destination);
+    }
+    result
 }
 
 impl Studio {
@@ -564,10 +579,7 @@ impl Studio {
                 // A failed snapshot must not leave a partial checkpoint dir —
                 // restore would treat it as valid and the prune rotation
                 // (which lists by doc.json presence) might never collect it.
-                if let Err(e) = snapshot_files(&dir, &dst) {
-                    let _ = fs::remove_dir_all(&dst);
-                    return Err(e);
-                }
+                stage_checkpoint(&dir, &dst, id)?;
                 if let Some(lbl) = label {
                     write_checkpoint_label(&dst, lbl)?;
                 }
@@ -590,42 +602,38 @@ impl Studio {
                 if !listed.iter().any(|candidate| candidate == cpid) {
                     return Err(format!("no checkpoint '{}'", cpid));
                 }
-                let cp = cps.join(cpid);
-                // Stage the snapshot's files beside the live doc FIRST, then
-                // swap: the old code deleted the live cels/doc.json and copied
-                // into the void, so a mid-copy failure (disk full, perms)
-                // destroyed the working document it was meant to rescue.
-                let staging = dir.join(".restore-staging");
-                let _ = fs::remove_dir_all(&staging);
-                if let Err(e) = snapshot_files(&cp, &staging) {
-                    let _ = fs::remove_dir_all(&staging);
-                    return Err(e);
+                // Publish the entire generation in one exchange, including for direct
+                // Studio callers. A failed copy or rename only touches the transaction.
+                let transaction = self.begin_transaction(Some(id))?;
+                let staged = transaction.studio().doc_dir(id);
+                let snapshot = transaction.studio().documents_dir().join("restore");
+                stage_checkpoint(&cps.join(cpid), &snapshot, id)?;
+                match fs::remove_dir_all(staged.join("cels")) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.to_string()),
                 }
-                // Swap: drop the live pixels, then same-dir renames (atomic on
-                // one filesystem) move the staged files into place. Not fully
-                // atomic across the TWO renames: a crash in between leaves the
-                // doc without a doc.json (headless) — re-run restore to finish
-                // the swap; the checkpoint itself is untouched.
-                let _ = fs::remove_dir_all(dir.join("cels"));
-                for name in ["doc.json", JOURNAL_FILE, "reference.png"] {
-                    let _ = fs::remove_file(dir.join(name));
+                for name in ["cels", "doc.json", JOURNAL_FILE] {
+                    fs::rename(snapshot.join(name), staged.join(name))
+                        .map_err(|e| e.to_string())?;
                 }
-                let swapped = (|| -> std::io::Result<()> {
-                    fs::rename(staging.join("cels"), dir.join("cels"))?;
-                    fs::rename(staging.join("doc.json"), dir.join("doc.json"))?;
-                    for name in [JOURNAL_FILE, "reference.png"] {
-                        let staged = staging.join(name);
-                        if staged.is_file() {
-                            fs::rename(staged, dir.join(name))?;
-                        }
+                if snapshot.join("reference.png").exists() {
+                    fs::rename(snapshot.join("reference.png"), staged.join("reference.png"))
+                        .map_err(|e| e.to_string())?;
+                } else {
+                    match fs::remove_file(staged.join("reference.png")) {
+                        Ok(()) => {}
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => return Err(e.to_string()),
                     }
-                    Ok(())
-                })();
-                let _ = fs::remove_dir_all(&staging);
-                swapped.map_err(|e| {
-                    format!("restore staged but the swap failed ({e}) — re-run restore to retry")
-                })?;
-                Ok(json!({"restored": cpid, "doc_id": id}))
+                }
+                let mut report = json!({"restored":cpid,"doc_id":id});
+                if let crate::CommitOutcome::DurabilityUncertain { warning } =
+                    transaction.commit(id)?
+                {
+                    report["commit_warning"] = json!(warning);
+                }
+                Ok(report)
             }
             CheckpointAction::Prune => match checkpoint_id {
                 Some(cpid) => {
@@ -646,22 +654,36 @@ impl Studio {
 mod tests {
     use super::*;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-checkpoint-{tag}"));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
+    use crate::test_support::studio;
+
+    fn new_document(studio: &Studio, name: &str, w: u32, h: u32) -> Value {
+        let created = studio.doc_new(name, w, h).unwrap();
+        let id = created["doc_id"].as_str().unwrap();
+        studio
+            .journal_append(
+                id,
+                crate::ToolName::DocNew,
+                &json!({"doc_id":id,"name":name,"width":w,"height":h}),
+            )
+            .unwrap();
+        created
     }
 
     #[test]
     fn checkpoint_id_cannot_escape_the_store() {
         let s = studio("cp-escape");
-        let created = s.doc_new("c", 8, 8).unwrap();
+        let created = new_document(&s, "c", 8, 8);
         let id = created["doc_id"].as_str().unwrap();
         s.checkpoint(id, CheckpointAction::Save, None, None)
             .unwrap();
 
         // A directory outside the store that must survive every attempt.
-        let outside = std::env::temp_dir().join("atelier-test-cp-escape-victim");
+        let outside = s
+            .documents_dir()
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .join("atelier-test-cp-escape-victim");
         let _ = std::fs::remove_dir_all(&outside);
         std::fs::create_dir_all(&outside).unwrap();
 
@@ -701,7 +723,7 @@ mod tests {
     fn checkpoint_directory_ids_must_be_valid_and_prunable() {
         for invalid_id in ["not-prunable", "cp0", "cp00", "cp01", "cp4294967296"] {
             let s = studio(&format!("cp-directory-id-{invalid_id}"));
-            let created = s.doc_new("c", 2, 2).unwrap();
+            let created = new_document(&s, "c", 2, 2);
             let id = created["doc_id"].as_str().unwrap();
             let invalid = s.doc_dir(id).join(".checkpoints").join(invalid_id);
             fs::create_dir_all(&invalid).unwrap();
@@ -750,10 +772,10 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let s = studio("cp-restore-link");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         let outside = s.docs_dir.join("outside-checkpoint");
-        snapshot_files(&s.doc_dir(id), &outside).unwrap();
+        stage_checkpoint(&s.doc_dir(id), &outside, id).unwrap();
         let checkpoints = s.doc_dir(id).join(".checkpoints");
         fs::create_dir(&checkpoints).unwrap();
         symlink(&outside, checkpoints.join("cp1")).unwrap();
@@ -771,7 +793,7 @@ mod tests {
     #[test]
     fn checkpoint_save_requires_explicit_pruning_at_the_retention_limit() {
         let s = studio("cp-retention");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
 
         for n in 1..=MAX_CHECKPOINTS {
@@ -810,7 +832,7 @@ mod tests {
     #[test]
     fn checkpoint_space_quota_rejects_a_sparse_new_snapshot_before_writes() {
         let s = studio("cp-space-new");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         let doc_dir = s.doc_dir(id);
         let sparse = fs::File::create(doc_dir.join("reference.png")).unwrap();
@@ -844,7 +866,7 @@ mod tests {
     #[test]
     fn checkpoint_space_quota_counts_retained_sparse_files_without_eviction() {
         let s = studio("cp-space-retained");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         s.checkpoint(id, CheckpointAction::Save, None, None)
             .unwrap();
@@ -899,7 +921,7 @@ mod tests {
         );
 
         let s = studio("cp-space-traversal");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         fs::write(s.doc_dir(id).join("cels/quota-fixture.png"), []).unwrap();
         let error = managed_snapshot_logical_bytes(&s.doc_dir(id), "bounded fixture", false, 0)
@@ -916,7 +938,7 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let s = studio("cp-space-managed-files");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         let doc_dir = s.doc_dir(id);
         let cels = doc_dir.join("cels");
@@ -975,7 +997,7 @@ mod tests {
     #[test]
     fn checkpoint_labels_are_bounded_by_utf8_bytes_before_snapshot_writes() {
         let s = studio("cp-label-limit");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         let checkpoint_dir = s.doc_dir(id).join(".checkpoints");
         let over_limit = "é".repeat(MAX_CHECKPOINT_LABEL_BYTES / 2 + 1);
@@ -1031,7 +1053,7 @@ mod tests {
     #[test]
     fn checkpoint_save_refuses_an_incomplete_destination_until_pruned() {
         let s = studio("cp-incomplete-destination");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         let checkpoint = s.doc_dir(id).join(".checkpoints").join("cp1");
         fs::create_dir_all(&checkpoint).unwrap();
@@ -1061,7 +1083,7 @@ mod tests {
         use std::os::unix::fs::symlink;
 
         let s = studio("cp-label-read-hardening");
-        let created = s.doc_new("c", 2, 2).unwrap();
+        let created = new_document(&s, "c", 2, 2);
         let id = created["doc_id"].as_str().unwrap();
         s.checkpoint(id, CheckpointAction::Save, Some("safe"), None)
             .unwrap();
@@ -1102,9 +1124,8 @@ mod hardening_tests {
 
     #[test]
     fn restore_brings_back_complete_checkpointed_state() {
-        let root = std::env::temp_dir().join("atelier-craft-restore");
-        let _ = fs::remove_dir_all(&root);
-        let s = Studio::with_docs_dir(root.clone());
+        let s = crate::test_support::studio("restore");
+        let root = s.documents_dir().to_owned();
         let created = s.doc_new("c", 4, 4).unwrap();
         let id = created["doc_id"].as_str().unwrap();
         s.doc_draw(

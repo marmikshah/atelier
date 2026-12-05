@@ -34,9 +34,13 @@ mod ops_export;
 mod ops_region;
 mod recovery;
 mod reference;
+mod state;
 mod store;
+#[cfg(test)]
+mod test_support;
 mod transaction;
 mod view;
+pub use atelier_core::document::DocumentReadError;
 pub use control::{
     AlphaMode, AnimAuditMode, AnimationFormat, CheckpointAction, CompareMode, DiffRender,
     DocumentId, DumpMode, ExportOp, FontOp, FrameOp, LayerOp, LookBackground, LookMode, PaletteOp,
@@ -47,7 +51,6 @@ pub use journal::{
     JournalEntry, MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES, ParsedJournal, parse_journal,
     validate_journal,
 };
-pub use recovery::is_format_mismatch;
 pub use transaction::{CommitOutcome, StoreTransaction};
 pub use view::LookOptions;
 
@@ -504,11 +507,21 @@ impl Studio {
         F: FnOnce(&mut Document) -> Result<(), String>,
     {
         let (dir, mut doc) = self.open(id)?;
-        let before = doc.cel_full(layer, frame);
-        f(&mut doc)?;
-        let (changed, bbox) = doc.cel_change_summary(layer, frame, &before)?;
-        drop(before);
+        let ack = Self::edit_loaded_cel(&mut doc, id, layer, frame, f)?;
         doc.save(&dir)?;
+        Ok(ack)
+    }
+
+    fn edit_loaded_cel(
+        doc: &mut Document,
+        id: &str,
+        layer: usize,
+        frame: usize,
+        f: impl FnOnce(&mut Document) -> Result<(), String>,
+    ) -> Result<Value, String> {
+        let before = doc.cel_full(layer, frame);
+        f(doc)?;
+        let (changed, bbox) = doc.cel_change_summary(layer, frame, &before)?;
         Ok(Self::change_ack_summary(id, changed, bbox))
     }
 
@@ -582,9 +595,8 @@ impl Studio {
         rows: Vec<String>,
         replace: bool,
     ) -> Result<Value, String> {
-        let (_dir, doc) = self.open(id)?;
-        let palette = doc.meta().palette.clone();
-        drop(doc);
+        let (dir, mut doc) = self.open(id)?;
+        let palette = &doc.meta().palette;
         let mut map = std::collections::HashMap::new();
         for (k, v) in &legend {
             let mut chars = k.chars();
@@ -645,17 +657,13 @@ impl Studio {
             Ok(())
         };
         let mut ack = match frame_to {
-            None => self.edit_with_ack(id, layer, frame, |d| paint(d, frame))?,
+            None => Self::edit_loaded_cel(&mut doc, id, layer, frame, |d| paint(d, frame))?,
             Some(frame_to) => {
-                let (dir, mut doc) = self.open(id)?;
                 let count = Self::checked_edit_frame_range(&doc, layer, frame, frame_to)?;
-                let ack = Self::apply_across_frames(
-                    &mut doc, id, layer, frame, frame_to, count, &mut paint,
-                )?;
-                doc.save(&dir)?;
-                ack
+                Self::apply_across_frames(&mut doc, id, layer, frame, frame_to, count, &mut paint)?
             }
         };
+        doc.save(&dir)?;
         let (painted, clipped) = counts.get();
         ack["painted"] = json!(painted);
         if clipped > 0 {
@@ -800,13 +808,8 @@ pub(crate) fn encode_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-test-{}", tag));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     fn set_duration(
         studio: &Studio,
@@ -1142,13 +1145,8 @@ mod tests {
 #[cfg(test)]
 mod hardening_tests {
     use super::*;
-    use std::fs;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-hard-{tag}"));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     #[test]
     fn paint_grid_legend_rejects_out_of_range_colours() {

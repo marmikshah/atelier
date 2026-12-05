@@ -49,6 +49,33 @@ pub use timeline::FrameAction;
 
 /// Current persisted `doc.json` format.
 pub const DOCUMENT_SCHEMA: u32 = 1;
+
+/// A different file format must never be offered the damaged-document reset.
+#[derive(Debug)]
+pub enum DocumentReadError {
+    UnsupportedFormat(u64),
+    Invalid(String),
+}
+
+impl std::fmt::Display for DocumentReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedFormat(schema) => write!(
+                f,
+                "unsupported document format {schema} (this build supports {DOCUMENT_SCHEMA})"
+            ),
+            Self::Invalid(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for DocumentReadError {}
+
+impl From<String> for DocumentReadError {
+    fn from(reason: String) -> Self {
+        Self::Invalid(reason)
+    }
+}
 /// Maximum width or height accepted by both constructors and persisted files.
 pub const MAX_DOCUMENT_DIMENSION: u32 = 4096;
 /// Largest accepted persisted `doc.json` file.
@@ -164,6 +191,18 @@ pub struct DocMeta {
 }
 
 impl DocMeta {
+    /// Decode the version independently of the fields defined by that version.
+    pub fn parse(source: &str) -> Result<Self, DocumentReadError> {
+        #[derive(Deserialize)]
+        struct Header {
+            schema: u64,
+        }
+        let header: Header = serde_json::from_str(source).map_err(|e| e.to_string())?;
+        if header.schema != u64::from(DOCUMENT_SCHEMA) {
+            return Err(DocumentReadError::UnsupportedFormat(header.schema));
+        }
+        serde_json::from_str(source).map_err(|e| DocumentReadError::Invalid(e.to_string()))
+    }
     /// Validate the one current persisted metadata contract.
     pub fn validate(&self) -> Result<(), String> {
         validate_meta(self)
@@ -205,7 +244,8 @@ fn cel_file(layer: usize, frame: usize) -> String {
     format!("cels/L{}_F{}.png", layer, frame)
 }
 
-fn open_regular_file(path: &Path, label: &str) -> Result<File, String> {
+/// Open a stored regular file and verify that it still names the inspected inode.
+pub fn open_regular_file(path: &Path, label: &str) -> Result<File, String> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|error| format!("cannot inspect {label} '{}': {error}", path.display()))?;
     if !metadata.file_type().is_file() {
@@ -618,6 +658,20 @@ impl AnalysisDocument {
         frames: &[usize],
         layer: Option<usize>,
     ) -> Result<AnalysisDocument, String> {
+        Self::load_frames(dir, frames, layer, false)
+    }
+
+    /// A preview needs just one frame and, for onion skinning, its immediate neighbours.
+    pub fn load_preview(dir: &Path, frame: usize, onion: bool) -> Result<Self, String> {
+        Self::load_frames(dir, &[frame], None, onion)
+    }
+
+    fn load_frames(
+        dir: &Path,
+        frames: &[usize],
+        layer: Option<usize>,
+        onion: bool,
+    ) -> Result<Self, String> {
         let meta = Document::load_metadata(dir)?;
         if frames.is_empty() {
             return Err("analysis requires at least one frame".into());
@@ -633,19 +687,26 @@ impl AnalysisDocument {
                 return Err(format!("no frame {frame} (frames={})", meta.frames.len()));
             }
         }
-        let frames: HashSet<usize> = frames.iter().copied().collect();
+        let mut selected: HashSet<usize> = frames.iter().copied().collect();
+        if onion {
+            let frame = frames[0];
+            selected.extend(frame.checked_sub(1));
+            if frame + 1 < meta.frames.len() {
+                selected.insert(frame + 1);
+            }
+        }
         if let Some(layer) = layer
             && layer >= meta.layers.len()
         {
             return Err(format!("no layer {layer}"));
         }
         let cels = load_stored_cels(dir, &meta, |cel| {
-            frames.contains(&cel.frame) && layer.is_none_or(|layer| cel.layer == layer)
+            selected.contains(&cel.frame) && layer.is_none_or(|layer| cel.layer == layer)
         })?;
         Ok(AnalysisDocument {
             meta,
             cels,
-            frames,
+            frames: selected,
             layer,
         })
     }
@@ -717,13 +778,18 @@ impl Document {
     /// Listing and inspection paths use this to share the same bounded,
     /// symlink-refusing persistence contract as a full document open.
     pub fn load_metadata(dir: &Path) -> Result<DocMeta, String> {
+        Self::load_metadata_checked(dir).map_err(|error| error.to_string())
+    }
+
+    fn load_metadata_checked(dir: &Path) -> Result<DocMeta, DocumentReadError> {
         let directory = std::fs::symlink_metadata(dir)
             .map_err(|error| format!("cannot inspect document '{}': {error}", dir.display()))?;
         if !directory.file_type().is_dir() {
             return Err(format!(
                 "document '{}' must be a directory (symlinks are refused)",
                 dir.display()
-            ));
+            )
+            .into());
         }
 
         let s = read_regular_utf8_bounded(
@@ -731,13 +797,18 @@ impl Document {
             "document metadata",
             MAX_DOCUMENT_METADATA_BYTES,
         )?;
-        let meta: DocMeta = serde_json::from_str(&s).map_err(|e| e.to_string())?;
+        let meta = DocMeta::parse(&s)?;
         meta.validate()?;
         Ok(meta)
     }
 
     pub fn load(dir: &Path) -> Result<Document, String> {
-        let meta = Self::load_metadata(dir)?;
+        Self::load_checked(dir).map_err(|error| error.to_string())
+    }
+
+    /// Load the complete document while preserving the reason a format was refused.
+    pub fn load_checked(dir: &Path) -> Result<Document, DocumentReadError> {
+        let meta = Self::load_metadata_checked(dir)?;
         // Probe every cel and enforce the document-wide decoded-pixel budget
         // before decoding even the first image. A document with many
         // individually valid 4096px cels must not grow memory incrementally and

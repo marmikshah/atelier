@@ -315,8 +315,11 @@ impl Document {
         )?;
         let frame_count = u32::try_from(seq.len())
             .map_err(|_| format!("APNG has too many frames: {}", seq.len()))?;
-        let file = std::fs::File::create(out).map_err(|e| e.to_string())?;
-        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+        let stage = ExportStage::new(out).map_err(|e| e.to_string())?;
+        let staged = stage.path("animation.png");
+        let file = std::fs::File::create_new(&staged).map_err(|e| e.to_string())?;
+        let mut output = std::io::BufWriter::new(file);
+        let mut enc = png::Encoder::new(&mut output, w, h);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         enc.set_animated(frame_count, 0)
@@ -343,6 +346,11 @@ impl Document {
                 .map_err(|e| e.to_string())?;
         }
         writer.finish().map_err(|e| e.to_string())?;
+        std::io::Write::flush(&mut output).map_err(|e| e.to_string())?;
+        drop(output);
+        stage
+            .publish_file(&staged, out)
+            .map_err(|e| e.to_string())?;
         Ok(seq.len())
     }
 }

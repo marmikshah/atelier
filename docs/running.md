@@ -150,8 +150,10 @@ A missing, empty or incomplete journal blocks edits. Restore the matching
 recipe from backup. For a torn final line, `atelier replay <doc-id>` can
 rebuild the complete steps into a new document for comparison.
 `atelier library reset <doc-id>` replaces a damaged document with a blank one,
-keeping its UUID and any readable name and dimensions; it asks for
-confirmation and does nothing to a healthy document.
+keeping any readable name and dimensions. It advances the revision under the
+same UUID. If the revision is unreadable or exhausted, reset returns a new
+UUID and retires the old one after the replacement is durable. Reset asks for
+confirmation and leaves healthy documents alone.
 
 A document saved in a format this build does not read is not damaged. Tools
 say so, and `library reset` leaves it alone unless `--discard-unsupported` is

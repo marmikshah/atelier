@@ -403,15 +403,10 @@ fn critique_image(id: &str, frame: usize, img: &RgbaImage, palette: &[[u8; 4]]) 
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
 
     use super::*;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-craft-{}", tag));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     /// Single draw-op shorthand: `params` is the op's JSON object (as `json!`).
     fn draw(s: &Studio, id: &str, frame: usize, op: &str, params: Value) -> Value {

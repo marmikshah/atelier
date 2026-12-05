@@ -136,17 +136,12 @@ impl Studio {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
 
     use serde_json::json;
 
     use super::*;
 
-    fn studio(tag: &str) -> Studio {
-        let dir = std::env::temp_dir().join(format!("atelier-region-{tag}"));
-        let _ = fs::remove_dir_all(&dir);
-        Studio::with_docs_dir(dir)
-    }
+    use crate::test_support::studio;
 
     #[test]
     fn clear_and_move_are_self_contained() {

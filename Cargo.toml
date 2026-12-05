@@ -8,7 +8,7 @@ members = [
 ]
 # Shared package metadata — each crate inherits with `field.workspace = true`.
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 description = "Offline, headless pixel-art editor with CLI and MCP interfaces."
 edition = "2024"
 rust-version = "1.98"
@@ -34,6 +34,7 @@ serde_json = "1.0.151"
 fs4 = { version = "1.1.0", features = ["sync"] }
 # Canonical UUIDv4 document ids. UUID is already present through the MCP stack;
 # declaring it directly keeps identity parsing and generation standards-based.
+tempfile = "3.27.0"
 uuid = { version = "1.24.0", features = ["v4"] }
 
 # Structured logging: the library crates emit `tracing` events; only the
