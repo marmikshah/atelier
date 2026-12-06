@@ -101,7 +101,8 @@ def showcase_matrix(root):
     for key in ["models", "tasks"]:
         values = data[key]
         if (
-            not values
+            not isinstance(values, list)
+            or not values
             or any(
                 not isinstance(value, str)
                 or not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", value)
@@ -116,8 +117,14 @@ def showcase_matrix(root):
         raise ValueError(
             "runs.json must contain exactly the declared model/task matrix"
         )
+    providers = {}
     for run in data["runs"]:
         stem = f"{run['model']}/{run['task']}"
+        vendor = run["vendor"]
+        if vendor not in VENDORS.values():
+            raise ValueError(f"unknown provider for {stem}: {vendor}")
+        if providers.setdefault(run["model"], vendor) != vendor:
+            raise ValueError(f"inconsistent provider for {run['model']}")
         if (
             run["replay"] != f"replays/{stem}.recipe"
             or run["gif"] != f"gifs/{stem}.gif"
@@ -125,12 +132,15 @@ def showcase_matrix(root):
             raise ValueError(f"incorrect artifact paths for {stem}")
     for directory, extension in [("replays", "recipe"), ("gifs", "gif")]:
         actual = {
-            str(path.relative_to(root / directory))
+            path.relative_to(root / directory).as_posix()
             for path in (root / directory).rglob(f"*.{extension}")
+            if path.is_file()
         }
         required = {f"{model}/{task}.{extension}" for model, task in expected}
         if actual != required:
             raise ValueError(f"{directory} differs from the declared model/task matrix")
+    for task in data["tasks"]:
+        (root / "tasks" / f"{task}.txt").read_text(encoding="utf-8")
     return data
 
 
@@ -611,12 +621,16 @@ def main():
     verification = commands.add_parser(
         "verify", help="Replay the matrix and compare GIF bytes"
     )
-    verification.add_argument(
-        "--showcase",
-        type=Path,
-        default=ROOT / "showcase",
-        help="Matrix directory (default: repository showcase)",
+    validation = commands.add_parser(
+        "validate", help="Check the recorded matrix, providers and files"
     )
+    for command in [validation, verification]:
+        command.add_argument(
+            "--showcase",
+            type=Path,
+            default=ROOT / "showcase",
+            help="Matrix directory (default: repository showcase)",
+        )
     run = commands.add_parser(
         "run", help="Collect new artwork with an authenticated agent CLI"
     )
@@ -649,10 +663,16 @@ def main():
             help="Atelier executable (default: ATELIER_BIN or target/debug/atelier)",
         )
     args = parser.parse_args()
-    args.binary = args.binary.resolve()
-    if not args.binary.is_file() or not os.access(args.binary, os.X_OK):
-        parser.error("build Atelier first: cargo build --locked -p atelier")
     try:
+        if args.command == "validate":
+            data = showcase_matrix(args.showcase.resolve())
+            print(
+                f"Validated {len(data['runs'])} runs from {len(data['models'])} models."
+            )
+            return 0
+        args.binary = args.binary.resolve()
+        if not args.binary.is_file() or not os.access(args.binary, os.X_OK):
+            parser.error("build Atelier first: cargo build --locked -p atelier")
         if args.command == "verify":
             args.showcase = args.showcase.resolve()
             return verify(args)

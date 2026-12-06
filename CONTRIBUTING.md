@@ -13,7 +13,7 @@ Clone the repository and create a branch from the latest `master`. Pick the setu
 | Recorded model runs | `cargo build --locked -p atelier` | Run `python3 tools/showcase.py verify` to compare the exported GIFs with the recorded originals. |
 | Standalone artwork | Open the project under `showcase/projects/` | Follow its README to reproduce the export or open its source artwork. |
 
-The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml). The website uses Node.js 24 or newer. The [development guide](docs/development.md) covers platform prerequisites, Python integration tests, container checks, and the release workflow.
+The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml). The website uses Node.js 24 or newer and Python 3. The [development guide](docs/development.md) covers platform prerequisites, Python integration tests, container checks, and the release workflow.
 
 ## Find the code that owns the change
 

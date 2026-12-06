@@ -17,4 +17,4 @@ Each model draws the same fixed briefs. A run records the model, brief, original
 | [replays/](replays/) | The exact editing calls for each run |
 | [gifs/](gifs/) | The expected bytes for each replay |
 
-From the repository root, build the CLI with `cargo build --locked -p atelier`, then run `python3 tools/showcase.py verify`. CI performs the same byte comparison. The [development guide](../docs/development.md#understand-and-reproduce-the-showcase) covers replaying a single run or collecting a new one.
+From the repository root, run `python3 tools/showcase.py validate` to check the manifest, task briefs, and artifact paths. To reproduce the GIFs, build the CLI with `cargo build --locked -p atelier`, then run `python3 tools/showcase.py verify`. CI performs the same byte comparison. The [development guide](../docs/development.md#understand-and-reproduce-the-showcase) covers replaying a single run or collecting a new one.
