@@ -12,9 +12,7 @@ if (redirect) {
   const Page =
     page === 'gallery'
       ? lazy(() => import('./pages/Gallery.tsx'))
-      : page === 'guide'
-        ? lazy(() => import('./pages/Guide.tsx'))
-        : lazy(() => import('./pages/Home.tsx'));
+      : lazy(() => import('./pages/Home.tsx'));
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Suspense

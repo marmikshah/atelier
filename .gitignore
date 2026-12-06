@@ -17,3 +17,7 @@ __pycache__/
 /site/public/.nojekyll
 /site/public/font-licenses.txt
 /site/dist/
+
+# Static HTML inputs generated from the repository guides by Vite.
+/site/guide.html
+/site/guides/

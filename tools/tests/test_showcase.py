@@ -43,6 +43,49 @@ class ShowcaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("all 1 replays match", result.stdout)
 
+    def test_validate_checks_task_briefs_without_an_editor(self):
+        command = [
+            sys.executable,
+            str(showcase.ROOT / "tools/showcase.py"),
+            "validate",
+            "--showcase",
+            str(self.matrix),
+        ]
+        env = {**os.environ, "ATELIER_BIN": str(self.root / "missing-editor")}
+        result = subprocess.run(
+            command, cwd=self.root, env=env, capture_output=True, text=True
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.matrix / "tasks/tiny.txt").unlink()
+        result = subprocess.run(
+            command, cwd=self.root, env=env, capture_output=True, text=True
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tiny.txt", result.stderr)
+
+    def test_providers_must_be_known_and_consistent_across_tasks(self):
+        manifest = self.matrix / "runs.json"
+        data = json.loads(manifest.read_text())
+        run = data["runs"][0]
+        data["tasks"].append("another")
+        other = {**run, "task": "another"}
+        for key in ["gif", "replay"]:
+            other[key] = run[key].replace("/tiny.", "/another.")
+            shutil.copyfile(self.matrix / run[key], self.matrix / other[key])
+        shutil.copyfile(
+            self.matrix / "tasks/tiny.txt", self.matrix / "tasks/another.txt"
+        )
+        data["runs"].append(other)
+        for vendor, error in [
+            ("unknown", "unknown provider"),
+            ("Google", "inconsistent provider"),
+        ]:
+            with self.subTest(vendor=vendor):
+                other["vendor"] = vendor
+                manifest.write_text(json.dumps(data))
+                with self.assertRaisesRegex(ValueError, error):
+                    showcase.showcase_matrix(self.matrix)
+
     def test_saffron_line_pass_and_portable_archive_reproduce_the_artwork(self):
         binary = showcase.ROOT / "target/debug/atelier"
         project = showcase.ROOT / "showcase/projects/the-saffron-line"

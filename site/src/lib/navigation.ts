@@ -1,5 +1,8 @@
 export const repository = 'https://github.com/marmikshah/atelier';
-export const guideURL = (id: string) => `./guide.html?doc=${encodeURIComponent(id)}`;
+export const guideFile = (id: string) =>
+  id === 'getting-started' ? 'guide.html' : `guides/${id}.html`;
+export const guideURL = (id: string, base = './') =>
+  base + guideFile(id).split('/').map(encodeURIComponent).join('/');
 
 /** The repository paths that the site also publishes as guides. */
 export function guideId(path: string): string | undefined {
@@ -37,11 +40,4 @@ export function legacyGalleryURL(href: string): URL | undefined {
   next.search = old.search;
   next.hash = old.hash;
   return next;
-}
-
-export interface Guide {
-  id: string;
-  title: string;
-  source: string;
-  html: string;
 }

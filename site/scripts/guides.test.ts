@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { test } from 'node:test';
-import { renderGuide } from './guides.ts';
-import { legacyGalleryURL, repository } from '../src/lib/navigation.ts';
+import { readGuides, renderGuide } from './guides.ts';
+import { guideURL, legacyGalleryURL, repository } from '../src/lib/navigation.ts';
 
 test('old comparison links keep their filters, fragment and Pages prefix', () => {
   const root = 'https://example.test/atelier/';
@@ -32,9 +32,9 @@ test('canonical Markdown links resolve from a guide to pages, download files and
   assert.equal(guide.title, 'Running Atelier');
   assert.match(guide.html, /id="use-the-cli-1"/);
   for (const href of [
-    './guide.html?doc=development#releasing',
-    './guide.html?doc=projects%2Fthe-saffron-line',
-    './showcase/projects/the-saffron-line/the-saffron-line.json',
+    '../guides/development.html#releasing',
+    '../guides/projects/the-saffron-line.html',
+    '../showcase/projects/the-saffron-line/the-saffron-line.json',
     'https://github.com/marmikshah/atelier/blob/master/crates/atelier-core/src/lib.rs',
     'https://github.com/marmikshah/atelier/blob/master/README.md#install',
   ]) {
@@ -44,37 +44,28 @@ test('canonical Markdown links resolve from a guide to pages, download files and
 });
 test('the published guides link to existing pages, headings, source files and downloads', () => {
   const root = new URL('../../', import.meta.url);
-  const sources = [
-    'CONTRIBUTING.md',
-    'showcase/README.md',
-    ...readdirSync(new URL('docs/', root))
-      .filter((name) => name.endsWith('.md'))
-      .map((name) => `docs/${name}`),
-    ...readdirSync(new URL('showcase/projects/', root), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => `showcase/projects/${entry.name}/README.md`),
-  ];
-  const guides = sources.map((source) =>
-    renderGuide(source, readFileSync(new URL(source, root), 'utf8')),
+  const guides = readGuides();
+  const local = new URL('https://site.test/atelier/');
+  const routes = new Map(
+    guides.map((guide) => [new URL(guideURL(guide.id), local).pathname, guide]),
   );
-  const local = 'https://site.test/atelier/';
   for (const guide of guides) {
     for (const [, href] of guide.html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-      const target = new URL(href, local + 'guide.html?doc=' + encodeURIComponent(guide.id));
+      const target = new URL(href, new URL(guideURL(guide.id), local));
       const expected = `${guide.source}: ${href}`;
-      if (target.origin === 'https://site.test' && target.pathname === '/atelier/guide.html') {
-        const other = guides.find((entry) => entry.id === target.searchParams.get('doc'));
+      if (target.href.startsWith(local.href + 'showcase/')) {
+        assert.ok(
+          statSync(new URL(target.pathname.slice(local.pathname.length), root)).isFile(),
+          expected,
+        );
+      } else if (target.origin === local.origin) {
+        const other = routes.get(target.pathname);
         assert.ok(other, expected);
         if (target.hash)
           assert.ok(
             other.html.includes(`id="${decodeURIComponent(target.hash.slice(1))}"`),
             expected,
           );
-      } else if (target.href.startsWith(local + 'showcase/')) {
-        assert.ok(
-          statSync(new URL(target.pathname.slice('/atelier/'.length), root)).isFile(),
-          expected,
-        );
       } else {
         for (const kind of ['blob', 'tree']) {
           const prefix = `${repository}/${kind}/master/`;

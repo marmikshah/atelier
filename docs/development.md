@@ -66,7 +66,7 @@ cargo doc --locked --no-deps --open
 
 ## Work on the website
 
-Use Node.js 24+:
+The website uses Node.js 24 or newer. Its build uses Python 3 to check the gallery data.
 
 ```sh
 npm ci --prefix site
@@ -74,8 +74,8 @@ npm --prefix site run dev
 ```
 
 The dev command prepares the artwork and starts Vite with hot reload. Open
-`/` for the editor, `/gallery.html` for comparisons, and `/guide.html` for the
-documentation. Before submitting site changes, run:
+`/` for the editor homepage, `/gallery.html` for comparisons, and `/guide.html` for the
+first guide. Run these checks before submitting site changes.
 
 ```sh
 npm --prefix site run check
@@ -83,15 +83,17 @@ npm --prefix site run build
 ```
 
 The check covers formatting, strict TypeScript, gallery state, and guide links.
-The production build is written to `site/dist`. Use `npm --prefix site run preview`
-to inspect that build.
+The build writes the site to `site/dist` and checks that every guide includes its
+article in the published HTML. Use `npm --prefix site run preview` to inspect that build.
 
-The three pages live in [site/src/pages/](../site/src/pages/).
+The interactive homepage and gallery live in [site/src/pages/](../site/src/pages/).
 [Gallery data](../site/src/data.ts) comes from the recorded matrix.
 [Guide rendering](../site/scripts/guides.ts) reads the contributor guide, the
-Markdown in `docs/`, and the showcase READMEs at build time. Edit the source
-Markdown to update both GitHub and the site. Published guide links stay on the
-site, project assets open their original files, and code links open on GitHub.
+Markdown in `docs/`, and the showcase READMEs. Edit that Markdown to update both
+GitHub and the site. The [guide layout](../site/scripts/guide-pages.tsx) generates
+`site/guide.html` and the pages under `site/guides/`, including `guides/development.html`.
+Each guide works with JavaScript disabled. Project assets open their original
+files, and code links open on GitHub.
 
 ## Understand and reproduce the showcase
 
@@ -100,6 +102,10 @@ Each recorded animation has a recipe under `showcase/replays/` and a GIF
 under `showcase/gifs/`. The website prepares its data from these committed files.
 Standalone scenes live in [showcase/projects/](../showcase/README.md#standalone-projects).
 Adding a scene there leaves the counts in the benchmark intact.
+
+Run `python3 tools/showcase.py validate` to check the matrix, providers, briefs,
+and artifact paths using Python alone. The website runs this same check before
+copying the artwork. Use `verify` with a built editor to compare the rendered GIFs.
 
 To inspect one recipe in an isolated store:
 

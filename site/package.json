@@ -9,10 +9,11 @@
   "scripts": {
     "predev": "node scripts/prepare-showcase.mjs",
     "dev": "vite",
-    "format": "prettier --write src scripts *.html vite.config.ts tsconfig.json package.json .prettierrc.json",
-    "check": "prettier --check src scripts *.html vite.config.ts tsconfig.json package.json .prettierrc.json && tsc --noEmit && node --test src/lib/*.test.ts scripts/*.test.ts",
+    "format": "prettier --write src scripts index.html gallery.html vite.config.ts tsconfig.json package.json .prettierrc.json",
+    "check": "prettier --check src scripts index.html gallery.html vite.config.ts tsconfig.json package.json .prettierrc.json && tsc --noEmit && node --test src/lib/*.test.ts scripts/*.test.ts",
     "prebuild": "node scripts/prepare-showcase.mjs",
     "build": "tsc --noEmit && vite build",
+    "postbuild": "node --test scripts/built-guides.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -32,6 +33,6 @@
     "markdown-it": "^15.0.3",
     "prettier": "^3.9.9",
     "typescript": "^7.0.2",
-    "vite": "^8.3.2"
+    "vite": "^8.3.8"
   }
 }
