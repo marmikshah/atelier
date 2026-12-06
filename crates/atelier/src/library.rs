@@ -89,7 +89,7 @@ fn parse_pack(args: &[String]) -> Result<PackOptions, String> {
                 if output.is_some() {
                     return Err("--out may only be passed once".into());
                 }
-                output = Some(PathBuf::from(option_value(args, &mut index, "--out")?));
+                output = Some(PathBuf::from(option_value(args, &mut index, "-")?));
             }
             "--home" => take_home(args, &mut index, &mut home)?,
             option if option.starts_with('-') => {

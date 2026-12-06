@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
+use crate::args::{option_value, take_home};
 use atelier_mcp::server::{self, Atelier};
 use atelier_studio::{Studio, ToolName};
 
@@ -76,18 +77,16 @@ fn parse(args: &[String], apply: bool) -> Result<Call, String> {
                 if file.is_some() {
                     return Err("pass only one input file".into());
                 }
-                i += 1;
-                file = Some(args.get(i).ok_or("--file needs a path")?.clone());
+                file = Some(option_value(args, &mut i, "--")?.to_owned());
             }
             "--stdin" if stdin => return Err("--stdin may only be passed once".into()),
             "--stdin" => stdin = true,
-            "--home" => crate::args::take_home(args, &mut i, &mut home)?,
+            "--home" => take_home(args, &mut i, &mut home)?,
             "--image-out" => {
                 if image_out.is_some() {
                     return Err("--image-out may only be passed once".into());
                 }
-                i += 1;
-                image_out = Some(args.get(i).ok_or("--image-out needs a path")?.clone());
+                image_out = Some(option_value(args, &mut i, "--")?.to_owned());
             }
             other if other.starts_with("--") => return Err(format!("unknown flag '{other}'")),
             other => {

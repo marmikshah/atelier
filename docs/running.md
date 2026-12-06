@@ -48,6 +48,8 @@ Atelier runs the pass in one local process. The command prints the new
 `doc_id`, `applied: 6`, and `revision: 6`. Use `atelier apply --stdin` to
 read the same JSON from standard input. MCP accepts the same object as the
 arguments to `doc_apply`. Set `"preview": true` for one inline contact sheet.
+For a filename that looks like an option, include its directory, as in
+`--file ./--spark.json` or `--image-out ./--frames.png`.
 
 To continue editing, put the returned `doc_id` at the top of the next pass.
 Include `expected_revision` there when other clients may be editing. Atelier
