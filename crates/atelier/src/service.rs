@@ -127,11 +127,8 @@ fn parse_install_options(args: &[String]) -> Result<InstallOptions, String> {
                 index += 2;
             }
             "--home" => {
-                if options.home.is_some() {
-                    return Err("--home may only be passed once".into());
-                }
-                options.home = Some(PathBuf::from(value()?));
-                index += 2;
+                crate::args::take_home(args, &mut index, &mut options.home)?;
+                index += 1;
             }
             unknown => return Err(format!("unknown install argument '{unknown}'")),
         }

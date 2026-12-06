@@ -8,10 +8,10 @@ use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
     CallToolResult, ContentBlock as Content, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerInfo, ToolAnnotations,
+    PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
-use rmcp::{ErrorData, RoleServer, ServerHandler, tool_handler};
+use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
 use atelier_studio::{AlphaMode, Studio, ToolName};
@@ -435,9 +435,6 @@ pub struct Atelier {
     /// provide the actual concurrency guarantees.
     studio: Studio,
     compact_tools: bool,
-    /// Immutable after startup and shared by cheap `Atelier` clones (notably
-    /// the stateless HTTP service's per-request handlers).
-    tool_router: std::sync::Arc<ToolRouter<Self>>,
     /// Held across dispatch + journal for every mutating call (an async lock,
     /// because it spans the dispatcher's await). Without it two concurrent
     /// sessions could execute A→B and journal B→A, and the recipe would
@@ -462,7 +459,6 @@ impl Atelier {
         Self {
             studio,
             compact_tools: false,
-            tool_router: std::sync::Arc::new(Self::tool_router()),
             write_order: std::sync::Arc::new(tokio::sync::Mutex::new(())),
             work_permits: std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_BLOCKING_TOOL_CALLS)),
             http_paths: None,
@@ -476,7 +472,7 @@ impl Atelier {
     }
 
     /// Rebind the shared handler path to a transaction's isolated store while
-    /// retaining the immutable registry, process-wide write ordering, and the
+    /// retaining process-wide write ordering and the
     /// transport policy attached to this server.
     fn with_dispatch_studio(&self, studio: Studio) -> Self {
         Self {
@@ -501,36 +497,47 @@ impl Atelier {
         Self::doc_router() + Self::draw_router() + Self::read_router() + Self::export_router()
     }
 
-    fn advertised_tools(&self) -> Vec<rmcp::model::Tool> {
-        let mut tools = self.tool_router.list_all();
-        if self.compact_tools {
-            tools.retain(|tool| {
-                matches!(
-                    tool.name.parse::<ToolName>(),
-                    Ok(ToolName::ToolHelp
-                        | ToolName::ListDocs
-                        | ToolName::DocApply
-                        | ToolName::DocInfo
-                        | ToolName::DocLook
-                        | ToolName::DocContactSheet
-                        | ToolName::DocExport)
-                )
-            });
-        }
-        tools.into_iter().map(Self::scrub_tool_schema).collect()
+    fn advertised_tools(&self) -> Vec<Tool> {
+        Self::definitions()
+            .iter()
+            .filter(|tool| {
+                !self.compact_tools
+                    || matches!(
+                        tool.name.parse::<ToolName>(),
+                        Ok(ToolName::ToolHelp
+                            | ToolName::ListDocs
+                            | ToolName::DocApply
+                            | ToolName::DocInfo
+                            | ToolName::DocLook
+                            | ToolName::DocContactSheet
+                            | ToolName::DocExport)
+                    )
+            })
+            .cloned()
+            .collect()
     }
 
-    /// The advertised tool surface without a server instance: `atelier tools`
-    /// lists the registry and must not build a `Studio` to do it — `Studio::new`
-    /// creates `~/.atelier/documents` on disk, a side effect a listing has no
-    /// business having. The router is an associated fn, so the whole registry
-    /// is instance-free.
-    pub fn registry_tools() -> Vec<rmcp::model::Tool> {
-        Self::tool_router()
-            .list_all()
-            .into_iter()
-            .map(Self::scrub_tool_schema)
-            .collect()
+    // Discovery is independent of the store. Ordinary CLI edits and offline
+    // replays do not use schemas, and long-lived servers prepare them once.
+    fn definitions() -> &'static [Tool] {
+        static DEFINITIONS: std::sync::LazyLock<Vec<Tool>> = std::sync::LazyLock::new(|| {
+            Atelier::tool_router()
+                .list_all()
+                .into_iter()
+                .map(Atelier::scrub_tool_schema)
+                .collect()
+        });
+        &DEFINITIONS
+    }
+
+    /// All public definitions, in the order returned by MCP discovery.
+    pub fn registry_tools() -> Vec<Tool> {
+        Self::definitions().to_vec()
+    }
+
+    /// The same definition used by discovery, CLI schema lookup and tool_help.
+    pub fn tool_definition(name: &str) -> Option<&'static Tool> {
+        Self::definitions().iter().find(|tool| tool.name == name)
     }
 
     fn scrub_tool_schema(mut t: rmcp::model::Tool) -> rmcp::model::Tool {
@@ -795,8 +802,11 @@ fn caller_from_meta(
     Ok(session.to_string())
 }
 
-#[tool_handler(router = self.tool_router)]
 impl ServerHandler for Atelier {
+    fn get_tool(&self, name: &str) -> Option<Tool> {
+        Self::tool_definition(name).cloned()
+    }
+
     /// Clients can opt into the authoring surface and request other schemas on demand.
     async fn list_tools(
         &self,
@@ -809,8 +819,7 @@ impl ServerHandler for Atelier {
     /// Transport glue: snapshot name/args (args default to `{}` to match a
     /// recipe step's shape), work out who is calling — the one
     /// transport-specific concern — then hand off to [`Atelier::dispatch`],
-    /// the single path every caller (MCP, CLI, replay) shares. Because
-    /// we define it, the `#[tool_handler]` macro skips generating its own.
+    /// the shared path for live calls.
     async fn call_tool(
         &self,
         request: rmcp::model::CallToolRequestParams,

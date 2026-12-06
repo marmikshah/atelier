@@ -50,6 +50,7 @@ compile_error!("atelier needs an atomic directory exchange; only Linux and macOS
 
 use atelier_mcp::server;
 
+mod args;
 mod call;
 mod connect;
 mod fsutil;
@@ -311,10 +312,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("tools") => {
             let rest = &args[2..];
             if let Some(name) = flag_value(rest, "--schema") {
-                match server::Atelier::registry_tools()
-                    .into_iter()
-                    .find(|t| t.name.as_ref() == name)
-                {
+                match server::Atelier::tool_definition(name) {
                     Some(t) => println!(
                         "{}",
                         serde_json::to_string_pretty(&t.input_schema).unwrap_or_default()

@@ -12,6 +12,11 @@ import unittest
 from tools.showcase import ROOT
 
 
+def limit_output():
+    signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (80, 80))
+
+
 class EditorIOTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -59,10 +64,6 @@ class EditorIOTests(unittest.TestCase):
             },
         )
 
-        def limit_output():
-            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
-            resource.setrlimit(resource.RLIMIT_FSIZE, (80, 80))
-
         for name, options in [
             ("atlas.png", {"op": "anim", "format": "apng"}),
             ("atlas.ttf", {"op": "font"}),
@@ -82,6 +83,127 @@ class EditorIOTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(path.read_bytes(), original)
                 self.assertEqual(list(self.root.glob(".atelier-export-*")), [])
+
+    def test_preview_files_survive_short_writes(self):
+        doc = self.call("doc_new", name="preview", width=32, height=32)["doc_id"]
+        self.call("doc_frame", doc_id=doc, op="add")
+        path = self.root / "preview.png"
+        for tool, args, flags in [
+            ("doc_look", {"out_path": str(path)}, []),
+            ("doc_look", {}, ["--image-out", str(path)]),
+            (
+                "doc_frame_diff",
+                {
+                    "frame_a": 0,
+                    "frame_b": 1,
+                    "render": "overlay",
+                    "out_path": str(path),
+                },
+                [],
+            ),
+            ("doc_seam_report", {"out_path": str(path)}, []),
+        ]:
+            with self.subTest(tool=tool, flags=flags):
+                cmd = [
+                    self.binary,
+                    "call",
+                    tool,
+                    json.dumps(dict(args, doc_id=doc)),
+                    *flags,
+                ]
+                subprocess.run(cmd, env=self.env, capture_output=True, check=True)
+                original = path.read_bytes()
+                self.assertGreater(len(original), 80)
+                result = subprocess.run(
+                    cmd, env=self.env, capture_output=True, preexec_fn=limit_output
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(list(self.root.glob(".atelier-export-*")), [])
+
+    def test_preview_keeps_supported_file_formats_and_preserves_an_unsupported_target(
+        self,
+    ):
+        doc = self.call("doc_new", name="formats", width=2, height=2)["doc_id"]
+        gif = self.root / "subdir" / "preview.gif"
+        png = self.root / "inline.png"
+        subprocess.run(
+            [
+                self.binary,
+                "call",
+                "doc_look",
+                json.dumps({"doc_id": doc, "out_path": str(gif)}),
+                "--image-out",
+                png,
+            ],
+            env=self.env,
+            capture_output=True,
+            check=True,
+        )
+        self.assertTrue(gif.read_bytes().startswith(b"GIF"))
+        self.assertTrue(png.read_bytes().startswith(b"\x89PNG"))
+        jpg = self.root / "previous.jpg"
+        jpg.write_bytes(b"previous artwork")
+        result = subprocess.run(
+            [
+                self.binary,
+                "call",
+                "doc_look",
+                json.dumps({"doc_id": doc, "out_path": str(jpg)}),
+            ],
+            env=self.env,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(jpg.read_bytes(), b"previous artwork")
+
+    def test_preview_preserves_links_to_new_and_existing_files(self):
+        doc = self.call("doc_new", name="linked", width=4, height=4)["doc_id"]
+        target = self.root / "artwork"
+        target.mkdir()
+        link = self.root / "preview.png"
+        link.symlink_to("artwork/linked")
+        image = target / "render"
+        (target / "linked").symlink_to(image.name)
+        for args, flags in [({"out_path": str(link)}, []), ({}, ["--image-out", link])]:
+            command = [
+                self.binary,
+                "call",
+                "doc_look",
+                json.dumps(dict(args, doc_id=doc)),
+                *flags,
+            ]
+            subprocess.run(command, env=self.env, capture_output=True, check=True)
+            original = image.read_bytes()
+            self.assertTrue(original.startswith(b"\x89PNG"))
+            result = subprocess.run(
+                command, env=self.env, capture_output=True, preexec_fn=limit_output
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(image.read_bytes(), original)
+            self.assertTrue(link.is_symlink())
+            self.assertTrue((target / "linked").is_symlink())
+
+    def test_commands_reject_two_homes_before_touching_either_store(self):
+        first, second = self.root / "one", self.root / "two"
+        for command in [
+            ["call", "doc_new", '{"name":"where","width":2,"height":2}'],
+            ["apply", "--stdin"],
+            ["replay", "example.recipe"],
+            ["library"],
+        ]:
+            with self.subTest(command=command):
+                result = subprocess.run(
+                    [self.binary, *command, "--home", first, "--home", second],
+                    stdin=subprocess.DEVNULL,
+                    env=self.env,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("--home may only be passed once", result.stderr)
+        self.assertFalse(first.exists())
+        self.assertFalse(second.exists())
 
     def test_paused_replay_viewer_allows_library_access(self):
         recipe = ROOT / "showcase/replays/sonnet-5.5-xhigh/beam.recipe"

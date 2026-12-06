@@ -4,8 +4,6 @@
 //! server wraps them as inline MCP image content so the pixels arrive in the
 //! same turn.
 
-use std::fs;
-
 use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
 
@@ -350,21 +348,7 @@ impl Studio {
         if repeats > 1 {
             out = tile_image(&out, repeats)?;
         }
-        // Optional file write for export/file workflows (the retired doc_render's
-        // `out_path`). look stays inline-primary, so we only touch disk on request.
-        let saved_path = match out_path {
-            Some(p) => {
-                let pb = std::path::PathBuf::from(p);
-                if let Some(parent) = pb.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-                }
-                out.save(&pb).map_err(|e| e.to_string())?;
-                Some(pb.to_string_lossy().into_owned())
-            }
-            None => None,
-        };
-        let png = encode_png(&out)?;
+        let png = crate::preview_png(&out, out_path)?;
         let mut report = json!({
             "doc_id": id, "frame": frame, "mode": mode,
             "native_size": [w, h],
@@ -373,7 +357,7 @@ impl Studio {
             "region_origin": [ox, oy],
             "stats": stats,
         });
-        if let Some(p) = saved_path {
+        if let Some(p) = out_path {
             report["path"] = json!(p);
         }
         Ok((png, report))

@@ -570,7 +570,7 @@ fn operation_param_schema(op: &str, key: &str) -> Value {
             "properties": {
                 "w": {"type": "integer", "minimum": 1},
                 "h": {"type": "integer", "minimum": 1},
-                "pixels": colors()
+                "pixels": {"type": "array", "items": color(), "minItems": 1, "maxItems": raster::MAX_OUTPUT_PIXELS}
             },
             "required": ["w", "h", "pixels"],
             "additionalProperties": false

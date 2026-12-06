@@ -15,7 +15,7 @@
 
 use serde_json::Value;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 
@@ -26,7 +26,7 @@ use atelier_studio::{Studio, ToolName};
 struct Call {
     tool: ToolName,
     args: Value,
-    home: Option<String>,
+    home: Option<PathBuf>,
     image_out: Option<String>,
 }
 
@@ -81,10 +81,7 @@ fn parse(args: &[String], apply: bool) -> Result<Call, String> {
             }
             "--stdin" if stdin => return Err("--stdin may only be passed once".into()),
             "--stdin" => stdin = true,
-            "--home" => {
-                i += 1;
-                home = Some(args.get(i).ok_or("--home needs a directory")?.clone());
-            }
+            "--home" => crate::args::take_home(args, &mut i, &mut home)?,
             "--image-out" => {
                 if image_out.is_some() {
                     return Err("--image-out may only be passed once".into());
@@ -161,14 +158,7 @@ fn write_inline_image(result: &rmcp::model::CallToolResult, path: &Path) -> Resu
     let bytes = STANDARD
         .decode(&image.data)
         .map_err(|error| format!("cannot decode the inline image: {error}"))?;
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-    }
-    std::fs::write(path, bytes)
+    atelier_studio::write_export_bytes(path, &bytes)
         .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
     Ok(true)
 }
@@ -185,8 +175,8 @@ pub(crate) async fn run(args: &[String], apply: bool) -> i32 {
             return 2;
         }
     };
-    let atelier = match &call.home {
-        Some(dir) => Atelier::with_studio(Studio::with_home(dir.into())),
+    let atelier = match call.home {
+        Some(dir) => Atelier::with_studio(Studio::with_home(dir)),
         None => Atelier::new(),
     };
     let had_out_path = call.args.get("out_path").is_some();
@@ -275,7 +265,7 @@ mod tests {
         .unwrap();
         assert_eq!(c.tool, ToolName::DocNew);
         assert_eq!(c.args["name"], "cat");
-        assert_eq!(c.home.as_deref(), Some("/tmp/x"));
+        assert_eq!(c.home.as_deref(), Some(Path::new("/tmp/x")));
         assert_eq!(c.image_out.as_deref(), Some("/tmp/cat.png"));
     }
 
