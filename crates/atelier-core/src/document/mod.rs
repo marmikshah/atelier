@@ -44,6 +44,7 @@ pub use font::{
 };
 pub use fx::{DitherAxis, DitherPattern};
 pub use operation::{OpSide, color_array, draw_ops, fx_ops, operation_schema, validate_op};
+pub use publication::write_export_bytes;
 pub use render::{ValueView, seam_axis_img};
 pub use timeline::FrameAction;
 

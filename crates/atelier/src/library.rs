@@ -8,6 +8,7 @@ use atelier_mcp::server::{self, Atelier};
 use atelier_studio::{IntegritySeverity, Studio, ToolName};
 use serde_json::json;
 
+use crate::args::{option_value, take_home};
 use std::path::{Path, PathBuf};
 
 /// Entry point for `atelier library <command>`. Returns a process exit code.
@@ -70,29 +71,11 @@ fn studio_at(home: Option<&Path>) -> Studio {
         .unwrap_or_else(Studio::new)
 }
 
-/// Consume one `--home DIR` at `args[*index]`, rejecting a repeat. Shared by
-/// every `library` subcommand so the flag means the same thing throughout.
-fn take_home(args: &[String], index: &mut usize, home: &mut Option<PathBuf>) -> Result<(), String> {
-    if home.is_some() {
-        return Err("--home may only be passed once".into());
-    }
-    *home = Some(PathBuf::from(option_value(args, index, "--home")?));
-    Ok(())
-}
-
 #[derive(Debug, PartialEq, Eq)]
 struct PackOptions {
     doc_id: String,
     output: PathBuf,
     home: Option<PathBuf>,
-}
-
-fn option_value(args: &[String], index: &mut usize, option: &str) -> Result<String, String> {
-    *index += 1;
-    args.get(*index)
-        .filter(|value| !value.starts_with('-'))
-        .cloned()
-        .ok_or_else(|| format!("{option} needs a value"))
 }
 
 fn parse_pack(args: &[String]) -> Result<PackOptions, String> {
@@ -108,12 +91,7 @@ fn parse_pack(args: &[String]) -> Result<PackOptions, String> {
                 }
                 output = Some(PathBuf::from(option_value(args, &mut index, "--out")?));
             }
-            "--home" => {
-                if home.is_some() {
-                    return Err("--home may only be passed once".into());
-                }
-                home = Some(PathBuf::from(option_value(args, &mut index, "--home")?));
-            }
+            "--home" => take_home(args, &mut index, &mut home)?,
             option if option.starts_with('-') => {
                 return Err(format!("unknown pack option '{option}'"));
             }
@@ -179,12 +157,7 @@ fn parse_unpack(args: &[String]) -> Result<UnpackOptions, String> {
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
-            "--home" => {
-                if home.is_some() {
-                    return Err("--home may only be passed once".into());
-                }
-                home = Some(PathBuf::from(option_value(args, &mut index, "--home")?));
-            }
+            "--home" => take_home(args, &mut index, &mut home)?,
             "--replace" if !replace => replace = true,
             "--replace" => return Err("--replace may only be passed once".into()),
             "--yes" if !yes => yes = true,

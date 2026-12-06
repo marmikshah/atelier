@@ -72,7 +72,7 @@ fn read_source(path: &Path, label: &str) -> Result<String, String> {
 /// document id whose own journal is the source. `home` must be the same store
 /// the replay writes into, or a bare id would be read from one store and
 /// rebuilt in another.
-fn resolve_source(path: &str, home: Option<&str>) -> Result<String, String> {
+fn resolve_source(path: &str, home: Option<&Path>) -> Result<String, String> {
     let as_file = Path::new(path);
     if as_file.is_file() {
         return read_source(as_file, path);
@@ -104,7 +104,7 @@ fn resolve_source(path: &str, home: Option<&str>) -> Result<String, String> {
 /// runs inside main's tokio runtime, driving the dispatch loop.
 pub async fn run(args: &[String]) -> i32 {
     let mut path: Option<&str> = None;
-    let mut home: Option<&str> = None;
+    let mut home = None;
     let mut show = false;
     let mut export_path = None;
     let mut scale = None;
@@ -112,15 +112,11 @@ pub async fn run(args: &[String]) -> i32 {
     while i < args.len() {
         match args[i].as_str() {
             "--home" => {
-                let Some(dir) = args
-                    .get(i + 1)
-                    .filter(|dir| home.is_none() && !dir.starts_with('-') && !dir.is_empty())
-                else {
-                    eprintln!("replay: --home needs a directory argument");
+                if let Err(error) = crate::args::take_home(args, &mut i, &mut home) {
+                    eprintln!("replay: {error}");
                     return 2;
-                };
-                home = Some(dir);
-                i += 2;
+                }
+                i += 1;
             }
             "--export" => {
                 let Some(file) = args.get(i + 1).filter(|file| {
@@ -195,7 +191,7 @@ pub async fn run(args: &[String]) -> i32 {
     }
     // A bare document id replays that document's own journal — the whole point
     // of journaling by default is that you never had to keep a recipe file.
-    let src = match resolve_source(path, home) {
+    let src = match resolve_source(path, home.as_deref()) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("replay: {e}");
@@ -218,7 +214,7 @@ pub async fn run(args: &[String]) -> i32 {
         eprintln!("replay: ignored an incomplete final journal line");
     }
     let export = export_path.map(|path| GifExport { path, scale });
-    match drive(recipe, home, show, export).await {
+    match drive(recipe, home.as_deref(), show, export).await {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("replay: {e}");
@@ -230,7 +226,7 @@ pub async fn run(args: &[String]) -> i32 {
 /// Build the in-process tool server and run every step in order.
 async fn drive(
     recipe: ParsedJournal,
-    home: Option<&str>,
+    home: Option<&Path>,
     show: bool,
     export: Option<GifExport<'_>>,
 ) -> Result<(), String> {
@@ -721,9 +717,7 @@ mod tests {
             "a translucent pixel shows its colour"
         );
         drop(transaction);
-        drive(recipe, Some(home.to_string_lossy().as_ref()), true, None)
-            .await
-            .unwrap();
+        drive(recipe, Some(&home), true, None).await.unwrap();
         assert_eq!(Studio::with_home(home.clone()).list_docs()["count"], 0);
         let _ = std::fs::remove_dir_all(home);
     }
@@ -738,9 +732,7 @@ mod tests {
         ))
         .unwrap();
 
-        drive(recipe, Some(home.to_string_lossy().as_ref()), false, None)
-            .await
-            .unwrap();
+        drive(recipe, Some(&home), false, None).await.unwrap();
 
         let studio = Studio::with_home(home.clone());
         assert_eq!(studio.list_docs()["count"], 1);

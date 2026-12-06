@@ -1,8 +1,47 @@
 //! Publish an export from a temporary directory on the destination filesystem.
 
 use std::fs::{self, File, Metadata};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+
+/// Replace a preview only after its complete encoded contents reach the staged file.
+pub fn write_export_bytes(output: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    // Keep a caller's symlink in place. Stage beside its target so a link
+    // across filesystems still gets an atomic replacement.
+    let output = preview_destination(output)?;
+    let stage = ExportStage::new(&output)?;
+    let staged = stage.path("preview");
+    let mut file = File::create(&staged)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    stage.publish_file(&staged, &output)
+}
+
+fn preview_destination(path: &Path) -> io::Result<PathBuf> {
+    let mut path = path.to_owned();
+    // read_link also handles relative links whose target has yet to be created.
+    for _ in 0..=40 {
+        match fs::read_link(&path) {
+            Ok(target) => path = path.with_file_name(target),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::NotFound
+                ) =>
+            {
+                return Ok(path);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other(
+        "too many symbolic links in preview destination",
+    ))
+}
 
 pub(super) struct ExportStage {
     directory: PathBuf,

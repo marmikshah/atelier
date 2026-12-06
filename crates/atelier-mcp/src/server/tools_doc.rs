@@ -25,8 +25,7 @@ impl Atelier {
         let Some(name) = p.name else {
             return res(Ok(json!({"tools": ToolName::ALL})));
         };
-        let tool = self.tool_router.get(&name).cloned();
-        match tool.map(Self::scrub_tool_schema) {
+        match Self::tool_definition(&name) {
             Some(tool) => res(Ok(json!({
                 "name": tool.name,
                 "description": tool.description,

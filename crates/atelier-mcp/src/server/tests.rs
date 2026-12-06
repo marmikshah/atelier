@@ -5,6 +5,28 @@ fn tool(name: &str) -> ToolName {
 }
 
 #[test]
+fn a_stamp_larger_than_a_palette_is_advertised_and_drawn() {
+    let definition = Atelier::tool_definition("doc_draw").unwrap();
+    let schema = &definition.input_schema;
+    let pixels = &schema["properties"]["tip"]["properties"]["pixels"];
+    assert_eq!(pixels["items"]["$ref"], "#/$defs/c");
+    assert_eq!(pixels["maxItems"], atelier_core::raster::MAX_OUTPUT_PIXELS);
+    assert_eq!(
+        schema["$defs"]["cs"]["maxItems"],
+        atelier_core::document::MAX_PALETTE_COLORS
+    );
+
+    let atelier = temp_atelier("stamp-tip");
+    let doc = atelier.studio().doc_new("brush", 17, 17).unwrap();
+    let args = json!({
+        "doc_id": doc["doc_id"], "layer": 0, "frame": 0, "op": "stamp", "points": [[8, 8]],
+        "tip": {"w": 17, "h": 17, "pixels": vec![[10, 20, 30, 255]; 289]}
+    });
+    let result = atelier.invoke(ToolName::DocDraw, args).unwrap();
+    assert_eq!(result_json(&result).unwrap()["pixels_changed"], 289);
+}
+
+#[test]
 fn advertised_schemas_carry_no_rust_integer_formats() {
     // Ajv-based clients (most Node MCP hosts) warn on every
     // schemars integer format: `unknown format "uint32" ignored`.

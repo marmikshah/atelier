@@ -7,12 +7,11 @@ use super::Atelier;
 /// Render the tool surface as a plain-text listing for the terminal:
 /// `name — first sentence`, one per line.
 pub fn tools_text() -> String {
-    let mut tools = Atelier::registry_tools();
-    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    let tools = Atelier::definitions();
     let width = tools.iter().map(|t| t.name.len()).max().unwrap_or(0);
 
     let mut list = String::new();
-    for t in &tools {
+    for t in tools {
         let summary = summarize(t.description.as_deref().unwrap_or(""));
         list.push_str(&format!(
             "  {:width$}  {}\n",
@@ -32,11 +31,10 @@ pub fn tools_text() -> String {
 
 /// Render the full tool surface as one Markdown document.
 pub fn tools_markdown() -> String {
-    let mut tools = Atelier::registry_tools();
-    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    let tools = Atelier::definitions();
 
     let mut body = String::new();
-    for t in &tools {
+    for t in tools {
         body.push_str(&format!("## `{}`\n\n", t.name));
         body.push_str(t.description.as_deref().unwrap_or("").trim());
         body.push_str("\n\n");

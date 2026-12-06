@@ -3,8 +3,6 @@
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BinaryHeap, HashMap};
-use std::fs;
-use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
@@ -821,16 +819,10 @@ impl Studio {
             // scale_nn clamps the caller's scale (1..=16) — this resize used to
             // take it raw: `cw * sc` could overflow u32 / allocate absurdly.
             let img = crate::scale_nn(&img, scale)?;
-            if let Some(out_path) = out_path {
-                let out = PathBuf::from(out_path);
-                if let Some(p) = out.parent() {
-                    fs::create_dir_all(p)
-                        .map_err(|e| format!("cannot create {}: {e}", p.display()))?;
-                }
-                img.save(&out).map_err(|e| e.to_string())?;
-                res["path"] = json!(out.to_string_lossy());
+            png = Some(crate::preview_png(&img, out_path)?);
+            if let Some(path) = out_path {
+                res["path"] = json!(path);
             }
-            png = Some(crate::encode_png(&img)?);
         }
         Ok((png, res))
     }
@@ -897,16 +889,10 @@ impl Studio {
             }
             let sc = crate::preview_scale(canvas.width(), canvas.height());
             let scaled = crate::scale_nn(&canvas, sc)?;
-            if let Some(p) = out_path {
-                let out_p = PathBuf::from(p);
-                if let Some(parent) = out_p.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
-                }
-                scaled.save(&out_p).map_err(|e| e.to_string())?;
-                out["path"] = json!(out_p.to_string_lossy());
+            png = Some(crate::preview_png(&scaled, out_path)?);
+            if let Some(path) = out_path {
+                out["path"] = json!(path);
             }
-            png = Some(crate::encode_png(&scaled)?);
         }
         Ok((png, out))
     }

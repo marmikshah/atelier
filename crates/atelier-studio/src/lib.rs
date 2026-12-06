@@ -40,7 +40,7 @@ mod store;
 mod test_support;
 mod transaction;
 mod view;
-pub use atelier_core::document::DocumentReadError;
+pub use atelier_core::document::{DocumentReadError, write_export_bytes};
 pub use control::{
     AlphaMode, AnimAuditMode, AnimationFormat, CheckpointAction, CompareMode, DiffRender,
     DocumentId, DumpMode, ExportOp, FontOp, FrameOp, LayerOp, LookBackground, LookMode, PaletteOp,
@@ -803,6 +803,26 @@ pub(crate) fn encode_png(img: &image::RgbaImage) -> Result<Vec<u8>, String> {
     img.write_to(&mut buf, image::ImageFormat::Png)
         .map_err(|e| e.to_string())?;
     Ok(buf.into_inner())
+}
+
+/// PNG is the inline format. Reuse it for PNG files and honour other supported
+/// image extensions when a caller also requests a file.
+fn preview_png(img: &image::RgbaImage, out_path: Option<&str>) -> Result<Vec<u8>, String> {
+    let png = encode_png(img)?;
+    if let Some(path) = out_path.map(Path::new) {
+        let format = image::ImageFormat::from_path(path).map_err(|e| e.to_string())?;
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        let bytes = if format == image::ImageFormat::Png {
+            &png
+        } else {
+            img.write_to(&mut encoded, format)
+                .map_err(|e| e.to_string())?;
+            encoded.get_ref()
+        };
+        write_export_bytes(path, bytes)
+            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
+    Ok(png)
 }
 
 #[cfg(test)]
