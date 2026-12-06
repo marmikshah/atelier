@@ -184,6 +184,38 @@ class EditorIOTests(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertTrue((target / "linked").is_symlink())
 
+    def test_call_and_apply_distinguish_path_values_from_flags(self):
+        example = (ROOT / "docs/examples/spark.json").read_bytes()
+        (self.root / "--stdin").write_bytes(example)
+        for args, flag in [
+            (["apply", "--stdin", "--image-out", "--home"], "--image-out"),
+            (["apply", "--stdin", "--image-out", "-h"], "--image-out"),
+            (["call", "doc_apply", "--stdin", "--image-out", ""], "--image-out"),
+            (["apply", "--file", "--stdin"], "--file"),
+        ]:
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [self.binary, *args],
+                    cwd=self.root,
+                    env=self.env,
+                    input=example,
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(flag, result.stderr.decode())
+                self.assertFalse((self.root / "store").exists())
+                self.assertFalse((self.root / "--home").exists())
+
+        result = subprocess.run(
+            [self.binary, "apply", "--file", "./--stdin", "--image-out", "-frames.png"],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            check=True,
+        )
+        self.assertEqual(json.loads(result.stdout)["applied"], 6)
+        self.assertTrue((self.root / "-frames.png").read_bytes().startswith(b"\x89PNG"))
+
     def test_commands_reject_two_homes_before_touching_either_store(self):
         first, second = self.root / "one", self.root / "two"
         for command in [
