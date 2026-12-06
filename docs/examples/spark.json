@@ -1,0 +1,14 @@
+{
+  "ops": [
+    {"name": "doc_new", "arguments": {"name": "spark", "width": 8, "height": 8}},
+    {"name": "doc_frame", "arguments": {"op": "add", "count": 3}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 0, "frame": 0, "x": 0, "y": 2,
+        "legend": {"X": "#ffd166"}, "rows": [".X.", "XXX", ".X."]
+      },
+      "repeat": {"count": 4, "step": {"frame": 1, "x": 1}}
+    }
+  ]
+}

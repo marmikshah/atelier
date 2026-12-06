@@ -58,23 +58,15 @@ fn grid() -> Value {
 #[test]
 fn cli_applies_the_documented_file_then_continues_from_stdin() {
     let home = Library::new("cli");
-    let example = include_str!("../../../docs/running.md")
-        .split_once("## Apply an editing pass")
-        .unwrap()
-        .1
-        .split_once("```json\n")
-        .unwrap()
-        .1
-        .split_once("\n```")
-        .unwrap()
-        .0;
-    fs::write(home.0.join("spark.json"), example).unwrap();
+    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/spark.json");
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_atelier"));
     cmd.current_dir(&home.0)
         .env("ATELIER_HOME", &home.0)
         .env("ATELIER_LOG", "off");
     let output = cmd
-        .args(["apply", "spark.json", "--image-out", "frames.png"])
+        .arg("apply")
+        .arg(example)
+        .args(["--image-out", "frames.png"])
         .output()
         .unwrap();
     assert!(

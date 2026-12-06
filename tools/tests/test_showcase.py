@@ -43,6 +43,64 @@ class ShowcaseTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("all 1 replays match", result.stdout)
 
+    def test_saffron_line_pass_and_portable_archive_reproduce_the_artwork(self):
+        binary = showcase.ROOT / "target/debug/atelier"
+        project = showcase.ROOT / "showcase/projects/the-saffron-line"
+        home = self.root / "pass-store"
+        sheet = self.root / "sheet.png"
+        report = json.loads(
+            subprocess.check_output(
+                [
+                    binary,
+                    "apply",
+                    project / "the-saffron-line.json",
+                    "--home",
+                    home,
+                    "--image-out",
+                    sheet,
+                ]
+            )
+        )
+        self.assertEqual(
+            showcase.digest(sheet), showcase.digest(project / "contact-sheet.png")
+        )
+
+        archive_home = self.root / "archive-store"
+        restored = json.loads(
+            subprocess.check_output(
+                [
+                    binary,
+                    "library",
+                    "unpack",
+                    project / "the-saffron-line.atelierpack",
+                    "--home",
+                    archive_home,
+                ]
+            )
+        )
+        for store, doc in [
+            (home, report["doc_id"]),
+            (archive_home, restored["doc_id"]),
+        ]:
+            with self.subTest(store=store):
+                gif = store / "scene.gif"
+                showcase.atelier_call(
+                    binary,
+                    store,
+                    "doc_export",
+                    {
+                        "doc_id": doc,
+                        "op": "anim",
+                        "format": "gif",
+                        "scale": 4,
+                        "out_path": str(gif),
+                    },
+                )
+                self.assertEqual(
+                    showcase.digest(gif),
+                    showcase.digest(project / "the-saffron-line.gif"),
+                )
+
     def test_replay_exports_the_new_document_in_a_populated_store(self):
         binary = showcase.ROOT / "target/debug/atelier"
         home = self.root / "populated store"

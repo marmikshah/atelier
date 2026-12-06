@@ -6,7 +6,7 @@
 
 | Interface | How to use it | Best for |
 | --- | --- | --- |
-| CLI | `atelier apply pass.json` or `atelier call TOOL '<json>'` | Local editing passes and individual tools |
+| CLI | `atelier call TOOL '<json>'` | Individual tools and, with a source build, editing passes |
 | MCP over stdio | Have your client launch `atelier` with no arguments | Clients that manage their own server process |
 | MCP over HTTP | Run `atelier --http`, then connect to `http://127.0.0.1:8765/mcp` | Clients connecting to a running server |
 
@@ -34,27 +34,14 @@ directory. Client configuration formats vary; many accept this shape:
 
 ## Apply an editing pass
 
-Use one pass for the edits you can describe before you need to see the art
-again. This example creates four frames and paints a spark one pixel farther
-right on each frame. Save it as `spark.json`.
-
-```json
-{
-  "ops": [
-    {"name": "doc_new", "arguments": {"name": "spark", "width": 8, "height": 8}},
-    {"name": "doc_frame", "arguments": {"op": "add", "count": 3}},
-    {
-      "name": "doc_paint_grid",
-      "arguments": {"layer": 0, "frame": 0, "x": 0, "y": 2,
-                    "legend": {"X": "#ffd166"}, "rows": [".X.", "XXX", ".X."]},
-      "repeat": {"count": 4, "step": {"frame": 1, "x": 1}}
-    }
-  ]
-}
-```
+The v0.2.0 installer provides individual tool calls. Build the current checkout to run an editing pass.
+The [example pass](examples/spark.json) creates four frames and paints a spark
+one pixel farther right on each frame. From the repository root, run the following.
 
 ```sh
-atelier apply spark.json --image-out spark-frames.png
+cargo build --locked -p atelier
+./target/debug/atelier apply docs/examples/spark.json \
+  --home target/spark-store --image-out target/spark-frames.png
 ```
 
 Atelier runs the pass in one local process. The command prints the new
@@ -79,12 +66,13 @@ frames. Rebuild it from the repository root and compare your contact sheet
 with the [original artwork and editable inputs](../showcase/projects/the-saffron-line/README.md).
 
 ```sh
-atelier apply showcase/projects/the-saffron-line/the-saffron-line.json --image-out saffron-frames.png
+./target/debug/atelier apply showcase/projects/the-saffron-line/the-saffron-line.json \
+  --home target/saffron-store --image-out target/saffron-frames.png
 ```
 
 ### Compact MCP discovery
 
-For Claude Code or Codex, run `atelier connect --compact`. For other clients,
+With the checkout's CLI, run `./target/debug/atelier connect --compact` for Claude Code or Codex. For other clients,
 start stdio with `atelier --compact`, add `"args": ["--compact"]` to a stdio
 client registration, or run `atelier --http --compact`. The client receives
 seven tools for editing, inspecting, and exporting. Call `tool_help` with
