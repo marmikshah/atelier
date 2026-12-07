@@ -7,8 +7,9 @@ use base64::Engine as _;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, ContentBlock as Content, Implementation, ListToolsResult,
-    PaginatedRequestParams, ServerCapabilities, ServerInfo, Tool, ToolAnnotations,
+    CallToolResponse, CallToolResult, ContentBlock as Content, Implementation, ListToolsResult,
+    PaginatedRequestParams, RequestMetaObject, ServerCapabilities, ServerConfig, Tool,
+    ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -781,10 +782,10 @@ impl Atelier {
 }
 
 fn caller_from_meta(
-    meta: Option<&rmcp::model::Meta>,
+    meta: &RequestMetaObject,
     fallback_caller: String,
 ) -> Result<String, ErrorData> {
-    let Some(raw) = meta.and_then(|meta| meta.0.get(SESSION_META_KEY)) else {
+    let Some(raw) = meta.get(SESSION_META_KEY) else {
         return Ok(fallback_caller);
     };
     let session = raw.as_str().ok_or_else(|| {
@@ -824,7 +825,7 @@ impl ServerHandler for Atelier {
         &self,
         request: rmcp::model::CallToolRequestParams,
         context: rmcp::service::RequestContext<rmcp::RoleServer>,
-    ) -> Result<rmcp::model::CallToolResult, rmcp::ErrorData> {
+    ) -> Result<CallToolResponse, ErrorData> {
         let tool = request
             .name
             .parse::<ToolName>()
@@ -858,12 +859,12 @@ impl ServerHandler for Atelier {
         };
         // rmcp moves protocol `_meta` out of the params and into the request
         // context before invoking the handler.
-        let caller = caller_from_meta(Some(&context.meta), caller)?;
-        self.dispatch(tool, args, &caller).await
+        let caller = caller_from_meta(&context.meta, caller)?;
+        self.dispatch(tool, args, &caller).await.map(Into::into)
     }
 
-    fn get_info(&self) -> ServerInfo {
-        let mut info = ServerInfo::default();
+    fn get_info(&self) -> ServerConfig {
+        let mut info = ServerConfig::default();
         info.capabilities = ServerCapabilities::builder().enable_tools().build();
         info.server_info = Implementation::new("atelier", env!("CARGO_PKG_VERSION"))
             .with_title("Atelier")
