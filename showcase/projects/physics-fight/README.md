@@ -1,7 +1,16 @@
 # Physics Fight
 
-This [fight animation](fight.gif) combines a physics simulation with drawing through Atelier MCP using Opus 5.5. The repository includes the finished GIF. The larger [replay file is hosted on Google Drive](https://drive.google.com/file/d/1dZl9sXa4SlbGT6gEoKtsmA2a4VU4oGYy/view?usp=share_link).
+In [Ember vs Frost](fight.gif), two fighters duel in a 128 × 72 pixel arena. Opus 5.5 combined a physics simulation with Atelier's drawing tools. The [duel recipe](duel.recipe) records all 7,896 editing calls.
 
 ![Two pixel-art fighters facing each other in the arena](poster.png)
 
-The [model comparison collection](../../README.md#model-comparisons) has smaller recipes that CI reproduces from a checkout.
+From the repository root, rebuild the animation and compare it with the published GIF.
+
+```sh
+cargo build --release --locked -p atelier
+target/release/atelier replay showcase/projects/physics-fight/duel.recipe \
+  --home target/duel-store --export target/duel.gif --scale 4 > target/duel.log
+cmp target/duel.gif showcase/projects/physics-fight/fight.gif
+```
+
+The editable document stays in `target/duel-store`. Run `target/release/atelier library --home target/duel-store` to find its ID.
