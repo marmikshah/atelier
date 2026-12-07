@@ -419,8 +419,16 @@ impl Studio {
     ) -> Result<Value, String> {
         let (_dir, doc) = self.open_analysis(id, &[frame], layer)?;
         let img = doc.analysis_image(layer, frame)?;
-        let (cw, ch) = (doc.meta().w as i32, doc.meta().h as i32);
-        let (x0, y0, x1, y1) = atelier_core::raster::resolve_region(region, cw as u32, ch as u32)?;
+        Self::dump_pixels(&img, region, mode)
+    }
+
+    pub(crate) fn dump_pixels(
+        img: &image::RgbaImage,
+        region: Option<(i32, i32, i32, i32)>,
+        mode: DumpMode,
+    ) -> Result<Value, String> {
+        let (x0, y0, x1, y1) =
+            atelier_core::raster::resolve_region(region, img.width(), img.height())?;
         let (w, h) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
         area_cap_check(
             "region",

@@ -3,18 +3,22 @@
 use std::io::Write;
 
 use atelier_studio::{
-    JOURNAL_FILE, JournalEntry, MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES, StoreTransaction,
+    DrawingEdits, DumpMode, JOURNAL_FILE, JournalEntry, MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES,
+    StoreTransaction,
 };
 use serde_json::{Map, Value, json};
 
+use super::params::{CelOperation, DrawOpName, FxOpName};
 use super::{
     Atelier, CallToolResult, ToolName, attach_result_field, is_error_result, is_journaled,
-    journal_args, journal_target, log_call, revision_conflict, take_expected_revision,
+    journal_args, journal_target, log_call, res, revision_conflict, take_expected_revision,
+    tool_params,
 };
 
 pub struct ReplaySession<'a> {
     stage: &'a StoreTransaction,
     atelier: Atelier,
+    drawing: Option<DrawingEdits<'a>>,
     target: Option<String>,
     revision: u64,
     journal: String,
@@ -25,14 +29,59 @@ impl<'a> ReplaySession<'a> {
         Self {
             stage,
             atelier: Atelier::with_studio(stage.studio().clone()),
+            drawing: None,
             target: None,
             revision: 0,
             journal: String::new(),
         }
     }
 
-    pub fn reader(&self) -> &Atelier {
-        &self.atelier
+    fn flush_drawing(&mut self) -> Result<(), String> {
+        if let Some(edits) = self.drawing.take() {
+            edits.save()?;
+        }
+        Ok(())
+    }
+
+    /// Read the current stroke for the annotated replay without serializing its pixels.
+    pub fn layer_name(&self, layer: usize) -> Option<String> {
+        if let Some(edits) = &self.drawing {
+            return edits.layer_name(layer).map(str::to_owned);
+        }
+        let info = self.stage.studio().doc_info(self.target.as_deref()?).ok()?;
+        info["layers"].get(layer)?["name"]
+            .as_str()
+            .map(str::to_owned)
+    }
+
+    pub fn hex_region(&self, frame: usize, region: (i32, i32, i32, i32)) -> Result<Value, String> {
+        if let Some(edits) = &self.drawing {
+            return edits.hex_region(frame, region);
+        }
+        let target = self.target.as_deref().ok_or("no replayed document")?;
+        self.stage
+            .studio()
+            .doc_dump_region(target, frame, None, Some(region), DumpMode::Hex)
+    }
+
+    fn draw<Op: serde::de::DeserializeOwned + AsRef<str>>(
+        &mut self,
+        tool: ToolName,
+        args: Value,
+    ) -> Result<CallToolResult, String> {
+        let operation: CelOperation<Op> = tool_params(tool, args).map_err(|e| e.to_string())?;
+        // apply() has already checked the target against this recipe's one minted ID.
+        let edits = match &mut self.drawing {
+            Some(edits) => edits,
+            slot @ None => slot.insert(self.stage.drawing_edits(&operation.doc_id)?),
+        };
+        Ok(res(edits.apply(
+            operation.layer,
+            operation.frame,
+            operation.frame_to,
+            operation.op.as_ref(),
+            operation.params,
+        )))
     }
 
     /// Apply a call to the one document this session creates. The CLI drops the
@@ -61,10 +110,16 @@ impl<'a> ReplaySession<'a> {
             return Ok(revision_conflict(target, expected, self.revision));
         }
         let started = std::time::Instant::now();
-        let mut result = self
-            .atelier
-            .invoke(tool, args.clone())
-            .map_err(|error| error.to_string())?;
+        let mut result = match tool {
+            ToolName::DocDraw => self.draw::<DrawOpName>(tool, args.clone())?,
+            ToolName::DocFx => self.draw::<FxOpName>(tool, args.clone())?,
+            _ => {
+                self.flush_drawing()?;
+                self.atelier
+                    .invoke(tool, args.clone())
+                    .map_err(|e| e.to_string())?
+            }
+        };
         log_call(tool, &args, "replay", &result, started.elapsed());
         if is_error_result(&result) {
             return Ok(result);
@@ -92,7 +147,8 @@ impl<'a> ReplaySession<'a> {
     }
 
     /// Write provenance and revision once. The enclosing commit syncs the whole tree.
-    pub fn finish(self) -> Result<String, String> {
+    pub fn finish(mut self) -> Result<String, String> {
+        self.flush_drawing()?;
         let target = self
             .target
             .ok_or("recipe completed without creating a document")?;

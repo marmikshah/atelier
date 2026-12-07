@@ -185,7 +185,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Stamp ./.atelier, opting into a directory-local store.
         Some("init") => std::process::exit(init::run(&args[2..])),
         // Runs inside this runtime: an in-process dispatch loop, no transport.
-        Some("replay") => std::process::exit(replay::run(&args[2..]).await),
+        Some("replay") => std::process::exit(replay::run(&args[2..])),
         Some("--version") | Some("-V") => {
             println!("atelier {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
