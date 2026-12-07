@@ -56,6 +56,8 @@ jobs:
         run: python3 tools/showcase.py verify
 
       - name: Replay the Physics Fight duel
+        env:
+          ATELIER_LOG: warn
         run: |
           target/debug/atelier replay showcase/projects/physics-fight/duel.recipe \
             --home "$RUNNER_TEMP/duel-store" --export "$RUNNER_TEMP/duel.gif" --scale 4 > /dev/null

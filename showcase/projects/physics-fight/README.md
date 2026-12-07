@@ -8,7 +8,7 @@ From the repository root, rebuild the animation and compare it with the publishe
 
 ```sh
 cargo build --release --locked -p atelier
-target/release/atelier replay showcase/projects/physics-fight/duel.recipe \
+ATELIER_LOG=warn target/release/atelier replay showcase/projects/physics-fight/duel.recipe \
   --home target/duel-store --export target/duel.gif --scale 4 > target/duel.log
 cmp target/duel.gif showcase/projects/physics-fight/fight.gif
 ```
