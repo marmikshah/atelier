@@ -741,9 +741,7 @@ impl Atelier {
         /// protocol-level invalid_params, never a tool result.
         macro_rules! call {
             ($ty:ty, $handler:ident) => {{
-                let p = serde_json::from_value::<$ty>(args).map_err(|e| {
-                    ErrorData::invalid_params(format!("bad params for tool '{tool}': {e}"), None)
-                })?;
+                let p = tool_params::<$ty>(tool, args)?;
                 self.$handler(Parameters(p))
             }};
         }
@@ -779,6 +777,15 @@ impl Atelier {
             ToolName::DocFont => call!(DocFont, doc_font),
         })
     }
+}
+
+fn tool_params<T: serde::de::DeserializeOwned>(
+    tool: ToolName,
+    args: Value,
+) -> Result<T, ErrorData> {
+    serde_json::from_value(args).map_err(|error| {
+        ErrorData::invalid_params(format!("bad params for tool '{tool}': {error}"), None)
+    })
 }
 
 fn caller_from_meta(

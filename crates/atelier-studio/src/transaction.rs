@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::atomic_rename::exchange;
-use super::{JOURNAL_FILE, Studio};
+use super::{DrawingEdits, JOURNAL_FILE, Studio};
 
 const TRANSACTIONS_DIR: &str = ".transactions";
 
@@ -54,6 +54,12 @@ impl StoreTransaction {
     /// The isolated Studio passed to the normal shared handler path.
     pub fn studio(&self) -> &Studio {
         &self.studio
+    }
+
+    /// Open one staged document for consecutive strokes. Save the edits before
+    /// another store operation reads the document or the transaction commits.
+    pub fn drawing_edits(&self, id: &str) -> Result<DrawingEdits<'_>, String> {
+        self.studio.drawing_edits(id)
     }
 
     /// Atomically publish `id` after a successful handler and journal write.

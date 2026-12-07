@@ -16,7 +16,7 @@ impl Atelier {
             p.layer,
             p.frame,
             p.frame_to,
-            p.op.as_str(),
+            p.op.as_ref(),
             p.params,
         ))
     }
@@ -30,7 +30,7 @@ impl Atelier {
             p.layer,
             p.frame,
             p.frame_to,
-            p.op.as_str(),
+            p.op.as_ref(),
             p.params,
         ))
     }

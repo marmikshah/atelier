@@ -139,6 +139,65 @@ pub struct Studio {
     docs_dir: PathBuf,
 }
 
+/// Consecutive drawing or effect operations on one loaded document.
+/// Replay holds this between strokes inside its unpublished transaction.
+pub struct DrawingEdits<'a> {
+    studio: &'a Studio,
+    id: String,
+    doc: Document,
+}
+
+impl DrawingEdits<'_> {
+    pub fn layer_name(&self, layer: usize) -> Option<&str> {
+        self.doc
+            .meta()
+            .layers
+            .get(layer)
+            .map(|layer| layer.name.as_str())
+    }
+
+    pub fn hex_region(&self, frame: usize, region: (i32, i32, i32, i32)) -> Result<Value, String> {
+        let pixels = self.doc.analysis_image(None, frame)?;
+        Studio::dump_pixels(&pixels, Some(region), DumpMode::Hex)
+    }
+
+    pub fn apply(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        frame_to: Option<usize>,
+        op: &str,
+        mut params: serde_json::Map<String, Value>,
+    ) -> Result<Value, String> {
+        params.insert("op".into(), json!(op));
+        let operation = Value::Object(params);
+        let mut ack = match frame_to {
+            None => Studio::edit_loaded_cel(&mut self.doc, &self.id, layer, frame, |doc| {
+                doc.apply_op(layer, frame, &operation)
+            })?,
+            Some(end) => {
+                let count = Studio::checked_edit_frame_range(&self.doc, layer, frame, end)?;
+                atelier_core::document::validate_op(&operation)?;
+                Studio::apply_across_frames(
+                    &mut self.doc,
+                    &self.id,
+                    layer,
+                    frame,
+                    end,
+                    count,
+                    |doc, current| doc.apply_op(layer, current, &operation),
+                )?
+            }
+        };
+        ack["op"] = json!(op);
+        Ok(ack)
+    }
+
+    pub fn save(mut self) -> Result<(), String> {
+        self.doc.save(&self.studio.doc_dir(&self.id))
+    }
+}
+
 impl Studio {
     // -- structure / timeline (open -> mutate -> save) ----------------------
 
@@ -676,7 +735,15 @@ impl Studio {
         Ok(ack)
     }
 
-    /// Validate and apply exactly one draw or effect operation.
+    fn drawing_edits(&self, id: &str) -> Result<DrawingEdits<'_>, String> {
+        let (_, doc) = self.open(id)?;
+        Ok(DrawingEdits {
+            studio: self,
+            id: id.to_owned(),
+            doc,
+        })
+    }
+
     fn edit_operation(
         &self,
         id: &str,
@@ -684,33 +751,11 @@ impl Studio {
         frame: usize,
         frame_to: Option<usize>,
         op: &str,
-        mut params: serde_json::Map<String, Value>,
+        params: serde_json::Map<String, Value>,
     ) -> Result<Value, String> {
-        params.insert("op".into(), json!(op));
-        let operation = Value::Object(params);
-        let mut ack = match frame_to {
-            None => self.edit_with_ack(id, layer, frame, |doc| {
-                doc.apply_op(layer, frame, &operation)
-            })?,
-            Some(frame_to) => {
-                let (dir, mut doc) = self.open(id)?;
-                let count = Self::checked_edit_frame_range(&doc, layer, frame, frame_to)?;
-                atelier_core::document::validate_op(&operation)?;
-
-                let ack = Self::apply_across_frames(
-                    &mut doc,
-                    id,
-                    layer,
-                    frame,
-                    frame_to,
-                    count,
-                    |doc, current| doc.apply_op(layer, current, &operation),
-                )?;
-                doc.save(&dir)?;
-                ack
-            }
-        };
-        ack["op"] = json!(op);
+        let mut edits = self.drawing_edits(id)?;
+        let ack = edits.apply(layer, frame, frame_to, op, params)?;
+        edits.save()?;
         Ok(ack)
     }
 

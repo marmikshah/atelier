@@ -124,8 +124,8 @@ macro_rules! op_name {
     ($name:ident, $valid:path, $label:literal) => {
         pub(crate) struct $name(String);
 
-        impl $name {
-            pub(crate) fn as_str(&self) -> &str {
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
                 &self.0
             }
         }
@@ -155,15 +155,12 @@ op_name!(DrawOpName, draw_ops, "draw");
 op_name!(FxOpName, fx_ops, "fx");
 
 #[derive(Deserialize)]
-pub(crate) struct DocDraw {
+pub(crate) struct CelOperation<Op> {
     pub(crate) doc_id: DocumentId,
     pub(crate) layer: usize,
     pub(crate) frame: usize,
     pub(crate) frame_to: Option<usize>,
-    /// One draw op: pencil | line | rect | ellipse | polyline | polygon | stroke
-    /// | curve | stamp | fill | gradient | scatter | noise | text |
-    /// fill_cel | clear_cel.
-    pub(crate) op: DrawOpName,
+    pub(crate) op: Op,
     /// The op's own params, flattened alongside (e.g. for "rect": x0, y0, x1, y1,
     /// color, fill). Registry-backed ops also accept `opacity`, `blend_mode`,
     /// and `erase`.
@@ -171,21 +168,8 @@ pub(crate) struct DocDraw {
     pub(crate) params: serde_json::Map<String, serde_json::Value>,
 }
 
-#[derive(Deserialize)]
-pub(crate) struct DocFx {
-    pub(crate) doc_id: DocumentId,
-    pub(crate) layer: usize,
-    pub(crate) frame: usize,
-    pub(crate) frame_to: Option<usize>,
-    /// One transform/effect op: blur | outline | drop_shadow | bevel | shade |
-    /// form | dither | pixel_perfect | flip | shift | rotate | scale | symmetry |
-    /// quantize | replace_color | adjust | gradient_map.
-    pub(crate) op: FxOpName,
-    /// The op's own params, flattened alongside. Every op also accepts
-    /// `opacity`, `blend_mode`, and `erase`.
-    #[serde(flatten)]
-    pub(crate) params: serde_json::Map<String, serde_json::Value>,
-}
+pub(crate) type DocDraw = CelOperation<DrawOpName>;
+pub(crate) type DocFx = CelOperation<FxOpName>;
 
 fn single_op_tool_schema(generator: &mut SchemaGenerator, side: OpSide) -> Schema {
     let mut schema = operation_schema(side);

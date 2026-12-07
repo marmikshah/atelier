@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use atelier_mcp::server::{self, Atelier};
+use atelier_mcp::server::{self, ReplaySession};
 use atelier_studio::{
     JournalEntry, MAX_EXPORT_SCALE, MAX_JOURNAL_BYTES, ParsedJournal, StoreTransaction, Studio,
     ToolName, parse_journal,
@@ -100,9 +100,8 @@ fn resolve_source(path: &str, home: Option<&Path>) -> Result<String, String> {
 }
 
 /// Entry point for the `replay` subcommand. Returns a process exit code.
-/// `args` is everything after `replay` on the command line. Async because it
-/// runs inside main's tokio runtime, driving the dispatch loop.
-pub async fn run(args: &[String]) -> i32 {
+/// `args` is everything after `replay` on the command line.
+pub fn run(args: &[String]) -> i32 {
     let mut path: Option<&str> = None;
     let mut home = None;
     let mut show = false;
@@ -214,7 +213,7 @@ pub async fn run(args: &[String]) -> i32 {
         eprintln!("replay: ignored an incomplete final journal line");
     }
     let export = export_path.map(|path| GifExport { path, scale });
-    match drive(recipe, home.as_deref(), show, export).await {
+    match drive(recipe, home.as_deref(), show, export) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("replay: {e}");
@@ -224,14 +223,14 @@ pub async fn run(args: &[String]) -> i32 {
 }
 
 /// Build the in-process tool server and run every step in order.
-async fn drive(
+fn drive(
     recipe: ParsedJournal,
     home: Option<&Path>,
     show: bool,
     export: Option<GifExport<'_>>,
 ) -> Result<(), String> {
     if show {
-        return show_session(&recipe).await;
+        return show_session(&recipe);
     }
     // `--home` roots an isolated store for the run; otherwise the ambient
     // ATELIER_HOME (or the default) is where the rebuild lands.
@@ -239,21 +238,19 @@ async fn drive(
         Some(dir) => Studio::with_home(dir.into()),
         None => Studio::new(),
     };
-    run_atomic_session(&recipe, &studio, export)
-        .await
-        .map(|_| ())
+    run_atomic_session(&recipe, &studio, export).map(|_| ())
 }
 
 /// `--show`: replay in a private generation that is never published, printing
 /// each call with the pixels it changed.
-async fn show_session(recipe: &ParsedJournal) -> Result<(), String> {
+fn show_session(recipe: &ParsedJournal) -> Result<(), String> {
     let temporary = tempfile::Builder::new()
         .prefix("atelier-replay-")
         .tempdir()
         .map_err(|e| e.to_string())?;
     let studio = Studio::with_home(temporary.path().to_owned());
     let transaction = studio.begin_transaction(None)?;
-    match run_session(recipe, &transaction, true).await {
+    match run_session(recipe, &transaction, true) {
         // The reader closed the pager or pipe: stop without complaint.
         Err(error) if error == OUTPUT_CLOSED => return Ok(()),
         other => other?,
@@ -269,7 +266,7 @@ async fn show_session(recipe: &ParsedJournal) -> Result<(), String> {
 ///
 /// The outer store lock protects transaction cleanup and the final publication
 /// from other processes, including export of the newly minted document.
-async fn run_atomic_session(
+fn run_atomic_session(
     recipe: &ParsedJournal,
     studio: &Studio,
     export: Option<GifExport<'_>>,
@@ -278,7 +275,6 @@ async fn run_atomic_session(
     studio.cleanup_stale_transactions()?;
     let transaction = studio.begin_transaction(None)?;
     let minted = run_session(recipe, &transaction, false)
-        .await
         .map_err(|error| format!("{error}; no replayed document was published"))?;
 
     let commit = transaction
@@ -320,7 +316,7 @@ async fn run_atomic_session(
 /// Recorded document ids never reach the server verbatim: `doc_new` always
 /// mints a fresh opaque id, so every later target is rewritten to the id this
 /// run actually received.
-async fn run_session(
+fn run_session(
     recipe: &ParsedJournal,
     stage: &StoreTransaction,
     show: bool,
@@ -329,7 +325,7 @@ async fn run_session(
         eprintln!("== replaying journal");
     }
 
-    let mut session = server::ReplaySession::new(stage);
+    let mut session = ReplaySession::new(stage);
     let mut identity: Option<(String, String)> = None;
     for (idx, step) in recipe.entries.iter().enumerate() {
         let mut args = step.args.clone();
@@ -363,13 +359,7 @@ async fn run_session(
         let is_error = server::is_error_result(&result);
         let summary = summarize(&result);
         if show && !is_error {
-            let doc_id = identity
-                .as_ref()
-                .map(|(_, minted)| minted.clone())
-                .or_else(|| minted_id(&result));
-            if let Some(doc_id) = doc_id
-                && !emit(&shown_step(session.reader(), &doc_id, idx, step, &result).await)
-            {
+            if !emit(&shown_step(&session, idx, step, &result)) {
                 return Err(OUTPUT_CLOSED.into());
             }
         } else {
@@ -444,19 +434,10 @@ fn minted_id(result: &CallToolResult) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The JSON report of a read-only call made on behalf of `--show`.
-async fn read(atelier: &Atelier, tool: ToolName, args: Value) -> Option<Value> {
-    let result = atelier.dispatch(tool, args, "replay").await.ok()?;
-    (!server::is_error_result(&result))
-        .then(|| server::result_json(&result))
-        .flatten()
-}
-
 /// One step for `--show`: what was called, on which layer by name, and the
 /// frame's pixels inside the area the call changed.
-async fn shown_step(
-    atelier: &Atelier,
-    doc_id: &str,
+fn shown_step(
+    session: &ReplaySession<'_>,
     idx: usize,
     step: &JournalEntry,
     result: &CallToolResult,
@@ -473,13 +454,7 @@ async fn shown_step(
         }
     }
     if let Some(layer) = step.args.get("layer").and_then(Value::as_u64) {
-        let info = read(atelier, ToolName::DocInfo, json!({"doc_id": doc_id})).await;
-        let name = info
-            .as_ref()
-            .and_then(|info| info["layers"].as_array())
-            .and_then(|layers| layers.iter().find(|entry| entry["index"] == layer))
-            .and_then(|entry| entry["name"].as_str());
-        match name {
+        match session.layer_name(layer as usize) {
             Some(name) => out.push_str(&format!(" · layer {layer} \"{name}\"")),
             None => out.push_str(&format!(" · layer {layer}")),
         }
@@ -490,7 +465,7 @@ async fn shown_step(
     }
     let bbox = server::result_json(result).and_then(|report| {
         let bbox = report.get("change_bbox")?.as_array()?;
-        let edge = |index: usize| bbox.get(index).and_then(Value::as_i64);
+        let edge = |index: usize| i32::try_from(bbox.get(index)?.as_i64()?).ok();
         Some([edge(0)?, edge(1)?, edge(2)?, edge(3)?])
     });
     let Some([x0, y0, x1, y1]) = bbox else {
@@ -499,12 +474,9 @@ async fn shown_step(
     };
     let (width, height) = (x1 - x0 + 1, y1 - y0 + 1);
     out.push_str(&format!(" · {width}×{height} at {x0},{y0}\n"));
-    let dump = read(
-        atelier,
-        ToolName::DocDumpRegion,
-        json!({"doc_id": doc_id, "frame": frame.unwrap_or(0), "region": [x0, y0, x1, y1], "mode": "hex"}),
-    )
-    .await;
+    let dump = session
+        .hex_region(frame.unwrap_or(0) as usize, (x0, y0, x1, y1))
+        .ok();
     match dump.as_ref().and_then(|dump| dump["rows"].as_array()) {
         Some(rows) => {
             for row in rows {
@@ -573,6 +545,7 @@ fn summarize(result: &CallToolResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use atelier_mcp::server::Atelier;
     use rmcp::model::ContentBlock as Content;
 
     const ID: &str = "550e8400-e29b-41d4-a716-446655440000";
@@ -673,8 +646,8 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
 
-    #[tokio::test]
-    async fn show_names_the_layer_draws_the_change_and_saves_nothing() {
+    #[test]
+    fn show_names_the_layer_draws_the_change_and_saves_nothing() {
         let home =
             std::env::temp_dir().join(format!("atelier-replay-show-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -700,7 +673,7 @@ mod tests {
             if idx == 0 {
                 minted = minted_id(&result).unwrap();
             }
-            shown.push_str(&shown_step(staged.reader(), &minted, idx, step, &result).await);
+            shown.push_str(&shown_step(&staged, idx, step, &result));
         }
         let ink = "\x1b[48;2;16;32;48m  ";
         assert_eq!(
@@ -717,13 +690,13 @@ mod tests {
             "a translucent pixel shows its colour"
         );
         drop(transaction);
-        drive(recipe, Some(&home), true, None).await.unwrap();
+        drive(recipe, Some(&home), true, None).unwrap();
         assert_eq!(Studio::with_home(home.clone()).list_docs()["count"], 0);
         let _ = std::fs::remove_dir_all(home);
     }
 
-    #[tokio::test]
-    async fn explicit_home_uses_the_same_documents_layout_as_atelier_home() {
+    #[test]
+    fn explicit_home_uses_the_same_documents_layout_as_atelier_home() {
         let home =
             std::env::temp_dir().join(format!("atelier-replay-home-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -732,7 +705,7 @@ mod tests {
         ))
         .unwrap();
 
-        drive(recipe, Some(&home), false, None).await.unwrap();
+        drive(recipe, Some(&home), false, None).unwrap();
 
         let studio = Studio::with_home(home.clone());
         assert_eq!(studio.list_docs()["count"], 1);
@@ -749,8 +722,67 @@ mod tests {
         let _ = std::fs::remove_dir_all(home);
     }
 
-    #[tokio::test]
-    async fn replay_guards_observe_prior_mutations_and_read_steps_stay_out_of_the_journal() {
+    #[test]
+    fn consecutive_strokes_share_pixels_then_flush_before_other_tools_and_commit() {
+        let home = tempfile::tempdir().unwrap();
+        let studio = Studio::with_home(home.path().to_owned());
+        let stage = studio.begin_transaction(None).unwrap();
+        let mut session = server::ReplaySession::new(&stage);
+        let new = session
+            .apply(
+                ToolName::DocNew,
+                object(json!({"name":"ink","width":2,"height":1})),
+            )
+            .unwrap();
+        let id = minted_id(&new).unwrap();
+        let pixel = |studio: &Studio, frame| {
+            studio
+                .doc_dump_region(
+                    &id,
+                    frame,
+                    None,
+                    Some((0, 0, 0, 0)),
+                    atelier_studio::DumpMode::Hex,
+                )
+                .unwrap()["rows"][0]
+                .clone()
+        };
+        let draw =
+            object(json!({"doc_id":id,"layer":0,"frame":0,"op":"fill_cel","color":"#123456"}));
+        let fx = object(
+            json!({"doc_id":id,"layer":0,"frame":0,"op":"replace_color","from":"#123456","to":"#abcdef","expected_revision":2}),
+        );
+        session.apply(ToolName::DocDraw, draw).unwrap();
+        let ack = server::result_json(&session.apply(ToolName::DocFx, fx).unwrap()).unwrap();
+        assert_eq!(ack["pixels_changed"], 2);
+        assert_eq!(ack["change_bbox"], json!([0, 0, 1, 0]));
+        assert_eq!(ack["revision"], 3);
+        assert_eq!(session.layer_name(0).as_deref(), Some("Layer 1"));
+        assert_eq!(
+            session.hex_region(0, (0, 0, 0, 0)).unwrap()["rows"][0],
+            "#abcdef"
+        );
+        assert_eq!(
+            pixel(stage.studio(), 0),
+            ".",
+            "strokes rewrote the staging files"
+        );
+
+        let copy = object(json!({"doc_id":id,"op":"add","copy_from":0}));
+        session.apply(ToolName::DocFrame, copy).unwrap();
+        assert_eq!(pixel(stage.studio(), 1), "#abcdef");
+        let clear = object(json!({"doc_id":id,"layer":0,"frame":0,"op":"clear_cel"}));
+        session.apply(ToolName::DocDraw, clear).unwrap();
+        let target = session.finish().unwrap();
+        stage.commit(&target).unwrap();
+        assert_eq!(pixel(&studio, 0), ".");
+        assert_eq!(pixel(&studio, 1), "#abcdef");
+        assert_eq!(studio.document_revision(&id).unwrap(), 5);
+        assert_eq!(studio.journal(&id).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn replay_guards_observe_prior_mutations_and_read_steps_stay_out_of_the_journal() {
         let dir =
             std::env::temp_dir().join(format!("atelier-replay-guards-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -761,7 +793,7 @@ mod tests {
             json!({"name": "doc_layer", "arguments": {"op": "add", "name": "ink", "doc_id": RECORDED_ID, "expected_revision": 1}}),
         ].map(|step| format!("{step}\n")).concat();
         let recipe = parse_journal(&source).unwrap();
-        let id = run_atomic_session(&recipe, &studio, None).await.unwrap();
+        let id = run_atomic_session(&recipe, &studio, None).unwrap();
         assert_eq!(studio.document_revision(&id).unwrap(), 2);
         let journal = studio.journal(&id).unwrap();
         assert_eq!(journal.len(), 2);
@@ -771,31 +803,30 @@ mod tests {
         stale.entries[2]
             .args
             .insert("expected_revision".into(), json!(0));
-        let error = run_atomic_session(&stale, &studio, None).await.unwrap_err();
+        let error = run_atomic_session(&stale, &studio, None).unwrap_err();
         assert!(error.contains("current revision is 1"), "{error}");
         assert_eq!(studio.list_docs()["count"], 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    #[tokio::test]
-    async fn failed_recipe_publishes_none_of_its_steps() {
+    #[test]
+    fn failed_recipe_publishes_none_of_its_steps() {
         let dir = std::env::temp_dir().join(format!(
             "atelier-replay-atomic-failure-test-{}",
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
         let studio = Studio::with_docs_dir(dir.clone());
-        let recipe = parse_journal(&format!(
-            "{{\"name\":\"doc_new\",\"arguments\":{{\"doc_id\":\"{RECORDED_ID}\",\"name\":\"rolled-back\",\"width\":4,\"height\":4}}}}\n\
-             {{\"name\":\"doc_draw\",\"arguments\":{{\"doc_id\":\"{RECORDED_ID}\",\"op\":\"not_a_real_operation\"}}}}\n"
-        ))
-        .unwrap();
+        let source = [
+            json!({"name":"doc_new","arguments":{"doc_id":RECORDED_ID,"name":"rolled-back","width":4,"height":4}}),
+            json!({"name":"doc_draw","arguments":{"doc_id":RECORDED_ID,"layer":0,"frame":0,"op":"fill_cel","color":"#ff00aa"}}),
+            json!({"name":"doc_draw","arguments":{"doc_id":RECORDED_ID,"layer":0,"frame":0,"op":"not_a_real_operation"}}),
+        ].map(|step| format!("{step}\n")).concat();
+        let recipe = parse_journal(&source).unwrap();
 
-        let error = run_atomic_session(&recipe, &studio, None)
-            .await
-            .unwrap_err();
+        let error = run_atomic_session(&recipe, &studio, None).unwrap_err();
 
-        assert!(error.contains("step 2 (doc_draw) failed"), "{error}");
+        assert!(error.contains("step 3 (doc_draw) failed"), "{error}");
         assert!(
             error.contains("no replayed document was published"),
             "{error}"
@@ -929,7 +960,7 @@ mod tests {
         let recipe = parse_journal(&journal).unwrap();
         assert!(recipe.entries.len() >= 7, "the journal drives the rebuild");
         let studio_b = Studio::with_docs_dir(dir_b.clone());
-        let committed_id = run_atomic_session(&recipe, &studio_b, None).await.unwrap();
+        let committed_id = run_atomic_session(&recipe, &studio_b, None).unwrap();
         let replayed_docs = studio_b.list_docs();
         let replay_id = replayed_docs["documents"][0]["doc_id"].as_str().unwrap();
         assert_eq!(committed_id, replay_id);
