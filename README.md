@@ -127,12 +127,12 @@ atelier connect
 
 ## How it is built
 
-Atelier began as an experiment in whether agents, using only tool calls, could make art useful in games. The original implementation was written by AI under Marmik Shah’s direction.
+**100% of this code was written by AI.** Atelier began as an experiment in whether agents, using only tool calls, can make art useful in games. My part has been giving direction, and I hope the result helps you make something of your own.
 
 CI checks formatting, strict Clippy, and the Rust test suite on Linux and macOS, smoke-tests the container, and replays every showcase recipe, which must reproduce its GIF byte for byte. The [security policy](.github/SECURITY.md) describes the network and file-access boundaries.
 
 > [!NOTE]
-> The original implementation shipped before a line-by-line human review. For production use, review the code paths you depend on and test with copies of important documents.
+> **None of the code has had line-by-line human review.** Bugs, security issues, and breaking changes are still possible. Please review the code and work with copies of important data before using it in production.
 
 ## Contributing
 
