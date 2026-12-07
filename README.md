@@ -28,8 +28,7 @@ The current checkout can build an animation in one pass with `atelier apply`. At
   <br>
   <img src="showcase/projects/physics-fight/fight.gif" alt="Animated fight created using physics simulation and Atelier MCP">
   <br>
-  The replay file is too large to include here.
-  Download it from <a href="https://drive.google.com/file/d/1dZl9sXa4SlbGT6gEoKtsmA2a4VU4oGYy/view?usp=share_link">Google Drive</a> if needed.
+  <a href="showcase/projects/physics-fight/duel.recipe">Duel recipe</a> · <a href="showcase/projects/physics-fight/">Replay instructions</a>
 </p>
 
 ## Showcase
