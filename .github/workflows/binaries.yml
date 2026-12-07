@@ -71,6 +71,17 @@ jobs:
           bin="$HOME/.local/bin/atelier"
           "$bin" --version
           "$bin" call doc_new '{"name":"smoke","width":8,"height":8}' > /dev/null
+          # A valid checksum alone doesn't guarantee the new binary can start.
+          bad="$RUNNER_TEMP/broken-update"
+          mkdir -p "$bad"
+          printf '#!/bin/sh\nexit 1\n' > "$bad/atelier"
+          tar -C "$bad" -czf "$bad/atelier-$TARGET.tar.gz" atelier
+          (cd "$bad" && shasum -a 256 "atelier-$TARGET.tar.gz" > SHA256SUMS)
+          if ATELIER_DOWNLOAD_URL="file://$bad" ATELIER_NO_CONNECT=1 sh install.sh; then
+            echo "::error::installer accepted an unusable update"
+            exit 1
+          fi
+          cmp "$bin" "target/$TARGET/release/atelier"
           "$bin" uninstall --yes
           test ! -e "$bin"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
