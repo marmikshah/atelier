@@ -29,7 +29,7 @@ write-fonts = { version = "0.53.0", features = ["read"] }
 ttf-parser = "0.25.1"
 ab_glyph = "0.2.32"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 # Coordinates independent CLI and daemon processes that share a document store.
 fs4 = { version = "1.1.0", features = ["sync"] }
 # Canonical UUIDv4 document ids. UUID is already present through the MCP stack;
@@ -43,9 +43,9 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 # MCP server stack (stdio + streamable-HTTP transports).
-rmcp = { version = "2.2.0", features = ["server", "macros", "transport-io", "transport-streamable-http-server", "schemars"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["server", "macros", "transport-io", "transport-streamable-http-server"] }
 schemars = "1.2.1"
-tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread", "io-std", "io-util", "net", "process", "signal", "sync"] }
+tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "io-std", "io-util", "net", "process", "signal", "sync"] }
 axum = "0.8.9"
 
 # Internal crates build from local paths.
