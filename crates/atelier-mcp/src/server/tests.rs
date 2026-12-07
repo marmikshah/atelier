@@ -448,20 +448,20 @@ fn doc_new_is_journaled_to_the_id_it_minted() {
 
 #[test]
 fn mcp_session_is_namespaced_and_never_carries_tool_defaults() {
-    let meta: rmcp::model::Meta = serde_json::from_value(json!({
+    let meta: RequestMetaObject = serde_json::from_value(json!({
         SESSION_META_KEY: "sprite-pass"
     }))
     .unwrap();
     assert_eq!(
-        caller_from_meta(Some(&meta), "transport".into()).unwrap(),
+        caller_from_meta(&meta, "transport".into()).unwrap(),
         "sprite-pass"
     );
 
-    let bad: rmcp::model::Meta = serde_json::from_value(json!({
+    let bad: RequestMetaObject = serde_json::from_value(json!({
         SESSION_META_KEY: {"doc_id": "550e8400-e29b-41d4-a716-446655440000"}
     }))
     .unwrap();
-    assert!(caller_from_meta(Some(&bad), "transport".into()).is_err());
+    assert!(caller_from_meta(&bad, "transport".into()).is_err());
 }
 
 #[test]

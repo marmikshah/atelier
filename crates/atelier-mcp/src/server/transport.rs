@@ -178,7 +178,7 @@ pub async fn run_http_with_compact_tools(
     // nothing to lose: every POST is self-contained, a daemon restart is
     // invisible, and plain JSON responses replace SSE framing (nothing here
     // streams server→client).
-    config.stateful_mode = false;
+    config.legacy_session_mode = false;
     config.json_response = true;
     let factory = move || Ok(atelier.clone());
     let service: StreamableHttpService<Atelier, NeverSessionManager> =
