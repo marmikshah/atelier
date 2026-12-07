@@ -146,7 +146,8 @@ main() {
   dir=${ATELIER_INSTALL_DIR:-$HOME/.local/bin}
 
   tmp=$(mktemp -d)
-  trap 'rm -rf "$tmp"' EXIT
+  staged=
+  trap 'rm -rf "$tmp"; if [ -n "$staged" ]; then rm -f "$staged"; fi' EXIT
   trap 'exit 1' HUP INT TERM
 
   say "Downloading $asset ($version)"
@@ -158,13 +159,16 @@ main() {
   tar -xzf "$tmp/$asset" -C "$tmp" atelier
 
   mkdir -p "$dir"
-  # Rename into place, so a running atelier keeps its file and the new one
-  # appears whole.
-  cp "$tmp/atelier" "$dir/.atelier.new"
-  chmod 755 "$dir/.atelier.new"
-  mv -f "$dir/.atelier.new" "$dir/atelier"
+  [ ! -d "$dir/atelier" ] || fail "$dir/atelier is a directory"
+  # Test the new binary on the destination filesystem before replacing a working installation.
+  staged=$(mktemp "$dir/.atelier.XXXXXXXX")
+  cp "$tmp/atelier" "$staged"
+  chmod 755 "$staged"
+  installed_version=$("$staged" --version) || fail "the downloaded atelier could not run on this machine"
+  mv -f "$staged" "$dir/atelier"
+  staged=
   shown=$(tilde "$dir")
-  say "Installed $("$dir/atelier" --version) in $shown"
+  say "Installed $installed_version in $shown"
 
   if [ "${ATELIER_NO_CONNECT:-}" != 1 ]; then
     "$dir/atelier" connect ||
