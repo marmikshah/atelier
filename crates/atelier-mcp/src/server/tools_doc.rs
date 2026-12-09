@@ -6,7 +6,7 @@ use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};
 
 use super::params::*;
-use super::{Atelier, alpha_snap, palette_list, region, res, rgba};
+use super::{Atelier, alpha_snap, palette_list, palette_list_in_doc, region, res, rgba};
 
 #[tool_router(router = doc_router, vis = "pub(crate)")]
 impl Atelier {
@@ -73,11 +73,12 @@ impl Atelier {
 
     #[tool(description = "Add, edit, reorder, duplicate, or delete animation frames.")]
     pub(crate) fn doc_frame(&self, Parameters(p): Parameters<DocFrame>) -> CallToolResult {
-        res(self.studio().doc_frame(
+        res(self.studio().doc_frame_filtered(
             &p.doc_id,
             p.op,
             p.frame,
             p.copy_from,
+            p.copy_layers.as_deref(),
             p.to_index,
             p.duration_ms,
             p.count,
@@ -145,8 +146,8 @@ impl Atelier {
                 let (Some(from), Some(to)) = (p.from.as_ref(), p.to.as_ref()) else {
                     return res(Err("doc_palette op=swap needs `from` and `to`".to_string()));
                 };
-                let from = try_res!(palette_list(from));
-                let to = try_res!(palette_list(to));
+                let from = try_res!(palette_list_in_doc(studio, doc_id, from));
+                let to = try_res!(palette_list_in_doc(studio, doc_id, to));
                 res(studio.doc_palette_swap(doc_id, from, to, p.layer, p.frame))
             }
             atelier_studio::PaletteOp::Report => {

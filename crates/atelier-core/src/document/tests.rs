@@ -2751,3 +2751,212 @@ fn property_colour_space_and_rescale_round_trips_preserve_invariants() {
         }
     }
 }
+
+#[test]
+fn palette_indices_alpha_lock_copy_layers_even_symmetry_and_group_fx_work_together() {
+    let mut doc = Document::new("craft", 16, 16);
+    doc.set_palette(vec![
+        [16, 18, 28, 255],    // 0: outline ink
+        [60, 120, 210, 255],  // 1: torso blue
+        [140, 210, 255, 255], // 2: highlight sky
+        [240, 180, 70, 255],  // 3: arm gold
+    ])
+    .unwrap();
+    let arm_layer = doc.add_layer(Some("arm".into()), 255, crate::raster::Blend::Normal);
+    let outline_layer = doc.add_layer(Some("outline".into()), 255, crate::raster::Blend::Normal);
+
+    // 1. Palette index `1` on `rect` + even-canvas `symmetry center=true` (`0 <-> 15`, `7 <-> 8`).
+    doc.apply_op(
+        0,
+        0,
+        &json!({"op":"rect","x0":4,"y0":4,"x1":7,"y1":11,"color":1,"fill":true}),
+    )
+    .unwrap();
+    doc.apply_op(0, 0, &json!({"op":"symmetry","center":true}))
+        .unwrap();
+    assert_eq!(doc.get_pixel(0, 0, 11, 6).unwrap(), [60, 120, 210, 255]);
+    assert_eq!(doc.get_pixel(0, 0, 12, 6).unwrap(), [0, 0, 0, 0]);
+
+    // Out-of-range palette index errors loudly.
+    assert!(
+        doc.apply_op(0, 0, &json!({"op":"pencil","points":[[0,0]],"color":9}))
+            .is_err()
+    );
+
+    // 2. `clip_to_opaque: true` keeps a wide highlight stroke strictly inside torso silhouette.
+    doc.apply_op(
+        0,
+        0,
+        &json!({"op":"rect","x0":0,"y0":4,"x1":15,"y1":5,"color":2,"fill":true,"clip_to_opaque":true}),
+    )
+    .unwrap();
+    assert_eq!(doc.get_pixel(0, 0, 2, 4).unwrap(), [0, 0, 0, 0]);
+    assert_eq!(doc.get_pixel(0, 0, 5, 4).unwrap(), [140, 210, 255, 255]);
+
+    // 3. `stroke` defaults to `aa=false` when palette is locked (binary alpha 0/255 only).
+    doc.apply_op(
+        arm_layer,
+        0,
+        &json!({"op":"stroke","points":[[10,6],[13,9]],"color":3,"width":2.0}),
+    )
+    .unwrap();
+    for px in doc.cel_image(arm_layer, 0).unwrap().pixels() {
+        assert!(
+            px.0[3] == 0 || px.0[3] == 255,
+            "locked-palette stroke emitted partial alpha: {:?}",
+            px.0
+        );
+    }
+
+    // 4. Cross-layer `source_layers: [0, 1]` outlines the union on `outline_layer`
+    //    WITHOUT drawing an internal seam over `torso` (`layer 0`)!
+    doc.apply_op(
+        outline_layer,
+        0,
+        &json!({"op":"outline","color":0,"source_layers":[0, arm_layer]}),
+    )
+    .unwrap();
+    assert_eq!(
+        doc.get_pixel(outline_layer, 0, 10, 6).unwrap(),
+        [0, 0, 0, 0],
+        "overlap between arm and torso must not receive an internal seam pixel"
+    );
+    assert_eq!(
+        doc.get_pixel(outline_layer, 0, 3, 6).unwrap(),
+        [16, 18, 28, 255],
+        "exterior silhouette receives 1px outline"
+    );
+
+    // 5. Selective `copy_layers: [0]` copies static torso into frames 1..=3 while leaving arm & outline empty.
+    doc.add_frames_filtered(100, Some(0), Some(&[0]), 3)
+        .unwrap();
+    assert_eq!(doc.meta().frames.len(), 4);
+    for f in 1..=3 {
+        assert_eq!(doc.get_pixel(0, f, 5, 6).unwrap(), [60, 120, 210, 255]);
+        assert_eq!(doc.get_pixel(arm_layer, f, 10, 6).unwrap(), [0, 0, 0, 0]);
+        assert_eq!(doc.get_pixel(outline_layer, f, 3, 6).unwrap(), [0, 0, 0, 0]);
+    }
+}
+
+#[test]
+fn fixed_point_rotsprite_particles_and_verlet_preserve_palette_binary_alpha_and_periodicity() {
+    let palette = vec![
+        [20, 16, 28, 255],
+        [180, 60, 40, 255],
+        [245, 140, 45, 255],
+        [255, 230, 110, 255],
+    ];
+    let mut doc = Document::new("motion", 24, 24);
+    doc.set_palette(palette.clone()).unwrap();
+    let flame_layer = doc.add_layer(Some("flame".into()), 255, crate::raster::Blend::Normal);
+    let tail_layer = doc.add_layer(Some("tail".into()), 255, crate::raster::Blend::Normal);
+
+    // Draw an 8x8 ball on layer 0, frame 0, then duplicate empty timeline out to 8 frames.
+    doc.apply_op(
+        0,
+        0,
+        &json!({"op":"ellipse","cx":12,"cy":12,"rx":4,"ry":4,"color":1,"fill":true}),
+    )
+    .unwrap();
+    let rest_area = doc
+        .cel_image(0, 0)
+        .unwrap()
+        .pixels()
+        .filter(|p| p.0[3] > 0)
+        .count();
+    doc.add_frames(80, None, 7).unwrap();
+
+    // 1. `rotsprite` from `source_frame: 0` with squash/stretch and arbitrary angles stays 100% on-palette.
+    for f in 1..8 {
+        let angle = (f as f64) * 33.5;
+        let squash = if f % 2 == 0 { -0.25 } else { 0.25 };
+        doc.apply_op(
+            0,
+            f,
+            &json!({
+                "op": "rotsprite",
+                "source_frame": 0,
+                "angle_deg": angle,
+                "squash": squash,
+                "pivot_x": 12.0,
+                "pivot_y": 12.0
+            }),
+        )
+        .unwrap();
+        let img = doc.cel_image(0, f).unwrap();
+        let area = img.pixels().filter(|p| p.0[3] > 0).count();
+        let ratio = (area as f64) / (rest_area as f64);
+        assert!(
+            (0.80..=1.25).contains(&ratio),
+            "area-conserving squash drifted at frame {f}: {area} vs {rest_area}"
+        );
+        for px in img.pixels() {
+            assert!(
+                px.0[3] == 0 || palette.contains(&px.0),
+                "off-palette pixel: {:?}",
+                px.0
+            );
+        }
+    }
+
+    // 2. Periodic `particles` across `period = 8`: every pixel is 255-alpha on-palette, and
+    //    evaluating at frame 8 (`period`) matches frame 0 pixel-for-pixel!
+    doc.add_frames(80, None, 1).unwrap(); // frame 8 == 1 full period past frame 0
+    for f in 0..=8 {
+        doc.apply_op(
+            flame_layer,
+            f,
+            &json!({
+                "op": "particles",
+                "kind": "flame",
+                "x": 12,
+                "y": 19,
+                "colors": [3, 2, 1],
+                "count": 5,
+                "life": 6,
+                "period": 8,
+                "periodic": true,
+                "seed": 42
+            }),
+        )
+        .unwrap();
+        for px in doc.cel_image(flame_layer, f).unwrap().pixels() {
+            assert!(px.0[3] == 0 || (px.0[3] == 255 && palette.contains(&px.0)));
+        }
+    }
+    assert_eq!(
+        doc.cel_image(flame_layer, 0).unwrap(),
+        doc.cel_image(flame_layer, 8).unwrap(),
+        "periodic particle emitter must wrap seamlessly from frame P-1 to frame 0"
+    );
+
+    // 3. `verlet` chain wraps seamlessly at `period = 8` too.
+    for f in [0_usize, 3, 8] {
+        doc.apply_op(
+            tail_layer,
+            f,
+            &json!({
+                "op": "verlet",
+                "x": 10,
+                "y": 10,
+                "color": 2,
+                "nodes": 5,
+                "seg_len": 2,
+                "wind": 1.4,
+                "anchor_amp_x": 2.0,
+                "period": 8
+            }),
+        )
+        .unwrap();
+    }
+    assert_ne!(
+        doc.cel_image(tail_layer, 0).unwrap(),
+        doc.cel_image(tail_layer, 3).unwrap(),
+        "verlet chain must animate across the cycle"
+    );
+    assert_eq!(
+        doc.cel_image(tail_layer, 0).unwrap(),
+        doc.cel_image(tail_layer, 8).unwrap(),
+        "verlet chain must return to exact limit-cycle state at frame P"
+    );
+}

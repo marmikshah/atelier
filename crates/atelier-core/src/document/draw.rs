@@ -637,6 +637,25 @@ impl Document {
         keep_left: bool,
         keep_top: bool,
     ) -> Result<(), String> {
+        self.symmetry_centered(
+            layer, frame, vertical, horizontal, false, false, keep_left, keep_top,
+        )
+    }
+
+    /// Mirror a cel across explicit pixel axes (`vertical`/`horizontal`) or
+    /// exact canvas midlines (`center`/`center_y`), which mirror `(w - 1) - x`
+    /// and `(h - 1) - y` cleanly on both even (e.g. `32×32`) and odd canvases.
+    pub fn symmetry_centered(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        vertical: Option<i32>,
+        horizontal: Option<i32>,
+        center: bool,
+        center_y: bool,
+        keep_left: bool,
+        keep_top: bool,
+    ) -> Result<(), String> {
         let (w, h) = (self.meta.w as i32, self.meta.h as i32);
         let img = self.cel_canvas(layer, frame)?;
         if let Some(ax) = vertical {
@@ -653,6 +672,21 @@ impl Document {
                     }
                 }
             }
+        } else if center {
+            for y in 0..h {
+                for x in 0..w {
+                    let on_src = if keep_left {
+                        2 * x < w - 1
+                    } else {
+                        2 * x > w - 1
+                    };
+                    if on_src {
+                        let mx = (w - 1) - x;
+                        let p = *img.get_pixel(x as u32, y as u32);
+                        img.put_pixel(mx as u32, y as u32, p);
+                    }
+                }
+            }
         }
         if let Some(ay) = horizontal {
             for y in 0..h {
@@ -664,6 +698,21 @@ impl Document {
                             let p = *img.get_pixel(x as u32, y as u32);
                             img.put_pixel(x as u32, my as u32, p);
                         }
+                    }
+                }
+            }
+        } else if center_y {
+            for y in 0..h {
+                for x in 0..w {
+                    let on_src = if keep_top {
+                        2 * y < h - 1
+                    } else {
+                        2 * y > h - 1
+                    };
+                    if on_src {
+                        let my = (h - 1) - y;
+                        let p = *img.get_pixel(x as u32, y as u32);
+                        img.put_pixel(x as u32, my as u32, p);
                     }
                 }
             }

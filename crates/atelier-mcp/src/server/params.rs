@@ -35,7 +35,7 @@ impl JsonSchema for Colour {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         schemars::json_schema!({
-            "type": ["array", "string"],
+            "type": ["array", "string", "integer"],
             "items": {"type": "integer"}
         })
     }
@@ -96,6 +96,49 @@ pub(super) struct Edit {
     pub repeat: Option<Repeat>,
 }
 
+const fn default_curve_freq() -> u16 {
+    1
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(inline)]
+pub(super) enum MotionCurveKind {
+    SineLoop,
+    CosineLoop,
+    ParabolaBounce,
+    TriangleLoop,
+    SpringRecoil,
+}
+
+impl MotionCurveKind {
+    pub(super) const fn as_str(self) -> &'static str {
+        match self {
+            Self::SineLoop => "sine_loop",
+            Self::CosineLoop => "cosine_loop",
+            Self::ParabolaBounce => "parabola_bounce",
+            Self::TriangleLoop => "triangle_loop",
+            Self::SpringRecoil => "spring_recoil",
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub(super) struct MotionCurve {
+    pub kind: MotionCurveKind,
+    pub amplitude: f64,
+    #[serde(default)]
+    pub phase: f64,
+    #[serde(default = "default_curve_freq")]
+    #[schemars(range(min = 1, max = 64))]
+    pub freq: u16,
+    #[serde(default)]
+    #[schemars(range(max = 4))]
+    pub decimals: u8,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(inline)]
@@ -104,6 +147,10 @@ pub(super) struct Repeat {
     pub count: u16,
     #[serde(default)]
     pub step: std::collections::BTreeMap<String, i64>,
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, Vec<Value>>,
+    #[serde(default)]
+    pub curves: std::collections::BTreeMap<String, MotionCurve>,
 }
 
 // --- document params -------------------------------------------------------
@@ -282,6 +329,8 @@ pub(crate) struct DocFrame {
     pub(crate) frame: Option<usize>,
     /// For `add`: duplicate this frame's cels into the new frame.
     pub(crate) copy_from: Option<usize>,
+    #[schemars(length(max = 64))]
+    pub(crate) copy_layers: Option<Vec<usize>>,
     /// For add/duration: consecutive frame count (default 1, max 256).
     #[schemars(range(min = 1, max = 256))]
     pub(crate) count: Option<usize>,
@@ -323,27 +372,15 @@ pub(crate) struct DocRescale {
 #[serde(deny_unknown_fields)]
 pub(crate) struct DocRefOp {
     pub(crate) doc_id: DocumentId,
-    /// set (attach/clear the comparison reference) | analyze (decompose the
-    /// reference: background coverage, subject palette, silhouette grid) |
-    /// compare (score a frame against the reference: silhouette IoU + per-cell
-    /// ΔE) | diff (per-pixel signed error map vs the reference + worst pixels).
+    /// set | analyze | compare | diff.
     pub(crate) op: ReferenceOp,
-    /// `set`/`analyze`: reference image path (set: omit to clear; analyze: an
-    /// external file instead of the stored reference).
     pub(crate) path: Option<String>,
-    // -- compare/diff params --
     pub(crate) frame: Option<usize>,
-    /// `analyze`: plan width.
     pub(crate) target_w: Option<u32>,
-    /// `analyze`: subject-palette size (default 8).
     #[schemars(range(min = 2, max = 256))]
     pub(crate) colors: Option<usize>,
-    /// `compare`: "side_by_side" (default) or "overlay" (reference ghosted under).
     pub(crate) mode: Option<CompareMode>,
-    /// `compare`: ΔE grid divisions per axis (default 8, clamped 2..=16).
     pub(crate) cells: Option<u32>,
-    // -- diff params --
-    /// `diff`: worst individual pixels to list (default 20, clamped 1..=64).
     pub(crate) top: Option<usize>,
 }
 
@@ -451,23 +488,16 @@ pub(crate) struct DocLook {
     pub(crate) doc_id: DocumentId,
     pub(crate) frame: Option<usize>,
     pub(crate) scale: Option<u32>,
-    /// Inclusive crop corners [x0,y0,x1,y1].
     pub(crate) region: Option<[i32; 4]>,
-    /// render | value | bands | sat | hue | notan.
     pub(crate) mode: Option<LookMode>,
-    /// Band count for mode=bands.
     pub(crate) bands: Option<u32>,
     pub(crate) grid: Option<bool>,
     pub(crate) coords: Option<bool>,
     pub(crate) onion: Option<bool>,
-    /// Maximum long edge of the final preview, including tiles. Zero leaves the size uncapped.
     pub(crate) max_size: Option<u32>,
-    /// Repeat the result N×N to eyeball seamlessness (tileability check).
     pub(crate) tile: Option<u32>,
-    /// Also write the PNG to this path, for file/export workflows.
     pub(crate) out_path: Option<String>,
-    /// Matte transparency for viewing: checker | dark | white. Omit to keep
-    /// alpha (most viewers show it on white, which hides light/white pixels).
+    /// checker | dark | white (omit to keep alpha).
     pub(crate) bg: Option<LookBackground>,
 }
 
@@ -523,52 +553,33 @@ pub(crate) struct DocContactSheet {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DocPalette {
-    /// generate (default) — synthesize a ramp/scheme · set — lock explicit
-    /// `colors` on a doc · snap — snap a cel/doc to its palette · swap — recolour
-    /// `from`→`to` · report — colour-usage tally.
+    /// generate (default) | set | snap | swap | report.
     pub(crate) op: Option<PaletteOp>,
-    // -- generate --
-    /// `generate`: base colour ([r,g,b(,a)] or "#rrggbb(aa)") the ramp is built from (required).
     pub(crate) base: Option<Colour>,
-    /// `generate`: mono | complementary | triadic | analogous | split | tetradic.
     pub(crate) scheme: Option<PaletteScheme>,
-    /// `generate`: colours per ramp (default 5, maximum 256; multi-hue schemes require 2+).
     #[schemars(range(min = 1, max = 256))]
     pub(crate) count: Option<usize>,
     pub(crate) value_lo: Option<f32>,
     pub(crate) value_hi: Option<f32>,
     pub(crate) hue_shift: Option<f32>,
-    /// `generate`: flat | arc | sat-in-shadow (default arc).
     pub(crate) sat_curve: Option<SaturationCurve>,
     pub(crate) anchor_midtone: Option<bool>,
-    /// `generate`: store the flattened palette on this document id.
     pub(crate) set_doc: Option<DocumentId>,
-    // -- doc-targeted ops (set/snap/swap/report) --
-    /// Required for op=set|snap|swap|report (the document to act on).
     pub(crate) doc_id: Option<DocumentId>,
     pub(crate) layer: Option<usize>,
     pub(crate) frame: Option<usize>,
-    /// `report`: [x0,y0,x1,y1] to restrict the tally; omit = whole canvas.
     pub(crate) region: Option<[i32; 4]>,
-    /// `set`: palette swatches, each [r,g,b(,a)] or "#rrggbb(aa)".
     #[schemars(length(max = 256))]
     pub(crate) colors: Option<Vec<Colour>>,
-    /// `swap`: source colours to recolour (same length as `to`).
     #[schemars(length(min = 1, max = 256))]
     pub(crate) from: Option<Vec<Colour>>,
-    /// `swap`: replacement colours (same length as `from`).
     #[schemars(length(min = 1, max = 256))]
     pub(crate) to: Option<Vec<Colour>>,
-    /// `report`: max channel distance counting near-duplicates (default 8).
     pub(crate) dupe_threshold: Option<i32>,
-    /// `snap`: override palette, colours as in `set`.
     #[schemars(length(min = 1, max = 256))]
     pub(crate) palette: Option<Vec<Colour>>,
-    /// `snap`: partial-alpha policy — preserve (default) | opaque | flatten.
     pub(crate) alpha: Option<AlphaMode>,
-    /// `snap`: alpha cutoff for alpha="opaque" (0..255, default 128).
     pub(crate) cutoff: Option<u8>,
-    /// `snap`: backdrop [r,g,b] for alpha="flatten" (default opaque black).
     pub(crate) bg: Option<Colour>,
 }
 

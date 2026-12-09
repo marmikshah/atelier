@@ -27,6 +27,7 @@ mod draw;
 mod export;
 mod font;
 mod fx;
+mod motion;
 mod operation;
 mod palette;
 mod publication;
@@ -43,7 +44,10 @@ pub use font::{
     FontGlyph, FontMeta, MAX_FONT_GLYPHS, MAX_FONT_MAPPINGS, MAX_FONT_PIXELS, MAX_FONT_POINTS,
 };
 pub use fx::{DitherAxis, DitherPattern};
-pub use operation::{OpSide, color_array, draw_ops, fx_ops, operation_schema, validate_op};
+pub use motion::{ParticleParams, RotSpriteParams, VerletParams, eval_motion_curve};
+pub use operation::{
+    OpSide, color_array, color_or_index, draw_ops, fx_ops, operation_schema, validate_op,
+};
 pub use publication::write_export_bytes;
 pub use render::{ValueView, seam_axis_img};
 pub use timeline::FrameAction;
@@ -1169,15 +1173,45 @@ impl Document {
         copy_from: Option<usize>,
         count: usize,
     ) -> Result<usize, String> {
+        self.add_frames_filtered(duration_ms, copy_from, None, count)
+    }
+
+    /// Append `count` frames, optionally copying only `copy_layers` (or all
+    /// layers when `copy_layers` is `None`) from `copy_from`.
+    pub fn add_frames_filtered(
+        &mut self,
+        duration_ms: u32,
+        copy_from: Option<usize>,
+        copy_layers: Option<&[usize]>,
+        count: usize,
+    ) -> Result<usize, String> {
         if count == 0 {
             return Err("frame count must be positive".into());
+        }
+        if let Some(layers) = copy_layers {
+            if copy_from.is_none() {
+                return Err("copy_layers requires copy_from".into());
+            }
+            for &layer in layers {
+                if layer >= self.meta.layers.len() {
+                    return Err(format!(
+                        "copy_layers index {layer} out of range (layers={})",
+                        self.meta.layers.len()
+                    ));
+                }
+            }
         }
         self.check_frame_growth(count)?;
         if let Some(src) = copy_from {
             if src >= self.meta.frames.len() {
                 return Err(format!("no source frame {src}"));
             }
-            self.check_cel_copies(|_, frame| frame == src, count)?;
+            self.check_cel_copies(
+                |layer, frame| {
+                    frame == src && copy_layers.is_none_or(|selected| selected.contains(&layer))
+                },
+                count,
+            )?;
         }
         let last = self.meta.frames.len() + count - 1;
         for _ in 0..count {
@@ -1187,7 +1221,9 @@ impl Document {
                 let to_copy: Vec<(usize, (i32, i32, RgbaImage))> = self
                     .cels
                     .iter()
-                    .filter(|((_, f), _)| *f == src)
+                    .filter(|((l, f), _)| {
+                        *f == src && copy_layers.is_none_or(|selected| selected.contains(l))
+                    })
                     .map(|((l, _), v)| (*l, (v.0, v.1, v.2.clone())))
                     .collect();
                 for (l, v) in to_copy {

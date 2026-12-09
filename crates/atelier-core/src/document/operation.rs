@@ -8,7 +8,8 @@ use crate::raster;
 
 use super::{
     AlphaSnap, Document, MAX_BEZIER_POINTS, MAX_GRADIENT_STOPS, MAX_NOISE_OCTAVES,
-    MAX_OPERATION_POINTS, MAX_PALETTE_COLORS, MAX_QUANTIZE_COLORS,
+    MAX_OPERATION_POINTS, MAX_PALETTE_COLORS, MAX_QUANTIZE_COLORS, ParticleParams, RotSpriteParams,
+    VerletParams,
 };
 
 impl Document {
@@ -28,7 +29,7 @@ impl Document {
         // behind Studio. Enforce the same strict contract here so direct users
         // cannot bypass validation and reach the lossy parsing helpers below.
         validate_op(op)?;
-        let expanded = expand_hex_colours(op);
+        let expanded = resolve_op_colours(op, &self.meta.palette)?;
         let op = expanded.as_ref().unwrap_or(op);
         let opacity = op.get("opacity").and_then(|v| v.as_u64()).map(|v| v as u8);
         let mode = match op.get("blend_mode") {
@@ -41,7 +42,22 @@ impl Document {
             }
         };
         let erase = op.get("erase").and_then(|v| v.as_bool()).unwrap_or(false);
-        if !erase && opacity.is_none() && mode.is_none() {
+        let clip_to_opaque = op
+            .get("clip_to_opaque")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let clip_mask = match op.get("clip_layer") {
+            None => None,
+            Some(v) => {
+                let mask_layer = v
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .ok_or_else(|| format!("clip_layer must be a layer index, got {v}"))?;
+                Some(self.cel_image(mask_layer, frame)?)
+            }
+        };
+
+        if !erase && opacity.is_none() && mode.is_none() && !clip_to_opaque && clip_mask.is_none() {
             return self.apply_op_raw(layer, frame, op);
         }
         let before = self.cel_canvas(layer, frame)?.clone();
@@ -59,7 +75,13 @@ impl Document {
             let img = self.cel_canvas(layer, frame)?;
             for y in 0..img.height() {
                 for x in 0..img.width() {
-                    if img.get_pixel(x, y).0 != before.get_pixel(x, y).0 {
+                    let masked_out = (clip_to_opaque && before.get_pixel(x, y).0[3] == 0)
+                        || clip_mask
+                            .as_ref()
+                            .is_some_and(|m| m.get_pixel(x, y).0[3] == 0);
+                    if masked_out {
+                        img.put_pixel(x, y, *before.get_pixel(x, y));
+                    } else if img.get_pixel(x, y).0 != before.get_pixel(x, y).0 {
                         img.put_pixel(x, y, Rgba([0, 0, 0, 0]));
                     }
                 }
@@ -69,12 +91,22 @@ impl Document {
         self.apply_op_raw(layer, frame, op)?;
         let of = opacity.unwrap_or(255) as f32 / 255.0;
         let m = mode.unwrap_or(raster::Blend::Normal);
+        let need_composite = opacity.is_some() || mode.is_some();
         let img = self.cel_canvas(layer, frame)?;
         for y in 0..img.height() {
             for x in 0..img.width() {
                 let after = img.get_pixel(x, y).0;
                 let base = before.get_pixel(x, y).0;
-                if after != base {
+                if after == base {
+                    continue;
+                }
+                let masked_out = (clip_to_opaque && base[3] == 0)
+                    || clip_mask
+                        .as_ref()
+                        .is_some_and(|mask| mask.get_pixel(x, y).0[3] == 0);
+                if masked_out {
+                    img.put_pixel(x, y, Rgba(base));
+                } else if need_composite {
                     img.put_pixel(x, y, Rgba(raster::composite_px(base, after, of, m)));
                 }
             }
@@ -258,6 +290,54 @@ pub(crate) static OPS: &[OpSpec] = &[
         side: OpSide::Draw,
         run: op_clear_cel,
     },
+    OpSpec {
+        name: "particles",
+        required: &["colors"],
+        optional: &[
+            "x",
+            "y",
+            "kind",
+            "count",
+            "life",
+            "speed",
+            "angle_deg",
+            "spread_deg",
+            "gravity",
+            "drag",
+            "swirl",
+            "radius",
+            "size",
+            "streak",
+            "periodic",
+            "period",
+            "seed",
+        ],
+        side: OpSide::Draw,
+        run: op_particles,
+    },
+    OpSpec {
+        name: "verlet",
+        required: &["x", "y", "color"],
+        optional: &[
+            "colors",
+            "nodes",
+            "seg_len",
+            "size",
+            "taper",
+            "gravity_x",
+            "gravity_y",
+            "wind",
+            "damping",
+            "stiffness",
+            "anchor_amp_x",
+            "anchor_amp_y",
+            "phase",
+            "period",
+            "seed",
+        ],
+        side: OpSide::Draw,
+        run: op_verlet,
+    },
     // -- fx: rework existing pixels --
     OpSpec {
         name: "blur",
@@ -269,14 +349,21 @@ pub(crate) static OPS: &[OpSpec] = &[
     OpSpec {
         name: "outline",
         required: &["color"],
-        optional: &["aa"],
+        optional: &["aa", "source_layers"],
         side: OpSide::Fx,
         run: op_outline,
     },
     OpSpec {
         name: "drop_shadow",
         required: &["color"],
-        optional: &["dx", "dy", "blur", "snap", "shadow_opacity"],
+        optional: &[
+            "dx",
+            "dy",
+            "blur",
+            "snap",
+            "shadow_opacity",
+            "source_layers",
+        ],
         side: OpSide::Fx,
         run: op_drop_shadow,
     },
@@ -290,14 +377,30 @@ pub(crate) static OPS: &[OpSpec] = &[
     OpSpec {
         name: "shade",
         required: &[],
-        optional: &["light_dir", "steps", "region", "mode", "ramp", "snap"],
+        optional: &[
+            "light_dir",
+            "steps",
+            "region",
+            "mode",
+            "ramp",
+            "snap",
+            "source_layers",
+        ],
         side: OpSide::Fx,
         run: op_shade,
     },
     OpSpec {
         name: "form",
         required: &[],
-        optional: &["form", "light_dir", "region", "ramp", "strength", "snap"],
+        optional: &[
+            "form",
+            "light_dir",
+            "region",
+            "ramp",
+            "strength",
+            "snap",
+            "source_layers",
+        ],
         side: OpSide::Fx,
         run: op_form,
     },
@@ -344,9 +447,34 @@ pub(crate) static OPS: &[OpSpec] = &[
         run: op_scale,
     },
     OpSpec {
+        name: "rotsprite",
+        required: &[],
+        optional: &[
+            "angle_deg",
+            "squash",
+            "scale_x",
+            "scale_y",
+            "dx",
+            "dy",
+            "pivot_x",
+            "pivot_y",
+            "source_frame",
+            "source_layer",
+        ],
+        side: OpSide::Fx,
+        run: op_rotsprite,
+    },
+    OpSpec {
         name: "symmetry",
         required: &[],
-        optional: &["vertical", "horizontal", "keep_left", "keep_top"],
+        optional: &[
+            "vertical",
+            "horizontal",
+            "center",
+            "center_y",
+            "keep_left",
+            "keep_top",
+        ],
         side: OpSide::Fx,
         run: op_symmetry,
     },
@@ -437,6 +565,8 @@ pub fn operation_schema(side: OpSide) -> Schema {
         vec![json!({"type": "integer", "minimum": 0, "maximum": 255})],
     );
     variants.insert("erase", vec![json!({"type": "boolean"})]);
+    variants.insert("clip_to_opaque", vec![json!({"type": "boolean"})]);
+    variants.insert("clip_layer", vec![json!({"type": "integer", "minimum": 0})]);
     for spec in &specs {
         for key in spec.required.iter().chain(spec.optional) {
             let schema = operation_param_schema(spec.name, key);
@@ -496,7 +626,7 @@ pub fn operation_schema(side: OpSide) -> Schema {
         "type": "object",
         "$defs": {
             "c": {
-                "description": "[r,g,b(,a)] or \"#rrggbb(aa)\"",
+                "description": "[r,g,b(,a)], \"#rrggbb(aa)\", or palette index",
                 "anyOf": [
                     {
                         "type": "array",
@@ -504,7 +634,8 @@ pub fn operation_schema(side: OpSide) -> Schema {
                         "minItems": 3,
                         "maxItems": 4
                     },
-                    {"type": "string"}
+                    {"type": "string"},
+                    {"type": "integer", "minimum": 0, "maximum": 255}
                 ]
             },
             "cs": {
@@ -555,6 +686,12 @@ fn operation_param_schema(op: &str, key: &str) -> Value {
             "minItems": 4,
             "maxItems": 4
         }),
+        "source_layers" => json!({
+            "type": "array",
+            "items": {"type": "integer", "minimum": 0},
+            "minItems": 1,
+            "maxItems": 64
+        }),
         "stops" => json!({
             "type": "array",
             "minItems": 1,
@@ -591,14 +728,20 @@ fn operation_param_schema(op: &str, key: &str) -> Value {
             "minimum": 1,
             "maximum": MAX_QUANTIZE_COLORS
         }),
-        "seed" => json!({"type": "integer", "minimum": 0}),
+        "seed" | "source_frame" | "source_layer" => json!({"type": "integer", "minimum": 0}),
         "horizontal" if op == "symmetry" => integer(),
         "size" => json!({"type": "integer", "minimum": 1}),
         "x" | "y" | "x0" | "y0" | "x1" | "y1" | "cx" | "cy" | "rx" | "ry" | "tolerance"
-        | "radius" | "dx" | "dy" | "blur" | "depth" | "steps" | "vertical" => integer(),
-        "width" | "density" | "strength" | "hue" | "sat" | "lum" | "scale" => number(),
+        | "radius" | "dx" | "dy" | "blur" | "depth" | "steps" | "vertical" | "count" | "life"
+        | "drag" | "period" | "nodes" | "seg_len" | "damping" | "stiffness" => integer(),
+        "width" | "density" | "strength" | "hue" | "sat" | "lum" | "scale" | "speed"
+        | "angle_deg" | "spread_deg" | "gravity" | "swirl" | "gravity_x" | "gravity_y" | "wind"
+        | "anchor_amp_x" | "anchor_amp_y" | "phase" | "squash" | "scale_x" | "scale_y"
+        | "pivot_x" | "pivot_y" => number(),
         "fill" | "closed" | "aa" | "snap" | "blend" | "only_existing" | "wrap" | "keep_left"
-        | "keep_top" | "horizontal" => boolean(),
+        | "keep_top" | "center" | "center_y" | "streak" | "periodic" | "taper" | "horizontal" => {
+            boolean()
+        }
         "kind" | "dither" | "text" | "method" | "light_dir" | "mode" | "form" | "pattern" => {
             string()
         }
@@ -693,24 +836,26 @@ fn op_polygon(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), St
 
 fn op_stroke(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
     let w = op.get("width").and_then(|v| v.as_f64()).unwrap_or(2.0) as f32;
+    let default_aa = d.meta.palette.is_empty();
     d.stroke_f(
         l,
         f,
         &points3f_val(op.get("points"), w),
         col(op, "color"),
-        gb(op, "aa", true),
+        gb(op, "aa", default_aa),
         gb(op, "snap", true),
     )
 }
 
 fn op_curve(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
+    let default_aa = d.meta.palette.is_empty();
     d.curve(
         l,
         f,
         &points2f_val(op.get("points")),
         col(op, "color"),
         op.get("width").and_then(|v| v.as_f64()).unwrap_or(2.0) as f32,
-        gb(op, "aa", true),
+        gb(op, "aa", default_aa),
         gb(op, "snap", true),
     )
 }
@@ -843,19 +988,115 @@ fn op_clear_cel(d: &mut Document, l: usize, f: usize, _op: &Value) -> Result<(),
     d.clear_cel(l, f)
 }
 
+fn op_particles(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
+    let params = ParticleParams {
+        x: op.get("x").and_then(Value::as_i64).map(|n| n as i32),
+        y: op.get("y").and_then(Value::as_i64).map(|n| n as i32),
+        kind: op
+            .get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("flame")
+            .to_owned(),
+        colors: colors_val(op.get("colors")),
+        count: gi(op, "count", 4),
+        life: gi(op, "life", 6),
+        speed: op.get("speed").and_then(Value::as_f64),
+        angle_deg: op.get("angle_deg").and_then(Value::as_f64),
+        spread_deg: op.get("spread_deg").and_then(Value::as_f64),
+        gravity: op.get("gravity").and_then(Value::as_f64),
+        drag: gi(op, "drag", 10),
+        swirl: op.get("swirl").and_then(Value::as_f64),
+        radius: gi(op, "radius", 2),
+        size: gi(op, "size", 2),
+        streak: op.get("streak").and_then(Value::as_bool),
+        periodic: op.get("periodic").and_then(Value::as_bool),
+        period: op.get("period").and_then(Value::as_i64).map(|n| n as i32),
+        seed: op.get("seed").and_then(Value::as_u64).unwrap_or(1),
+    };
+    d.particles(l, f, &params)
+}
+
+fn op_verlet(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
+    let params = VerletParams {
+        x: gi(op, "x", 0),
+        y: gi(op, "y", 0),
+        color: col(op, "color"),
+        colors: op.get("colors").map(|v| colors_val(Some(v))),
+        nodes: gi(op, "nodes", 6).max(2) as usize,
+        seg_len: gi(op, "seg_len", 3),
+        size: gi(op, "size", 2),
+        taper: gb(op, "taper", true),
+        gravity_x: op.get("gravity_x").and_then(Value::as_f64).unwrap_or(0.0),
+        gravity_y: op.get("gravity_y").and_then(Value::as_f64).unwrap_or(0.8),
+        wind: op.get("wind").and_then(Value::as_f64).unwrap_or(0.6),
+        damping: gi(op, "damping", 82),
+        stiffness: gi(op, "stiffness", 6).max(1) as usize,
+        anchor_amp_x: op
+            .get("anchor_amp_x")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
+        anchor_amp_y: op
+            .get("anchor_amp_y")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
+        phase: op.get("phase").and_then(Value::as_f64).unwrap_or(0.0),
+        period: op.get("period").and_then(Value::as_i64).map(|n| n as i32),
+        seed: op.get("seed").and_then(Value::as_u64).unwrap_or(1),
+    };
+    d.verlet(l, f, &params)
+}
+
+fn op_rotsprite(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
+    let params = RotSpriteParams {
+        angle_deg: op.get("angle_deg").and_then(Value::as_f64).unwrap_or(0.0),
+        squash: op.get("squash").and_then(Value::as_f64).unwrap_or(0.0),
+        scale_x: op.get("scale_x").and_then(Value::as_f64).unwrap_or(1.0),
+        scale_y: op.get("scale_y").and_then(Value::as_f64).unwrap_or(1.0),
+        dx: gi(op, "dx", 0),
+        dy: gi(op, "dy", 0),
+        pivot_x: op.get("pivot_x").and_then(Value::as_f64),
+        pivot_y: op.get("pivot_y").and_then(Value::as_f64),
+        source_frame: op
+            .get("source_frame")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok()),
+        source_layer: op
+            .get("source_layer")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok()),
+    };
+    d.rotsprite(l, f, &params)
+}
+
 fn op_blur(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
     d.blur(l, f, gi(op, "radius", 1), region_val(op.get("region")))
 }
 
+fn usize_list_val(v: Option<&Value>) -> Option<Vec<usize>> {
+    v.and_then(Value::as_array).map(|arr| {
+        arr.iter()
+            .filter_map(|n| n.as_u64().and_then(|u| usize::try_from(u).ok()))
+            .collect()
+    })
+}
+
 fn op_outline(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
-    d.outline_cel(l, f, col(op, "color"), gb(op, "aa", false))
+    let sources = usize_list_val(op.get("source_layers"));
+    d.outline_cel_from(
+        l,
+        f,
+        col(op, "color"),
+        gb(op, "aa", false),
+        sources.as_deref(),
+    )
 }
 
 fn op_drop_shadow(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
     // `shadow_opacity`, not `opacity`: the plain key is the operation-wide
     // compositing wrapper (consumed by apply_op), and one value must
     // not silently drive both.
-    d.drop_shadow(
+    let sources = usize_list_val(op.get("source_layers"));
+    d.drop_shadow_from(
         l,
         f,
         gi(op, "dx", 1),
@@ -865,6 +1106,7 @@ fn op_drop_shadow(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<()
             .and_then(|v| v.as_u64())
             .unwrap_or(160) as u8,
         gi(op, "blur", 0),
+        sources.as_deref(),
     )
 }
 
@@ -873,7 +1115,8 @@ fn op_bevel(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), Stri
 }
 
 fn op_shade(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
-    d.shade(
+    let sources = usize_list_val(op.get("source_layers"));
+    d.shade_from(
         l,
         f,
         op.get("light_dir")
@@ -883,11 +1126,13 @@ fn op_shade(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), Stri
         region_val(op.get("region")),
         op.get("mode").and_then(|v| v.as_str()).unwrap_or("both"),
         op.get("ramp").map(|v| colors_val(Some(v))),
+        sources.as_deref(),
     )
 }
 
 fn op_form(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
-    d.form(
+    let sources = usize_list_val(op.get("source_layers"));
+    d.form_from(
         l,
         f,
         op.get("light_dir")
@@ -897,6 +1142,7 @@ fn op_form(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), Strin
         region_val(op.get("region")),
         op.get("ramp").map(|v| colors_val(Some(v))),
         op.get("strength").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32,
+        sources.as_deref(),
     )
 }
 
@@ -946,7 +1192,7 @@ fn op_shift(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), Stri
 }
 
 fn op_symmetry(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
-    d.symmetry(
+    d.symmetry_centered(
         l,
         f,
         op.get("vertical")
@@ -955,6 +1201,8 @@ fn op_symmetry(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), S
         op.get("horizontal")
             .and_then(|v| v.as_i64())
             .map(|v| v as i32),
+        gb(op, "center", false),
+        gb(op, "center_y", false),
         gb(op, "keep_left", true),
         gb(op, "keep_top", true),
     )
@@ -1127,43 +1375,95 @@ const COLOR_KEYS: [&str; 8] = [
 ];
 const COLOR_LIST_KEYS: [&str; 2] = ["colors", "ramp"];
 
-/// A copy of `op` with every hex colour rewritten as `[r,g,b,a]`, or `None`
-/// when it holds none. The op handlers read arrays only.
-fn expand_hex_colours(op: &Value) -> Option<Value> {
-    let object = op.as_object()?;
-    let as_array = |value: &Value| value.as_str().and_then(hex_color).map(|rgba| json!(rgba));
+/// Resolve a copy of `op` with every hex colour or integer palette index
+/// rewritten as `[r,g,b,a]`, or `Ok(None)` when every colour is already an RGBA
+/// array.
+fn resolve_op_colours(op: &Value, palette: &[[u8; 4]]) -> Result<Option<Value>, String> {
+    let Some(object) = op.as_object() else {
+        return Ok(None);
+    };
+    let resolve_one = |value: &Value| -> Result<Option<Value>, String> {
+        if value.is_array() {
+            return Ok(None);
+        }
+        color_or_index(value, palette).map(|rgba| Some(json!(rgba)))
+    };
     let mut expanded = object.clone();
     let mut changed = false;
     for (key, value) in object {
         if COLOR_KEYS.contains(&key.as_str()) {
-            if let Some(rgba) = as_array(value) {
+            if let Some(rgba) = resolve_one(value)? {
                 expanded.insert(key.clone(), rgba);
                 changed = true;
             }
         } else if COLOR_LIST_KEYS.contains(&key.as_str())
             && let Some(list) = value.as_array()
-            && list.iter().any(Value::is_string)
+            && list.iter().any(|item| !item.is_array())
         {
-            let list = list
-                .iter()
-                .map(|item| as_array(item).unwrap_or_else(|| item.clone()))
-                .collect();
-            expanded.insert(key.clone(), Value::Array(list));
+            let mut resolved = Vec::with_capacity(list.len());
+            for item in list {
+                resolved.push(resolve_one(item)?.unwrap_or_else(|| item.clone()));
+            }
+            expanded.insert(key.clone(), Value::Array(resolved));
             changed = true;
         } else if key == "stops"
             && let Some(stops) = value.as_array()
         {
             let mut stops = stops.clone();
             for stop in &mut stops {
-                if let Some(rgba) = stop.get("color").and_then(as_array) {
+                if let Some(color_val) = stop.get("color")
+                    && let Some(rgba) = resolve_one(color_val)?
+                {
                     stop["color"] = rgba;
                     changed = true;
                 }
             }
             expanded.insert(key.clone(), Value::Array(stops));
+        } else if key == "tip"
+            && let Some(tip) = value.as_object()
+            && let Some(pixels) = tip.get("pixels").and_then(Value::as_array)
+            && pixels.iter().any(|item| !item.is_array())
+        {
+            let mut tip_copy = tip.clone();
+            let mut resolved = Vec::with_capacity(pixels.len());
+            for item in pixels {
+                resolved.push(resolve_one(item)?.unwrap_or_else(|| item.clone()));
+            }
+            tip_copy.insert("pixels".into(), Value::Array(resolved));
+            expanded.insert(key.clone(), Value::Object(tip_copy));
+            changed = true;
         }
     }
-    changed.then_some(Value::Object(expanded))
+    Ok(changed.then_some(Value::Object(expanded)))
+}
+
+/// Resolve `[r,g,b(,a)]`, `"#rrggbb(aa)"`, or a `0..palette.len()` integer
+/// palette index to an `[r, g, b, a]` swatch.
+pub fn color_or_index(v: &Value, palette: &[[u8; 4]]) -> Result<[u8; 4], String> {
+    if let Some(idx) = v.as_u64() {
+        if palette.is_empty() {
+            return Err(format!(
+                "palette index {idx} requires a document palette (set one with doc_palette)"
+            ));
+        }
+        let idx_usize = usize::try_from(idx).unwrap_or(usize::MAX);
+        return palette.get(idx_usize).copied().ok_or_else(|| {
+            format!(
+                "palette index {idx} out of range — document palette has {} colour(s) (0..={})",
+                palette.len(),
+                palette.len() - 1
+            )
+        });
+    }
+    color_array(v).ok_or_else(|| {
+        format!("colour must be [r,g,b(,a)], \"#rrggbb(aa)\", or a palette index, got {v}")
+    })
+}
+
+fn is_valid_color_spec(v: &Value) -> bool {
+    color_array(v).is_some()
+        || v.as_u64()
+            .is_some_and(|idx| idx < MAX_PALETTE_COLORS as u64)
 }
 
 /// Strict colour parse: `v` must be `[r,g,b]` or `[r,g,b,a]` with every
@@ -1216,9 +1516,9 @@ fn validate_color_list(kind: &str, key: &str, value: &Value) -> Result<(), Strin
         format!("operation ({kind}): '{key}' must be an array of colour arrays, got {value}")
     })?;
     for (index, color) in colors.iter().enumerate() {
-        if color_array(color).is_none() {
+        if !is_valid_color_spec(color) {
             return Err(format!(
-                "operation ({kind}): '{key}[{index}]' must be [r,g,b] or [r,g,b,a] with 0..=255 values, got {color}"
+                "operation ({kind}): '{key}[{index}]' must be [r,g,b(,a)], \"#rrggbb(aa)\", or palette index 0..=255, got {color}"
             ));
         }
     }
@@ -1314,9 +1614,9 @@ fn validate_stops(kind: &str, value: &Value) -> Result<(), String> {
         let color = object
             .get("color")
             .ok_or_else(|| format!("operation ({kind}): 'stops[{index}]' is missing 'color'"))?;
-        if color_array(color).is_none() {
+        if !is_valid_color_spec(color) {
             return Err(format!(
-                "operation ({kind}): 'stops[{index}].color' must be [r,g,b] or [r,g,b,a] with 0..=255 values, got {color}"
+                "operation ({kind}): 'stops[{index}].color' must be [r,g,b(,a)], \"#rrggbb(aa)\", or palette index 0..=255, got {color}"
             ));
         }
     }
@@ -1382,7 +1682,14 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
     let (required, optional) =
         op_keys(kind).ok_or_else(|| format!("unknown operation '{kind}'"))?;
     // Keys every op accepts on top of its own params.
-    let common = ["op", "opacity", "blend_mode", "erase"];
+    let common = [
+        "op",
+        "opacity",
+        "blend_mode",
+        "erase",
+        "clip_to_opaque",
+        "clip_layer",
+    ];
     let known = |k: &str| common.contains(&k) || required.contains(&k) || optional.contains(&k);
     let bad: Vec<&str> = obj
         .keys()
@@ -1429,10 +1736,10 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
             continue;
         }
         if let Some(v) = obj.get(k)
-            && color_array(v).is_none()
+            && !is_valid_color_spec(v)
         {
             return Err(format!(
-                "operation ({kind}): '{k}' must be a colour array [r,g,b] or [r,g,b,a] with 0..=255 values, got {v}"
+                "operation ({kind}): '{k}' must be a colour array [r,g,b(,a)], \"#rrggbb(aa)\", or palette index 0..=255, got {v}"
             ));
         }
     }
@@ -1455,18 +1762,30 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
         name.parse::<raster::Blend>()
             .map_err(|error| format!("operation ({kind}): {error}"))?;
     }
-    if let Some(value) = obj.get("erase")
-        && !value.is_boolean()
+    for flag in ["erase", "clip_to_opaque"] {
+        if let Some(value) = obj.get(flag)
+            && !value.is_boolean()
+        {
+            return Err(format!(
+                "operation ({kind}): '{flag}' must be a boolean, got {value}"
+            ));
+        }
+    }
+    if let Some(value) = obj.get("clip_layer")
+        && value
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .is_none()
     {
         return Err(format!(
-            "operation ({kind}): 'erase' must be a boolean, got {value}"
+            "operation ({kind}): 'clip_layer' must be a non-negative integer layer index, got {value}"
         ));
     }
 
     // Scalar values consumed through the compact parsing helpers must match
     // their actual executor type. Previously a string silently became the
     // helper's default and an i64 outside i32 wrapped through `as i32`.
-    const I32_KEYS: [&str; 17] = [
+    const I32_KEYS: [&str; 25] = [
         "x",
         "y",
         "x0",
@@ -1484,6 +1803,14 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
         "dy",
         "blur",
         "depth",
+        "count",
+        "life",
+        "drag",
+        "period",
+        "nodes",
+        "seg_len",
+        "damping",
+        "stiffness",
     ];
     for key in I32_KEYS {
         if let Some(value) = obj.get(key) {
@@ -1553,15 +1880,40 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
             ));
         }
     }
-    if let Some(value) = obj.get("seed")
-        && value.as_u64().is_none()
-    {
-        return Err(format!(
-            "operation ({kind}): 'seed' must be a non-negative integer, got {value}"
-        ));
+    for key in ["seed", "source_frame", "source_layer"] {
+        if let Some(value) = obj.get(key)
+            && value.as_u64().is_none()
+        {
+            return Err(format!(
+                "operation ({kind}): '{key}' must be a non-negative integer, got {value}"
+            ));
+        }
     }
 
-    for key in ["width", "density", "strength", "hue", "sat", "lum"] {
+    for key in [
+        "width",
+        "density",
+        "strength",
+        "hue",
+        "sat",
+        "lum",
+        "speed",
+        "angle_deg",
+        "spread_deg",
+        "gravity",
+        "swirl",
+        "gravity_x",
+        "gravity_y",
+        "wind",
+        "anchor_amp_x",
+        "anchor_amp_y",
+        "phase",
+        "squash",
+        "scale_x",
+        "scale_y",
+        "pivot_x",
+        "pivot_y",
+    ] {
         if let Some(value) = obj.get(key) {
             validate_f32(kind, key, value)?;
         }
@@ -1572,7 +1924,7 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
         validate_f32(kind, "scale", value)?;
     }
 
-    const BOOL_KEYS: [&str; 10] = [
+    const BOOL_KEYS: [&str; 15] = [
         "fill",
         "closed",
         "aa",
@@ -1582,6 +1934,11 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
         "wrap",
         "keep_left",
         "keep_top",
+        "center",
+        "center_y",
+        "streak",
+        "periodic",
+        "taper",
         "horizontal",
     ];
     for key in BOOL_KEYS {
@@ -1631,6 +1988,31 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
             if count > MAX_PALETTE_COLORS {
                 return Err(format!(
                     "operation ({kind}): '{key}' may contain at most {MAX_PALETTE_COLORS} colours, got {count}"
+                ));
+            }
+        }
+    }
+    if let Some(value) = obj.get("source_layers") {
+        let arr = value.as_array().ok_or_else(|| {
+            format!(
+                "operation ({kind}): 'source_layers' must be an array of layer indices, got {value}"
+            )
+        })?;
+        if arr.is_empty() || arr.len() > super::MAX_DOCUMENT_LAYERS {
+            return Err(format!(
+                "operation ({kind}): 'source_layers' must contain 1..={} layer indices, got {}",
+                super::MAX_DOCUMENT_LAYERS,
+                arr.len()
+            ));
+        }
+        for (i, entry) in arr.iter().enumerate() {
+            if entry
+                .as_u64()
+                .and_then(|n| usize::try_from(n).ok())
+                .is_none()
+            {
+                return Err(format!(
+                    "operation ({kind}): 'source_layers[{i}]' must be a non-negative integer, got {entry}"
                 ));
             }
         }

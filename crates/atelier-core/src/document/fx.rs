@@ -116,6 +116,37 @@ impl Document {
         Ok(changed)
     }
 
+    /// Composite an explicit list of source layers on `frame` into a single
+    /// canvas-sized reference image for cross-layer silhouette and lighting FX.
+    fn composite_source_layers(
+        &self,
+        frame: usize,
+        source_layers: &[usize],
+    ) -> Result<RgbaImage, String> {
+        if source_layers.is_empty() {
+            return Err("source_layers must not be empty".into());
+        }
+        if frame >= self.meta.frames.len() {
+            return Err(format!(
+                "no frame {} (frames={})",
+                frame,
+                self.meta.frames.len()
+            ));
+        }
+        let mut out = RgbaImage::from_pixel(self.meta.w, self.meta.h, Rgba([0, 0, 0, 0]));
+        for &src_layer in source_layers {
+            let meta = self.meta.layers.get(src_layer).ok_or_else(|| {
+                format!(
+                    "source_layers index {src_layer} out of range (layers={})",
+                    self.meta.layers.len()
+                )
+            })?;
+            let cel = self.cel_image(src_layer, frame)?;
+            raster::composite(&mut out, &cel, 0, 0, meta.opacity, meta.blend);
+        }
+        Ok(out)
+    }
+
     /// Draw a 1px outline around the opaque pixels of a cel. `aa` also softens
     /// the diagonal-only corner pixels (reduced alpha) so the outline reads as
     /// anti-aliased instead of stair-stepped.
@@ -126,8 +157,27 @@ impl Document {
         color: [u8; 4],
         aa: bool,
     ) -> Result<(), String> {
-        let img = self.cel_canvas(layer, frame)?;
-        let (w, h) = (img.width() as i32, img.height() as i32);
+        self.outline_cel_from(layer, frame, color, aa, None)
+    }
+
+    /// Draw a 1px exterior silhouette outline around `source_layers` (or
+    /// `layer` itself when `source_layers` is `None`), writing onto `(layer, frame)`.
+    pub fn outline_cel_from(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        color: [u8; 4],
+        aa: bool,
+        source_layers: Option<&[usize]>,
+    ) -> Result<(), String> {
+        let src = match source_layers {
+            Some(layers) => {
+                self.check_cel(layer, frame)?;
+                self.composite_source_layers(frame, layers)?
+            }
+            None => self.cel_canvas(layer, frame)?.clone(),
+        };
+        let (w, h) = (src.width() as i32, src.height() as i32);
         let opaque = |img: &RgbaImage, x: i32, y: i32| {
             x >= 0 && y >= 0 && x < w && y < h && img.get_pixel(x as u32, y as u32).0[3] > 0
         };
@@ -136,17 +186,18 @@ impl Document {
         let mut writes: Vec<(i32, i32, [u8; 4])> = Vec::new();
         for y in 0..h {
             for x in 0..w {
-                if opaque(img, x, y) {
+                if opaque(&src, x, y) {
                     continue;
                 }
-                if n4.iter().any(|(ox, oy)| opaque(img, x + ox, y + oy)) {
+                if n4.iter().any(|(ox, oy)| opaque(&src, x + ox, y + oy)) {
                     writes.push((x, y, color));
-                } else if aa && nd.iter().any(|(ox, oy)| opaque(img, x + ox, y + oy)) {
+                } else if aa && nd.iter().any(|(ox, oy)| opaque(&src, x + ox, y + oy)) {
                     let a = (color[3] as u32 * 110 / 255) as u8; // soft corner
                     writes.push((x, y, [color[0], color[1], color[2], a]));
                 }
             }
         }
+        let img = self.cel_canvas(layer, frame)?;
         for (x, y, c) in writes {
             img.put_pixel(x as u32, y as u32, Rgba(c));
         }
@@ -166,13 +217,38 @@ impl Document {
         opacity: u8,
         blur: i32,
     ) -> Result<(), String> {
-        let orig = self.cel_canvas(layer, frame)?.clone();
-        let (w, h) = (orig.width(), orig.height());
+        self.drop_shadow_from(layer, frame, dx, dy, color, opacity, blur, None)
+    }
+
+    /// Project a drop shadow from `source_layers` (or `layer` itself when `None`)
+    /// onto `(layer, frame)`. When `source_layers` omits `layer`, only the cast
+    /// shadow is composited onto `layer` so a dedicated ground-shadow layer
+    /// stays separate from the subject layers above it.
+    pub fn drop_shadow_from(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        dx: i32,
+        dy: i32,
+        color: [u8; 4],
+        opacity: u8,
+        blur: i32,
+        source_layers: Option<&[usize]>,
+    ) -> Result<(), String> {
+        let target_orig = self.cel_canvas(layer, frame)?.clone();
+        let (src, keep_target_on_top) = match source_layers {
+            Some(layers) => (
+                self.composite_source_layers(frame, layers)?,
+                layers.contains(&layer),
+            ),
+            None => (target_orig.clone(), true),
+        };
+        let (w, h) = (src.width(), src.height());
         let mut shadow = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 0]));
         let scale = (opacity as f32 / 255.0) * (color[3] as f32 / 255.0);
         for y in 0..h {
             for x in 0..w {
-                let a = orig.get_pixel(x, y).0[3];
+                let a = src.get_pixel(x, y).0[3];
                 let (sx, sy) = (i64::from(x) + i64::from(dx), i64::from(y) + i64::from(dy));
                 if a > 0 && sx >= 0 && sy >= 0 && sx < i64::from(w) && sy < i64::from(h) {
                     let alpha = (a as f32 * scale).round().clamp(0.0, 255.0) as u8;
@@ -184,8 +260,23 @@ impl Document {
                 }
             }
         }
-        let mut out = raster::box_blur(&shadow, blur);
-        raster::composite(&mut out, &orig, 0, 0, 255, raster::Blend::Normal);
+        let blurred = raster::box_blur(&shadow, blur);
+        let out = if keep_target_on_top {
+            let mut combined = blurred;
+            raster::composite(
+                &mut combined,
+                &target_orig,
+                0,
+                0,
+                255,
+                raster::Blend::Normal,
+            );
+            combined
+        } else {
+            let mut combined = target_orig;
+            raster::composite(&mut combined, &blurred, 0, 0, 255, raster::Blend::Normal);
+            combined
+        };
         *self.cel_canvas(layer, frame)? = out;
         Ok(())
     }
@@ -496,6 +587,22 @@ impl Document {
         mode: &str,
         ramp: Option<Vec<[u8; 4]>>,
     ) -> Result<(), String> {
+        self.shade_from(layer, frame, light_dir, steps, region, mode, ramp, None)
+    }
+
+    /// Edge-lit shading with optional cross-layer `source_layers` silhouette so
+    /// multi-layer parts do not get false rim highlights along internal seams.
+    pub fn shade_from(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        light_dir: &str,
+        steps: i32,
+        region: Option<(i32, i32, i32, i32)>,
+        mode: &str,
+        ramp: Option<Vec<[u8; 4]>>,
+        source_layers: Option<&[usize]>,
+    ) -> Result<(), String> {
         let (ldx, ldy) = match light_dir {
             "top-left" => (-1, -1),
             "top" => (0, -1),
@@ -527,15 +634,26 @@ impl Document {
         let (w, h) = (self.meta.w, self.meta.h);
         let (ax, ay, bx, by) = resolve_region(region, w, h)?;
         let (w, h) = (w as i32, h as i32);
-        // Snapshot so neighbour opacity/colour reads are all pre-op.
-        let before = self.cel_canvas(layer, frame)?.clone();
+        let target_before = self.cel_canvas(layer, frame)?.clone();
+        let (silhouette, color_source) = match source_layers {
+            Some(layers) => {
+                let group = self.composite_source_layers(frame, layers)?;
+                let target_has_art = target_before.pixels().any(|p| p.0[3] > 0);
+                if target_has_art {
+                    (group, target_before)
+                } else {
+                    (group.clone(), group)
+                }
+            }
+            None => (target_before.clone(), target_before),
+        };
         let opaque = |x: i32, y: i32| -> bool {
-            x >= 0 && y >= 0 && x < w && y < h && before.get_pixel(x as u32, y as u32).0[3] > 0
+            x >= 0 && y >= 0 && x < w && y < h && silhouette.get_pixel(x as u32, y as u32).0[3] > 0
         };
         let img = self.cel_canvas(layer, frame)?;
         for y in ay..=by {
             for x in ax..=bx {
-                let p = before.get_pixel(x as u32, y as u32).0;
+                let p = color_source.get_pixel(x as u32, y as u32).0;
                 if p[3] == 0 {
                     continue;
                 }
@@ -585,6 +703,21 @@ impl Document {
         ramp: Option<Vec<[u8; 4]>>,
         strength: f32,
     ) -> Result<(), String> {
+        self.form_from(layer, frame, light_dir, form, region, ramp, strength, None)
+    }
+
+    /// Volume shading with optional cross-layer `source_layers` silhouette/bounds.
+    pub fn form_from(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        light_dir: &str,
+        form: &str,
+        region: Option<(i32, i32, i32, i32)>,
+        ramp: Option<Vec<[u8; 4]>>,
+        strength: f32,
+        source_layers: Option<&[usize]>,
+    ) -> Result<(), String> {
         let (ldx, ldy) = match light_dir {
             "top-left" => (-1.0f32, -1.0f32),
             "top" => (0.0, -1.0),
@@ -611,14 +744,26 @@ impl Document {
         let (w, h) = (self.meta.w, self.meta.h);
 
         // Snapshot so every read is pre-op; resolve the working region.
-        let before = self.cel_canvas(layer, frame)?.clone();
+        let target_before = self.cel_canvas(layer, frame)?.clone();
+        let (silhouette, before) = match source_layers {
+            Some(layers) => {
+                let group = self.composite_source_layers(frame, layers)?;
+                let target_has_art = target_before.pixels().any(|p| p.0[3] > 0);
+                if target_has_art {
+                    (group, target_before)
+                } else {
+                    (group.clone(), group)
+                }
+            }
+            None => (target_before.clone(), target_before),
+        };
         let (ax, ay, bx, by) = match region {
             Some(r) => resolve_region(Some(r), w, h)?,
             None => {
                 let (mut x0, mut y0, mut x1, mut y1) = (w as i32, h as i32, -1i32, -1i32);
                 for y in 0..h as i32 {
                     for x in 0..w as i32 {
-                        if before.get_pixel(x as u32, y as u32).0[3] > 0 {
+                        if silhouette.get_pixel(x as u32, y as u32).0[3] > 0 {
                             x0 = x0.min(x);
                             y0 = y0.min(y);
                             x1 = x1.max(x);
@@ -675,7 +820,7 @@ impl Document {
             let mut fg = vec![false; rw * rh];
             for y in ay..=by {
                 for x in ax..=bx {
-                    if before.get_pixel(x as u32, y as u32).0[3] > 0 {
+                    if silhouette.get_pixel(x as u32, y as u32).0[3] > 0 {
                         fg[(y - ay) as usize * rw + (x - ax) as usize] = true;
                     }
                 }

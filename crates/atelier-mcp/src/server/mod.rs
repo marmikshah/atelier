@@ -182,6 +182,32 @@ fn palette_list(v: &[Colour]) -> Result<Vec<[u8; 4]>, String> {
     v.iter().map(rgba).collect()
 }
 
+/// Resolve a list of colours or palette indices against a stored document's palette.
+fn palette_list_in_doc(
+    studio: &Studio,
+    doc_id: &str,
+    v: &[Colour],
+) -> Result<Vec<[u8; 4]>, String> {
+    if v.iter().any(|c| c.0.is_u64() || c.0.is_i64()) {
+        let pal = studio.document_palette(doc_id)?;
+        v.iter()
+            .map(|c| atelier_core::document::color_or_index(&c.0, &pal))
+            .collect()
+    } else {
+        palette_list(v)
+    }
+}
+
+/// Resolve one colour or integer palette index against a stored document's palette.
+fn rgba_in_doc(studio: &Studio, doc_id: &str, colour: &Colour) -> Result<[u8; 4], String> {
+    if colour.0.is_u64() || colour.0.is_i64() {
+        let pal = studio.document_palette(doc_id)?;
+        atelier_core::document::color_or_index(&colour.0, &pal)
+    } else {
+        rgba(colour)
+    }
+}
+
 /// `[r,g,b]`, `[r,g,b,a]`, or `"#rrggbb(aa)"` -> RGBA, STRICT: the same shape
 /// the operation validator enforces for draw/FX. The typed tool paths used to
 /// truncate via `as u8` (300 → 44, -1 → 255) into a wrong-but-plausible colour
