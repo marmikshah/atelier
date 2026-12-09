@@ -1,13 +1,13 @@
 //! Ordered edits on the private Studio supplied by the normal mutation dispatcher.
 
-use atelier_studio::{JournalEntry, ToolName};
+use atelier_studio::{DrawingEdits, JournalEntry, Studio, ToolName};
 use rmcp::model::CallToolResult;
 use serde_json::{Map, Value, json};
 
-use super::params::{DocApply, Edit};
+use super::params::{CelOperation, DocApply, DocPaintGrid, DrawOpName, Edit, FxOpName};
 use super::{
     Atelier, img_result, is_error_result, is_journaled, journal_args, journal_target, res,
-    result_json, target_argument,
+    result_json, target_argument, tool_params,
 };
 
 const MAX_EDITS: usize = 256;
@@ -43,6 +43,8 @@ impl Atelier {
         if pass.ops.is_empty() {
             return res(Err("doc_apply needs at least one edit".into()));
         }
+        let studio = self.studio();
+        let mut drawing: Option<DrawingEdits<'_>> = None;
         let mut target = pass.doc_id.map(|id| id.to_string());
         let mut entries = Vec::new();
         let mut bytes = 0_usize;
@@ -77,23 +79,28 @@ impl Atelier {
                     Ok(args) => args,
                     Err(error) => return failed(index, iteration, error),
                 };
-                match self.apply_edit(tool, args, &mut target) {
+                match self.apply_edit(studio, &mut drawing, tool, args, &mut target) {
                     Ok(entry) => entries.push(entry),
                     Err(error) => return failed(index, iteration, error),
                 }
             }
         }
+        if let Some(edits) = drawing.take()
+            && let Err(error) = edits.save()
+        {
+            return res(Err(error));
+        }
         let Some(id) = target else {
             return res(Err("pass has no document".into()));
         };
         let applied = entries.len();
-        if let Err(error) = self.studio().journal_append_entries(&id, entries) {
+        if let Err(error) = studio.journal_append_entries(&id, entries) {
             return res(Err(error));
         }
         let report = json!({"doc_id": id, "applied": applied});
         if pass.preview {
             img_result(
-                self.studio()
+                studio
                     .contact_sheet(&id, 4, 8, false)
                     .map(|(png, _)| (png, report)),
             )
@@ -102,8 +109,10 @@ impl Atelier {
         }
     }
 
-    fn apply_edit(
+    fn apply_edit<'a>(
         &self,
+        studio: &'a Studio,
+        drawing: &mut Option<DrawingEdits<'a>>,
         tool: ToolName,
         args: Map<String, Value>,
         target: &mut Option<String>,
@@ -123,9 +132,22 @@ impl Atelier {
         if !is_journaled(tool, &args) {
             return Err(format!("'{tool}' operation is not a recipe edit"));
         }
-        let result = self
-            .invoke(tool, args.clone())
-            .map_err(|error| error.message.into_owned())?;
+        let result = match tool {
+            ToolName::DocDraw => {
+                Self::apply_in_memory_draw::<DrawOpName>(studio, drawing, tool, args.clone())?
+            }
+            ToolName::DocFx => {
+                Self::apply_in_memory_draw::<FxOpName>(studio, drawing, tool, args.clone())?
+            }
+            ToolName::DocPaintGrid => Self::apply_in_memory_grid(studio, drawing, args.clone())?,
+            _ => {
+                if let Some(edits) = drawing.take() {
+                    edits.save()?;
+                }
+                self.invoke(tool, args.clone())
+                    .map_err(|error| error.message.into_owned())?
+            }
+        };
         if is_error_result(&result) {
             let report = result_json(&result).unwrap_or_default();
             return Err(report["error"]
@@ -141,6 +163,65 @@ impl Atelier {
             unreachable!("edit arguments are an object")
         };
         Ok(JournalEntry::new(tool, fields))
+    }
+
+    fn apply_in_memory_draw<'a, Op: serde::de::DeserializeOwned + AsRef<str>>(
+        studio: &'a Studio,
+        drawing: &mut Option<DrawingEdits<'a>>,
+        tool: ToolName,
+        args: Value,
+    ) -> Result<CallToolResult, String> {
+        let p: CelOperation<Op> = tool_params(tool, args).map_err(|e| e.message.into_owned())?;
+        let op = p.op.as_ref();
+        match tool {
+            ToolName::DocDraw => {
+                let draw_ops = atelier_core::document::draw_ops();
+                if !draw_ops.contains(&op) {
+                    return Err(format!(
+                        "doc_draw: '{op}' is not a draw op — use one of [{}] (filters and lighting live on their own tools)",
+                        draw_ops.join(", ")
+                    ));
+                }
+            }
+            ToolName::DocFx => {
+                let fx_ops = atelier_core::document::fx_ops();
+                if !fx_ops.contains(&op) {
+                    return Err(format!(
+                        "doc_fx: '{op}' is not an fx op — use one of [{}] (drawing marks → doc_draw)",
+                        fx_ops.join(", ")
+                    ));
+                }
+            }
+            _ => {}
+        }
+        let edits = match drawing {
+            Some(edits) => edits,
+            slot @ None => slot.insert(studio.drawing_edits(&p.doc_id)?),
+        };
+        Ok(res(edits.apply(p.layer, p.frame, p.frame_to, op, p.params)))
+    }
+
+    fn apply_in_memory_grid<'a>(
+        studio: &'a Studio,
+        drawing: &mut Option<DrawingEdits<'a>>,
+        args: Value,
+    ) -> Result<CallToolResult, String> {
+        let p: DocPaintGrid =
+            tool_params(ToolName::DocPaintGrid, args).map_err(|e| e.message.into_owned())?;
+        let edits = match drawing {
+            Some(edits) => edits,
+            slot @ None => slot.insert(studio.drawing_edits(&p.doc_id)?),
+        };
+        Ok(res(edits.paint_grid(
+            p.layer,
+            p.frame,
+            p.frame_to,
+            p.x.unwrap_or(0),
+            p.y.unwrap_or(0),
+            p.legend,
+            p.rows,
+            p.replace.unwrap_or(false),
+        )))
     }
 }
 

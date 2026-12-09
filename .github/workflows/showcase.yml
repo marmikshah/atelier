@@ -42,6 +42,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
         with:
@@ -49,16 +51,16 @@ jobs:
 
       - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
 
-      - name: Build the editor
-        run: cargo build --locked -p atelier
+      - name: Build the release editor
+        run: cargo build --release --locked -p atelier
 
       - name: Replay the showcase matrix
-        run: python3 tools/showcase.py verify
+        run: python3 tools/showcase.py verify --binary target/release/atelier
 
       - name: Replay the Physics Fight duel
         env:
           ATELIER_LOG: warn
         run: |
-          target/debug/atelier replay showcase/projects/physics-fight/duel.recipe \
+          target/release/atelier replay showcase/projects/physics-fight/duel.recipe \
             --home "$RUNNER_TEMP/duel-store" --export "$RUNNER_TEMP/duel.gif" --scale 4 > /dev/null
           cmp "$RUNNER_TEMP/duel.gif" showcase/projects/physics-fight/fight.gif

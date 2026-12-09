@@ -39,13 +39,30 @@ impl HttpPathRoots {
                     false,
                 )
             }
-            ToolName::DocExport => rewrite_http_path(
-                args,
-                "out_path",
-                self.export.as_deref(),
-                "ATELIER_EXPORT_ROOT",
-                false,
-            ),
+            ToolName::DocExport => {
+                rewrite_http_path(
+                    args,
+                    "out_path",
+                    self.export.as_deref(),
+                    "ATELIER_EXPORT_ROOT",
+                    false,
+                )?;
+                if args.get("op").and_then(Value::as_str) == Some("sheet")
+                    && let Some(out) = args.get("out_path").and_then(Value::as_str)
+                    && let Some(root) = self.export.as_deref()
+                {
+                    let sidecar = std::path::Path::new(out).with_extension("json");
+                    let resolved_sidecar = canonical_output_path(&sidecar)
+                        .map_err(|e| ErrorData::invalid_params(e, None))?;
+                    if resolved_sidecar == root || !resolved_sidecar.starts_with(root) {
+                        return Err(ErrorData::invalid_params(
+                            "HTTP sheet sidecar path escapes configured ATELIER_EXPORT_ROOT",
+                            None,
+                        ));
+                    }
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -116,6 +133,19 @@ fn resolve_http_path(
     if !resolved.starts_with(root) {
         return Err(format!("HTTP file path escapes configured {root_env}"));
     }
+    if resolved == root {
+        return Err(format!(
+            "HTTP file path must name a file inside {root_env}, got `{raw}`"
+        ));
+    }
+    if !must_exist
+        && let Ok(meta) = std::fs::symlink_metadata(&resolved)
+        && meta.file_type().is_dir()
+    {
+        return Err(format!(
+            "HTTP output path `{raw}` points to an existing directory"
+        ));
+    }
     Ok(resolved)
 }
 
@@ -153,5 +183,36 @@ fn canonical_output_path(path: &std::path::Path) -> Result<std::path::PathBuf, S
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn dot_and_directory_output_paths_cannot_escape_export_root_to_parent() {
+        let temp = std::env::temp_dir().join(format!("atelier-http-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(temp.join("subdir")).unwrap();
+        let root = std::fs::canonicalize(&temp).unwrap();
+        let roots = HttpPathRoots::new(None, Some(root.clone()));
+
+        for bad in [".", "./.", "subdir", "subdir/."] {
+            let mut args = json!({"op": "sheet", "out_path": bad});
+            assert!(
+                roots.rewrite(ToolName::DocExport, &mut args).is_err(),
+                "accepted directory output path {bad:?}: {args}"
+            );
+        }
+
+        let mut good = json!({"op": "sheet", "out_path": "subdir/hero.png"});
+        roots.rewrite(ToolName::DocExport, &mut good).unwrap();
+        assert_eq!(
+            good["out_path"].as_str().unwrap(),
+            root.join("subdir/hero.png").to_string_lossy()
+        );
+        let _ = std::fs::remove_dir_all(&temp);
     }
 }

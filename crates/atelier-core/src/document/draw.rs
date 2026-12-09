@@ -586,31 +586,42 @@ impl Document {
         color: [u8; 4],
         size: i32,
     ) -> Result<i32, String> {
-        let s = size.clamp(1, 64); // bound the s×s inner loops against huge tool input
-        let advance = (raster::GLYPH_W + 1) * s; // glyph cell + 1px scaled spacing
+        let s = i64::from(size.clamp(1, 64)); // bound the s×s inner loops against huge tool input
+        let advance = (i64::from(raster::GLYPH_W) + 1) * s; // glyph cell + 1px scaled spacing
         let img = self.cel_canvas(layer, frame)?;
-        let mut pen = x;
+        let (cw, ch_lim) = (i64::from(img.width()), i64::from(img.height()));
+        let mut pen = i64::from(x);
+        let base_y = i64::from(y);
         for ch in text.chars() {
             let bits = raster::glyph(ch);
-            for gy in 0..raster::GLYPH_H {
-                for gx in 0..raster::GLYPH_W {
+            for gy in 0..i64::from(raster::GLYPH_H) {
+                for gx in 0..i64::from(raster::GLYPH_W) {
                     // Left column is the high bit of each 3-bit row.
-                    let bit = gy * raster::GLYPH_W + (raster::GLYPH_W - 1 - gx);
+                    let bit =
+                        gy * i64::from(raster::GLYPH_W) + (i64::from(raster::GLYPH_W) - 1 - gx);
                     if (bits >> bit) & 1 == 0 {
                         continue;
                     }
                     // Scale the lit cell into an s×s block.
                     for dy in 0..s {
                         for dx in 0..s {
-                            raster::put(img, pen + gx * s + dx, y + gy * s + dy, color);
+                            let (px, py) = (pen + gx * s + dx, base_y + gy * s + dy);
+                            if px >= 0 && py >= 0 && px < cw && py < ch_lim {
+                                raster::put(img, px as i32, py as i32, color);
+                            }
                         }
                     }
                 }
             }
-            pen += advance;
+            pen = pen.saturating_add(advance);
         }
         // Trim the trailing inter-glyph spacing from the reported width.
-        Ok(if text.is_empty() { 0 } else { pen - x - s })
+        Ok(if text.is_empty() {
+            0
+        } else {
+            let span = pen.saturating_sub(i64::from(x)).saturating_sub(s);
+            i32::try_from(span).unwrap_or(i32::MAX)
+        })
     }
 
     /// Mirror a cel across a vertical axis (column `vertical`) and/or a
@@ -717,8 +728,11 @@ impl Document {
                         ry, rx, ch
                     )
                 })?;
-                let (tx, ty) = (ox + rx as i32, oy + ry as i32);
-                if tx < 0 || ty < 0 || tx >= w || ty >= h {
+                let (tx, ty) = (
+                    i64::from(ox).saturating_add(rx as i64),
+                    i64::from(oy).saturating_add(ry as i64),
+                );
+                if tx < 0 || ty < 0 || tx >= i64::from(w) || ty >= i64::from(h) {
                     clipped += 1;
                     continue;
                 }

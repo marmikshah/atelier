@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 use crate::raster;
 
 use super::{
-    AlphaSnap, Document, MAX_GRADIENT_STOPS, MAX_NOISE_OCTAVES, MAX_PALETTE_COLORS,
-    MAX_QUANTIZE_COLORS,
+    AlphaSnap, Document, MAX_BEZIER_POINTS, MAX_GRADIENT_STOPS, MAX_NOISE_OCTAVES,
+    MAX_OPERATION_POINTS, MAX_PALETTE_COLORS, MAX_QUANTIZE_COLORS,
 };
 
 impl Document {
@@ -541,6 +541,7 @@ fn operation_param_schema(op: &str, key: &str) -> Value {
         // narrower per-discriminator shape.
         "points" => json!({
             "type": "array",
+            "maxItems": if op == "curve" { MAX_BEZIER_POINTS } else { MAX_OPERATION_POINTS },
             "items": {
                 "type": "array",
                 "items": {"type": "number"},
@@ -1241,6 +1242,17 @@ fn validate_points(kind: &str, value: &Value) -> Result<(), String> {
     let points = value
         .as_array()
         .ok_or_else(|| format!("operation ({kind}): 'points' must be an array, got {value}"))?;
+    let max_points = if kind == "curve" {
+        MAX_BEZIER_POINTS
+    } else {
+        MAX_OPERATION_POINTS
+    };
+    if points.len() > max_points {
+        return Err(format!(
+            "operation ({kind}): 'points' must contain at most {max_points} entries, got {}",
+            points.len()
+        ));
+    }
     let floating = matches!(kind, "stroke" | "curve");
     for (point_index, point) in points.iter().enumerate() {
         let point = point.as_array().ok_or_else(|| {

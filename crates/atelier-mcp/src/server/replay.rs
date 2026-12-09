@@ -8,7 +8,7 @@ use atelier_studio::{
 };
 use serde_json::{Map, Value, json};
 
-use super::params::{CelOperation, DrawOpName, FxOpName};
+use super::params::{CelOperation, DocPaintGrid, DrawOpName, FxOpName};
 use super::{
     Atelier, CallToolResult, ToolName, attach_result_field, is_error_result, is_journaled,
     journal_args, journal_target, log_call, res, revision_conflict, take_expected_revision,
@@ -84,6 +84,25 @@ impl<'a> ReplaySession<'a> {
         )))
     }
 
+    fn paint_grid(&mut self, args: Value) -> Result<CallToolResult, String> {
+        let p: DocPaintGrid =
+            tool_params(ToolName::DocPaintGrid, args).map_err(|e| e.to_string())?;
+        let edits = match &mut self.drawing {
+            Some(edits) => edits,
+            slot @ None => slot.insert(self.stage.drawing_edits(&p.doc_id)?),
+        };
+        Ok(res(edits.paint_grid(
+            p.layer,
+            p.frame,
+            p.frame_to,
+            p.x.unwrap_or(0),
+            p.y.unwrap_or(0),
+            p.legend,
+            p.rows,
+            p.replace.unwrap_or(false),
+        )))
+    }
+
     /// Apply a call to the one document this session creates. The CLI drops the
     /// enclosing transaction on any error, including a handler error result.
     pub fn apply(
@@ -113,6 +132,7 @@ impl<'a> ReplaySession<'a> {
         let mut result = match tool {
             ToolName::DocDraw => self.draw::<DrawOpName>(tool, args.clone())?,
             ToolName::DocFx => self.draw::<FxOpName>(tool, args.clone())?,
+            ToolName::DocPaintGrid => self.paint_grid(args.clone())?,
             _ => {
                 self.flush_drawing()?;
                 self.atelier

@@ -115,18 +115,19 @@ fn check_source_dims(w: u32, h: u32) -> Result<(), String> {
 }
 
 pub(crate) fn open_bounded(path: &Path) -> Result<image::RgbaImage, String> {
-    let dims = image::ImageReader::open(path)
-        .map_err(|e| e.to_string())?
+    use std::io::{BufReader, Seek};
+
+    let mut file = BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    let reader = image::ImageReader::new(&mut file)
         .with_guessed_format()
-        .map_err(|e| e.to_string())?
-        .into_dimensions()
         .map_err(|e| e.to_string())?;
-    let (w, h) = dims;
+    let format = reader
+        .format()
+        .ok_or_else(|| format!("unrecognized image format for {}", path.display()))?;
+    let (w, h) = reader.into_dimensions().map_err(|e| e.to_string())?;
     check_source_dims(w, h)?;
-    let mut reader = image::ImageReader::open(path)
-        .map_err(|e| e.to_string())?
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
+    file.rewind().map_err(|e| e.to_string())?;
+    let mut reader = image::ImageReader::with_format(file, format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(w.max(1));
     limits.max_image_height = Some(h.max(1));
@@ -190,6 +191,100 @@ impl DrawingEdits<'_> {
             }
         };
         ack["op"] = json!(op);
+        Ok(ack)
+    }
+
+    pub fn paint_grid(
+        &mut self,
+        layer: usize,
+        frame: usize,
+        frame_to: Option<usize>,
+        x: i32,
+        y: i32,
+        legend: serde_json::Map<String, Value>,
+        rows: Vec<String>,
+        replace: bool,
+    ) -> Result<Value, String> {
+        let palette = &self.doc.meta().palette;
+        let mut map = std::collections::HashMap::new();
+        for (k, v) in &legend {
+            let mut chars = k.chars();
+            let ch = match (chars.next(), chars.next()) {
+                (Some(c), None) => c,
+                _ => return Err(format!("legend key '{}' must be a single character", k)),
+            };
+            if ch == '.' || ch == ' ' {
+                return Err("'.' and ' ' are reserved for 'leave untouched'".into());
+            }
+            let color = match v {
+                Value::Number(n) => {
+                    let i = n.as_u64().ok_or_else(|| {
+                        format!(
+                            "legend '{}': palette index must be a non-negative integer",
+                            k
+                        )
+                    })? as usize;
+                    *palette.get(i).ok_or_else(|| {
+                        format!(
+                            "legend '{}': palette index {} out of range (palette has {})",
+                            k,
+                            i,
+                            palette.len()
+                        )
+                    })?
+                }
+                Value::Array(_) | Value::String(_) => {
+                    match atelier_core::document::color_array(v) {
+                        Some(c) => c,
+                        None => {
+                            return Err(format!(
+                                "legend '{}': colour must be [r,g,b] or [r,g,b,a] with 0..=255 values, or \"#rrggbb\", got {}",
+                                k, v
+                            ));
+                        }
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "legend '{}': value must be [r,g,b(,a)], \"#rrggbb\", or a palette index",
+                        k
+                    ));
+                }
+            };
+            map.insert(ch, color);
+        }
+        let counts = std::cell::Cell::new((0u64, 0u64));
+        let id = &self.id;
+        let mut paint = |d: &mut Document, current: usize| {
+            let (painted, clipped) = d.paint_grid(layer, current, x, y, &map, &rows, replace)?;
+            let (total_painted, total_clipped) = counts.get();
+            counts.set((total_painted + painted, total_clipped + clipped));
+            Ok(())
+        };
+        let mut ack = match frame_to {
+            None => Studio::edit_loaded_cel(&mut self.doc, id, layer, frame, |d| paint(d, frame))?,
+            Some(frame_to) => {
+                let count = Studio::checked_edit_frame_range(&self.doc, layer, frame, frame_to)?;
+                Studio::apply_across_frames(
+                    &mut self.doc,
+                    id,
+                    layer,
+                    frame,
+                    frame_to,
+                    count,
+                    &mut paint,
+                )?
+            }
+        };
+        let (painted, clipped) = counts.get();
+        ack["painted"] = json!(painted);
+        if clipped > 0 {
+            ack["clipped"] = json!(clipped);
+            ack["warning"] = json!(format!(
+                "{} grid cells fell outside the canvas — check x/y and row widths",
+                clipped
+            ));
+        }
         Ok(ack)
     }
 
@@ -654,88 +749,14 @@ impl Studio {
         rows: Vec<String>,
         replace: bool,
     ) -> Result<Value, String> {
-        let (dir, mut doc) = self.open(id)?;
-        let palette = &doc.meta().palette;
-        let mut map = std::collections::HashMap::new();
-        for (k, v) in &legend {
-            let mut chars = k.chars();
-            let ch = match (chars.next(), chars.next()) {
-                (Some(c), None) => c,
-                _ => return Err(format!("legend key '{}' must be a single character", k)),
-            };
-            if ch == '.' || ch == ' ' {
-                return Err("'.' and ' ' are reserved for 'leave untouched'".into());
-            }
-            let color = match v {
-                Value::Number(n) => {
-                    let i = n.as_u64().ok_or_else(|| {
-                        format!(
-                            "legend '{}': palette index must be a non-negative integer",
-                            k
-                        )
-                    })? as usize;
-                    *palette.get(i).ok_or_else(|| {
-                        format!(
-                            "legend '{}': palette index {} out of range (palette has {})",
-                            k,
-                            i,
-                            palette.len()
-                        )
-                    })?
-                }
-                Value::Array(_) | Value::String(_) => {
-                    // Strict like validate_op's colour check: exactly
-                    // [r,g,b] or [r,g,b,a], every component 0..=255 — one shared
-                    // predicate in core. The old parse dropped non-numbers
-                    // silently and truncated via `as u8` (300 → 44) into a
-                    // wrong-but-plausible colour.
-                    match atelier_core::document::color_array(v) {
-                        Some(c) => c,
-                        None => {
-                            return Err(format!(
-                                "legend '{}': colour must be [r,g,b] or [r,g,b,a] with 0..=255 values, or \"#rrggbb\", got {}",
-                                k, v
-                            ));
-                        }
-                    }
-                }
-                _ => {
-                    return Err(format!(
-                        "legend '{}': value must be [r,g,b(,a)], \"#rrggbb\", or a palette index",
-                        k
-                    ));
-                }
-            };
-            map.insert(ch, color);
-        }
-        let counts = std::cell::Cell::new((0u64, 0u64));
-        let mut paint = |d: &mut Document, current: usize| {
-            let (painted, clipped) = d.paint_grid(layer, current, x, y, &map, &rows, replace)?;
-            let (total_painted, total_clipped) = counts.get();
-            counts.set((total_painted + painted, total_clipped + clipped));
-            Ok(())
-        };
-        let mut ack = match frame_to {
-            None => Self::edit_loaded_cel(&mut doc, id, layer, frame, |d| paint(d, frame))?,
-            Some(frame_to) => {
-                let count = Self::checked_edit_frame_range(&doc, layer, frame, frame_to)?;
-                Self::apply_across_frames(&mut doc, id, layer, frame, frame_to, count, &mut paint)?
-            }
-        };
-        doc.save(&dir)?;
-        let (painted, clipped) = counts.get();
-        ack["painted"] = json!(painted);
-        if clipped > 0 {
-            ack["clipped"] = json!(clipped);
-            ack["warning"] = json!(format!(
-                "{} grid cells fell outside the canvas — check x/y and row widths",
-                clipped
-            ));
-        }
+        let mut edits = self.drawing_edits(id)?;
+        let ack = edits.paint_grid(layer, frame, frame_to, x, y, legend, rows, replace)?;
+        edits.save()?;
         Ok(ack)
     }
 
-    fn drawing_edits(&self, id: &str) -> Result<DrawingEdits<'_>, String> {
+    /// Open one document in memory for consecutive drawing, FX, or grid strokes.
+    pub fn drawing_edits(&self, id: &str) -> Result<DrawingEdits<'_>, String> {
         let (_, doc) = self.open(id)?;
         Ok(DrawingEdits {
             studio: self,

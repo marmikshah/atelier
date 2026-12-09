@@ -206,8 +206,15 @@ fn every_tool_advertises_explicit_conservative_hints() {
     };
     assert_eq!(hints("list_docs").read_only_hint, Some(true));
     assert_eq!(hints("delete_doc").destructive_hint, Some(true));
+    assert_eq!(hints("doc_checkpoint").destructive_hint, Some(true));
     assert_eq!(hints("doc_export").open_world_hint, Some(true));
+    assert_eq!(hints("doc_export").destructive_hint, Some(true));
     assert_eq!(hints("doc_new").destructive_hint, Some(false));
+    assert_eq!(hints("doc_look").destructive_hint, Some(false));
+    assert_eq!(hints("doc_frame_diff").destructive_hint, Some(false));
+    assert_eq!(hints("doc_seam_report").destructive_hint, Some(false));
+    assert_eq!(hints("doc_paint_grid").destructive_hint, Some(false));
+    assert_eq!(hints("doc_apply").destructive_hint, Some(false));
 }
 
 #[test]

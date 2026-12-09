@@ -92,6 +92,12 @@ pub const MAX_PALETTE_COLORS: usize = 256;
 pub const MAX_QUANTIZE_COLORS: usize = MAX_PALETTE_COLORS;
 /// Maximum colour stops accepted by gradient-driven operations.
 pub const MAX_GRADIENT_STOPS: usize = 64;
+/// Maximum vertex count accepted by point-list drawing operations (`pencil`,
+/// `polyline`, `polygon`, `stroke`, `stamp`).
+pub const MAX_OPERATION_POINTS: usize = 4096;
+/// Maximum control-point count accepted by `curve` (arbitrary-degree de Casteljau
+/// Bezier subdivision scales quadratically per recursion split).
+pub const MAX_BEZIER_POINTS: usize = 32;
 /// Maximum UTF-8 byte length of document, layer, and animation-tag names.
 pub const MAX_DOCUMENT_NAME_BYTES: usize = 1024;
 /// Maximum number of layers stored in one document.
@@ -1248,8 +1254,8 @@ impl Document {
         let Some((cx, cy, img)) = self.cels.get(&(layer, frame)) else {
             return Ok(transparent);
         };
-        let (lx, ly) = (x - cx, y - cy);
-        if lx < 0 || ly < 0 || lx as u32 >= img.width() || ly as u32 >= img.height() {
+        let (lx, ly) = (i64::from(x) - i64::from(*cx), i64::from(y) - i64::from(*cy));
+        if lx < 0 || ly < 0 || lx >= i64::from(img.width()) || ly >= i64::from(img.height()) {
             return Ok(transparent);
         }
         Ok(img.get_pixel(lx as u32, ly as u32).0)
@@ -1275,8 +1281,9 @@ impl Document {
                     for xx in 0..img.width() {
                         let p = img.get_pixel(xx, yy).0;
                         if p[3] > 0 {
-                            let (tx, ty) = (*x + xx as i32, *y + yy as i32);
-                            if tx >= 0 && ty >= 0 && (tx as u32) < w && (ty as u32) < h {
+                            let (tx, ty) =
+                                (i64::from(*x) + i64::from(xx), i64::from(*y) + i64::from(yy));
+                            if tx >= 0 && ty >= 0 && tx < i64::from(w) && ty < i64::from(h) {
                                 full.put_pixel(tx as u32, ty as u32, Rgba(p));
                             }
                         }
@@ -1306,12 +1313,15 @@ impl Document {
     pub fn cel_full(&self, layer: usize, frame: usize) -> RgbaImage {
         let mut img = RgbaImage::from_pixel(self.meta.w, self.meta.h, Rgba([0, 0, 0, 0]));
         if let Some((cx, cy, src)) = self.cels.get(&(layer, frame)) {
-            for y in 0..src.height() as i32 {
-                for x in 0..src.width() as i32 {
-                    let (tx, ty) = (cx + x, cy + y);
-                    if tx >= 0 && ty >= 0 && (tx as u32) < self.meta.w && (ty as u32) < self.meta.h
+            for y in 0..src.height() {
+                for x in 0..src.width() {
+                    let (tx, ty) = (i64::from(*cx) + i64::from(x), i64::from(*cy) + i64::from(y));
+                    if tx >= 0
+                        && ty >= 0
+                        && tx < i64::from(self.meta.w)
+                        && ty < i64::from(self.meta.h)
                     {
-                        img.put_pixel(tx as u32, ty as u32, *src.get_pixel(x as u32, y as u32));
+                        img.put_pixel(tx as u32, ty as u32, *src.get_pixel(x, y));
                     }
                 }
             }

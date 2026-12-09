@@ -8,8 +8,12 @@ import { readGuides, root } from './guides.ts';
 import type { Guide } from './guides.ts';
 
 const site = resolve(root, 'site');
+const siteOrigin = 'https://marmikshah.github.io/atelier/';
 
 function GuidePage({ guide, guides }: { guide: Guide; guides: Guide[] }) {
+  const description = `${guide.title} — Atelier documentation and reproducible pixel-art guides.`;
+  const canonical = `${siteOrigin}${guide.file}`;
+  const ogImage = `${siteOrigin}og-card.png`;
   const sections = [
     {
       label: 'Using Atelier',
@@ -26,7 +30,21 @@ function GuidePage({ guide, guides }: { guide: Guide; guides: Guide[] }) {
       <head>
         <meta charSet="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="description" content={description} />
         <meta name="theme-color" content="#141b1d" />
+        <link rel="canonical" href={canonical} />
+        <meta property="og:type" content="article" />
+        <meta property="og:site_name" content="Atelier" />
+        <meta property="og:title" content={`${guide.title} · Atelier`} />
+        <meta property="og:description" content={description} />
+        <meta property="og:url" content={canonical} />
+        <meta property="og:image" content={ogImage} />
+        <meta property="og:image:width" content="1200" />
+        <meta property="og:image:height" content="630" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <meta name="twitter:title" content={`${guide.title} · Atelier`} />
+        <meta name="twitter:description" content={description} />
+        <meta name="twitter:image" content={ogImage} />
         <title>{`${guide.title} · Atelier`}</title>
         <link rel="icon" type="image/png" href="/favicon.png" />
         <link rel="stylesheet" href="/src/base.css" />

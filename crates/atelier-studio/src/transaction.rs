@@ -98,7 +98,7 @@ impl StoreTransaction {
         }
 
         if staged_exists {
-            sync_tree(&staged)?;
+            sync_changed_tree(&staged, live_exists.then_some(live.as_path()))?;
         }
 
         match (live_exists, staged_exists) {
@@ -324,14 +324,34 @@ fn stage_tree(source: &Path, destination: &Path, copy_root_journal: bool) -> Res
     Ok(())
 }
 
+#[cfg(test)]
 fn sync_tree(path: &Path) -> Result<(), String> {
-    for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+    sync_changed_tree(path, None)
+}
+
+/// Sync all newly created or replaced files and directories in `staged`.
+///
+/// Unchanged regular files that remain hard-linked to the exact same `(dev, ino)`
+/// in the already-durable `live` directory skip redundant `open` + `sync_all()`
+/// flushes, eliminating thousands of `F_FULLFSYNC` calls per stroke on animated
+/// or checkpointed documents while syncing every new or rewritten inode.
+fn sync_changed_tree(staged: &Path, live: Option<&Path>) -> Result<(), String> {
+    let mut dir_changed = live.is_none_or(|l| !l.exists());
+    for entry in fs::read_dir(staged).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let child = entry.path();
+        let live_child = live.map(|l| l.join(entry.file_name()));
         let file_type = entry.file_type().map_err(|e| e.to_string())?;
         if file_type.is_dir() {
-            sync_tree(&child)?;
+            if live_child.as_deref().is_none_or(|p| !p.is_dir()) {
+                dir_changed = true;
+            }
+            sync_changed_tree(&child, live_child.as_deref())?;
         } else if file_type.is_file() {
+            if is_unchanged_hardlink(&child, live_child.as_deref()) {
+                continue;
+            }
+            dir_changed = true;
             fs::File::open(&child)
                 .and_then(|file| file.sync_all())
                 .map_err(|e| format!("cannot sync {}: {e}", child.display()))?;
@@ -342,9 +362,36 @@ fn sync_tree(path: &Path) -> Result<(), String> {
             ));
         }
     }
-    sync_dir(path).map_err(|e| format!("cannot sync {}: {e}", path.display()))?;
+    if dir_changed {
+        sync_dir(staged).map_err(|e| format!("cannot sync {}: {e}", staged.display()))?;
+    }
 
     Ok(())
+}
+
+fn is_unchanged_hardlink(staged_file: &Path, live_file: Option<&Path>) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let Some(live_file) = live_file else {
+            return false;
+        };
+        let (Ok(staged_meta), Ok(live_meta)) = (
+            fs::symlink_metadata(staged_file),
+            fs::symlink_metadata(live_file),
+        ) else {
+            return false;
+        };
+        staged_meta.file_type().is_file()
+            && live_meta.file_type().is_file()
+            && staged_meta.dev() == live_meta.dev()
+            && staged_meta.ino() == live_meta.ino()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (staged_file, live_file);
+        false
+    }
 }
 
 fn sync_dir(path: &Path) -> std::io::Result<()> {
@@ -497,6 +544,21 @@ mod tests {
         }
 
         sync_tree(&staged).unwrap();
+        #[cfg(unix)]
+        assert!(is_unchanged_hardlink(
+            &staged.join(".checkpoints/cp1").join(JOURNAL_FILE),
+            Some(&source.join(".checkpoints/cp1").join(JOURNAL_FILE)),
+        ));
+        #[cfg(not(unix))]
+        assert!(!is_unchanged_hardlink(
+            &staged.join(".checkpoints/cp1").join(JOURNAL_FILE),
+            Some(&source.join(".checkpoints/cp1").join(JOURNAL_FILE)),
+        ));
+        assert!(!is_unchanged_hardlink(
+            &staged.join(JOURNAL_FILE),
+            Some(&source.join(JOURNAL_FILE)),
+        ));
+        sync_changed_tree(&staged, Some(&source)).unwrap();
     }
 
     #[test]

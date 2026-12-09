@@ -25,10 +25,18 @@ impl Studio {
     pub fn set_reference(&self, id: &str, path: Option<&str>) -> Result<Value, String> {
         let (dir, mut doc) = self.open(id)?;
         let Some(path) = path else {
-            if let Some(name) = doc.set_reference_file(None)
-                && let Ok(p) = ref_path(&dir, &name)
-            {
-                let _ = std::fs::remove_file(p);
+            if let Some(name) = doc.set_reference_file(None) {
+                let p = ref_path(&dir, &name)?;
+                match std::fs::remove_file(&p) {
+                    Ok(()) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return Err(format!(
+                            "cannot remove reference image {}: {e}",
+                            p.display()
+                        ));
+                    }
+                }
             }
             doc.save(&dir)?;
             return Ok(json!({"ok": true, "doc_id": id, "reference": Value::Null}));

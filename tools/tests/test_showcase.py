@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 from tools import showcase
 
+BINARY = Path(os.environ.get("ATELIER_BIN", showcase.ROOT / "target/debug/atelier"))
+
 
 class ShowcaseTests(unittest.TestCase):
     def setUp(self):
@@ -31,7 +33,7 @@ class ShowcaseTests(unittest.TestCase):
                 "--showcase",
                 str(self.matrix),
                 "--binary",
-                str(showcase.ROOT / "target/debug/atelier"),
+                str(BINARY),
             ],
             cwd=self.root,
             capture_output=True,
@@ -87,7 +89,7 @@ class ShowcaseTests(unittest.TestCase):
                     showcase.showcase_matrix(self.matrix)
 
     def test_saffron_line_pass_and_portable_archive_reproduce_the_artwork(self):
-        binary = showcase.ROOT / "target/debug/atelier"
+        binary = BINARY
         project = showcase.ROOT / "showcase/projects/the-saffron-line"
         home = self.root / "pass-store"
         sheet = self.root / "sheet.png"
@@ -145,7 +147,7 @@ class ShowcaseTests(unittest.TestCase):
                 )
 
     def test_replay_exports_the_new_document_in_a_populated_store(self):
-        binary = showcase.ROOT / "target/debug/atelier"
+        binary = BINARY
         home = self.root / "populated store"
         other = showcase.atelier_call(
             binary, home, "doc_new", {"name": "other", "width": 12, "height": 12}
@@ -168,7 +170,7 @@ class ShowcaseTests(unittest.TestCase):
     def test_replay_export_rejects_invalid_flags_and_preserves_output_on_step_failure(
         self,
     ):
-        binary = showcase.ROOT / "target/debug/atelier"
+        binary = BINARY
         recipe = self.matrix / "replays/fixture/tiny.recipe"
         home = self.root / "store"
         gif = self.root / "old.gif"
@@ -239,7 +241,7 @@ class ShowcaseTests(unittest.TestCase):
             **os.environ,
             "ATELIER_BENCHMARK_HOME": str(store),
             "ATELIER_BENCHMARK_LOG": str(log),
-            "ATELIER_BENCHMARK_BINARY": str(showcase.ROOT / "target/debug/atelier"),
+            "ATELIER_BENCHMARK_BINARY": str(BINARY),
         }
         command = [sys.executable, str(wrapper), "apply", str(batch)]
         result = subprocess.run(
@@ -315,7 +317,7 @@ class ShowcaseTests(unittest.TestCase):
             label="fixture",
             resume=True,
         )
-        binary = showcase.ROOT / "target/debug/atelier"
+        binary = BINARY
         actual_run = subprocess.run
         sessions = []
 
@@ -397,7 +399,7 @@ class ShowcaseTests(unittest.TestCase):
             label="gemini-4-neon-xhigh",
             resume=True,
         )
-        binary = showcase.ROOT / "target/debug/atelier"
+        binary = BINARY
         actual_run = subprocess.run
         sessions = []
 
@@ -513,7 +515,7 @@ class ShowcaseTests(unittest.TestCase):
                 "alien",
                 args,
                 manifest,
-                showcase.ROOT / "target/debug/atelier",
+                BINARY,
                 wrapper,
                 schema,
             )
@@ -525,7 +527,7 @@ class ShowcaseTests(unittest.TestCase):
                 "alien",
                 args,
                 manifest,
-                showcase.ROOT / "target/debug/atelier",
+                BINARY,
                 wrapper,
                 schema,
             ),
@@ -536,7 +538,7 @@ class ShowcaseTests(unittest.TestCase):
                 "alien",
                 args,
                 {},
-                showcase.ROOT / "target/debug/atelier",
+                BINARY,
                 wrapper,
                 schema,
             )

@@ -170,11 +170,11 @@ impl Document {
         let (w, h) = (orig.width(), orig.height());
         let mut shadow = RgbaImage::from_pixel(w, h, Rgba([0, 0, 0, 0]));
         let scale = (opacity as f32 / 255.0) * (color[3] as f32 / 255.0);
-        for y in 0..h as i32 {
-            for x in 0..w as i32 {
-                let a = orig.get_pixel(x as u32, y as u32).0[3];
-                let (sx, sy) = (x + dx, y + dy);
-                if a > 0 && sx >= 0 && sy >= 0 && (sx as u32) < w && (sy as u32) < h {
+        for y in 0..h {
+            for x in 0..w {
+                let a = orig.get_pixel(x, y).0[3];
+                let (sx, sy) = (i64::from(x) + i64::from(dx), i64::from(y) + i64::from(dy));
+                if a > 0 && sx >= 0 && sy >= 0 && sx < i64::from(w) && sy < i64::from(h) {
                     let alpha = (a as f32 * scale).round().clamp(0.0, 255.0) as u8;
                     shadow.put_pixel(
                         sx as u32,

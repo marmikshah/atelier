@@ -638,11 +638,41 @@ impl Studio {
             CheckpointAction::Prune => match checkpoint_id {
                 Some(cpid) => {
                     let cp = cps.join(cpid);
-                    let _ = fs::remove_dir_all(&cp);
+                    match fs::symlink_metadata(&cp) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            return Err(format!("no checkpoint '{}'", cpid));
+                        }
+                        Err(e) => {
+                            return Err(format!("cannot inspect checkpoint '{}': {e}", cpid));
+                        }
+                        Ok(meta) if !meta.file_type().is_dir() => {
+                            return Err(format!(
+                                "checkpoint '{}' must be a real directory (symlinks are refused)",
+                                cpid
+                            ));
+                        }
+                        Ok(_) => {}
+                    }
+                    fs::remove_dir_all(&cp)
+                        .map_err(|e| format!("cannot prune checkpoint '{}': {e}", cpid))?;
                     Ok(json!({"pruned": cpid, "doc_id": id}))
                 }
                 None => {
-                    let _ = fs::remove_dir_all(&cps);
+                    match fs::symlink_metadata(&cps) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(e) => {
+                            return Err(format!("cannot inspect checkpoints for '{id}': {e}"));
+                        }
+                        Ok(meta) if !meta.file_type().is_dir() => {
+                            return Err(format!(
+                                "checkpoints root for '{id}' must be a real directory (symlinks are refused)"
+                            ));
+                        }
+                        Ok(_) => {
+                            fs::remove_dir_all(&cps)
+                                .map_err(|e| format!("cannot prune checkpoints for '{id}': {e}"))?;
+                        }
+                    }
                     Ok(json!({"pruned": "all", "doc_id": id}))
                 }
             },
@@ -788,6 +818,20 @@ mod tests {
             "got: {error}"
         );
         assert!(outside.join("doc.json").is_file());
+
+        let prune_error = s
+            .checkpoint(id, CheckpointAction::Prune, None, Some("cp1"))
+            .unwrap_err();
+        assert!(prune_error.contains("symlinks"), "got: {prune_error}");
+        assert!(outside.join("doc.json").is_file());
+
+        let missing_error = s
+            .checkpoint(id, CheckpointAction::Prune, None, Some("cp99"))
+            .unwrap_err();
+        assert!(
+            missing_error.contains("no checkpoint 'cp99'"),
+            "got: {missing_error}"
+        );
     }
 
     #[test]

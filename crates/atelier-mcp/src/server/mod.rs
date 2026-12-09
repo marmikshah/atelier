@@ -326,7 +326,15 @@ fn tool_annotations(tool: ToolName) -> ToolAnnotations {
             | ToolName::DocRef
             | ToolName::DocExport
     );
-    let destructive = !read_only && !matches!(tool, ToolName::DocNew | ToolName::DocAddTag);
+    // Only operations that permanently discard documents/checkpoints or
+    // overwrite external export files are advertised as destructive. Visual
+    // inspection (`doc_look`, `doc_frame_diff`, `doc_seam_report`) and
+    // journaled store edits stay `destructive = false` so approval-gated MCP
+    // clients do not prompt the user on every visual check or stroke.
+    let destructive = matches!(
+        tool,
+        ToolName::DeleteDoc | ToolName::DocCheckpoint | ToolName::DocExport
+    );
     let idempotent = read_only
         || matches!(
             tool,
@@ -853,6 +861,7 @@ impl ServerHandler for Atelier {
             parts
                 .and_then(|p| p.headers.get("x-atelier-caller"))
                 .and_then(|v| v.to_str().ok())
+                .filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
                 .map(str::to_string)
                 .or_else(|| {
                     parts

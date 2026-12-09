@@ -22,7 +22,7 @@ class EditorIOTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.binary = ROOT / "target/debug/atelier"
+        self.binary = Path(os.environ.get("ATELIER_BIN", ROOT / "target/debug/atelier"))
         self.env = {
             **os.environ,
             "ATELIER_HOME": str(self.root / "store"),

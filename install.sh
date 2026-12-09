@@ -37,10 +37,19 @@ fail() {
 }
 
 download() {
-  if command -v curl >/dev/null 2>&1; then
-    curl --proto '=https,file' --tlsv1.2 -fsSL -o "$2" "$1" || fail "could not download $1"
+  if [ -n "${ATELIER_DOWNLOAD_URL:-}" ]; then
+    if command -v curl >/dev/null 2>&1; then
+      curl --proto '=https,http,file' --tlsv1.2 -fsSL -o "$2" "$1" || fail "could not download $1"
+    elif command -v wget >/dev/null 2>&1; then
+      wget -q -O "$2" "$1" || fail "could not download $1"
+    else
+      fail "curl or wget is needed to download atelier"
+    fi
+  elif command -v curl >/dev/null 2>&1; then
+    curl --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 15 -fsSL -o "$2" "$1" ||
+      fail "could not download $1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$2" "$1" || fail "could not download $1"
+    wget --https-only --timeout=15 --tries=3 -q -O "$2" "$1" || fail "could not download $1"
   else
     fail "curl or wget is needed to download atelier"
   fi
@@ -68,6 +77,13 @@ tilde() {
 # reads. The line checks PATH first, so nested shells do not repeat it.
 add_to_path() {
   dir=$1
+  newline='
+'
+  case $dir in
+    *\"* | *\`* | *\$* | *:* | *\\* | *"$newline"*)
+      fail "ATELIER_INSTALL_DIR contains shell metacharacters; set ATELIER_NO_MODIFY_PATH=1 and add it to PATH yourself"
+      ;;
+  esac
   # $HOME stays literal, for the profile's shell to expand.
   case $dir in
     "$HOME"/*) entry="\$HOME${dir#"$HOME"}" ;;
@@ -107,16 +123,22 @@ add_to_path() {
     mkdir -p "$(dirname "$profile")"
     if [ -s "$profile" ]; then printf '\n' >> "$profile"; fi
     printf '%s\n' "$line" >> "$profile"
+    say ""
+    say "Added $(tilde "$dir") to PATH in $(tilde "$profile")."
+    say "Open a new terminal to use the atelier command; your agents can use it already."
+  else
+    say ""
+    say "Note: $(tilde "$profile") already has an atelier PATH entry; update it if you changed ATELIER_INSTALL_DIR."
   fi
-  say ""
-  say "Added $(tilde "$dir") to PATH in $(tilde "$profile")."
-  say "Open a new terminal to use the atelier command; your agents can use it already."
 }
 
 target() {
   case $(uname -s) in
     Darwin) os=apple-darwin ;;
     Linux) os=unknown-linux-musl ;;
+    MINGW* | MSYS* | CYGWIN* | Windows_NT)
+      fail "native Windows is not supported yet; run this installer inside WSL2 (Ubuntu) or use the Docker image"
+      ;;
     *) fail "there is no prebuilt atelier for $(uname -s); see https://github.com/$repo#build-from-source" ;;
   esac
   arch=$(uname -m)
@@ -136,6 +158,14 @@ main() {
   [ -n "${HOME:-}" ] || fail "HOME is not set"
   asset="atelier-$(target).tar.gz"
   version=${ATELIER_VERSION:-latest}
+  if [ "$version" != latest ]; then
+    case $version in
+      [0-9]*) version="v$version" ;;
+    esac
+    case $version in
+      *[!v0-9A-Za-z._-]* | "") fail "invalid ATELIER_VERSION: $version" ;;
+    esac
+  fi
   if [ -n "${ATELIER_DOWNLOAD_URL:-}" ]; then
     base=${ATELIER_DOWNLOAD_URL%/}
   elif [ "$version" = latest ]; then

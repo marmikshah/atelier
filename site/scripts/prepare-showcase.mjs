@@ -14,7 +14,10 @@ execFileSync(
 );
 
 await rm(output, { recursive: true, force: true });
-await cp(source, output, { recursive: true });
+await cp(source, output, {
+    recursive: true,
+    filter: (entry) => !path.basename(entry).startsWith('.'),
+});
 await writeFile(path.join(output, '..', '.nojekyll'), '');
 const fontLicenses = await Promise.all(
     ['jersey-10', 'vt323'].map(

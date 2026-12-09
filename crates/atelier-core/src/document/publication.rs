@@ -56,6 +56,7 @@ impl ExportStage {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let directory = parent.join(format!(".atelier-export-{}", uuid::Uuid::new_v4()));
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -88,6 +89,8 @@ impl ExportStage {
         let new_json = self.path("sheet.json");
         let old_png = prepare_destination(png, &new_png)?;
         let old_json = prepare_destination(json, &new_json)?;
+        #[cfg(not(unix))]
+        let _ = &old_json;
         #[cfg(unix)]
         if let (Some(a), Some(b)) = (&old_png, &old_json) {
             use std::os::unix::fs::MetadataExt;

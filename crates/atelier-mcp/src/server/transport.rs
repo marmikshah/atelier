@@ -39,6 +39,115 @@ fn validate_http_token(token: &str) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// Constant-time byte comparison for bearer authentication secrets.
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    std::hint::black_box(diff) == 0
+}
+
+fn valid_bearer_header(header: Option<&axum::http::HeaderValue>, expected_token: &[u8]) -> bool {
+    let Some(header) = header else {
+        return false;
+    };
+    let Some(provided) = header.as_bytes().strip_prefix(b"Bearer ") else {
+        return false;
+    };
+    constant_time_eq(provided, expected_token)
+}
+
+/// MCP Streamable HTTP Origin defense against cross-origin browser requests.
+/// Non-browser MCP clients omit `Origin` (`None`), while browsers attach the
+/// page origin (`https://evil.example` or `null`), which is rejected unless its
+/// authority is loopback or explicitly listed in `allowed_hosts`.
+fn origin_allowed(origin: Option<&axum::http::HeaderValue>, allowed_hosts: &[String]) -> bool {
+    let Some(raw) = origin else {
+        return true;
+    };
+    let Ok(text) = raw.to_str() else {
+        return false;
+    };
+    let Some((_, rest)) = text.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() {
+        return false;
+    }
+    if allowed_hosts
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(authority))
+    {
+        return true;
+    }
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host == "127.0.0.1"
+        || host == "::1"
+        || allowed_hosts
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(host))
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut sigterm = match signal(SignalKind::terminate()) {
+            Ok(stream) => Some(stream),
+            Err(error) => {
+                tracing::warn!(%error, "could not install SIGTERM handler");
+                None
+            }
+        };
+        tokio::select! {
+            res = tokio::signal::ctrl_c() => {
+                match res {
+                    Ok(()) => tracing::info!("SIGINT received, shutting down"),
+                    Err(error) => {
+                        tracing::warn!(%error, "could not listen for SIGINT; keeping server alive until SIGTERM");
+                        if let Some(stream) = &mut sigterm {
+                            let _ = stream.recv().await;
+                            tracing::info!("SIGTERM received, shutting down");
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    }
+                }
+            }
+            _ = async {
+                match &mut sigterm {
+                    Some(stream) => {
+                        let _ = stream.recv().await;
+                    }
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                tracing::info!("SIGTERM received, shutting down");
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => tracing::info!("shutdown signal received"),
+            Err(error) => {
+                tracing::warn!(%error, "could not install ctrl_c handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+}
+
 fn http_root_from_env(
     name: &str,
 ) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
@@ -164,11 +273,12 @@ pub async fn run_http_with_compact_tools(
         .with_compact_tools(compact)
         .with_http_paths(import_root, export_root);
     let mut config = StreamableHttpServerConfig::default();
-    for h in allowed_hosts {
-        if !config.allowed_hosts.contains(&h) {
-            config.allowed_hosts.push(h);
+    for h in &allowed_hosts {
+        if !config.allowed_hosts.contains(h) {
+            config.allowed_hosts.push(h.clone());
         }
     }
+    let origin_hosts = std::sync::Arc::new(allowed_hosts);
     // Stateless by design. The server keeps no per-session state — documents
     // load and save from disk on every call, and the studio and write-order
     // lock are process-global — so a session id would name nothing. Running
@@ -209,15 +319,30 @@ pub async fn run_http_with_compact_tools(
                     next.run(request).await
                 }
             },
+        ))
+        .layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let origin_hosts = origin_hosts.clone();
+                async move {
+                    use axum::response::IntoResponse;
+
+                    if !origin_allowed(
+                        request.headers().get(axum::http::header::ORIGIN),
+                        &origin_hosts,
+                    ) {
+                        return axum::http::StatusCode::FORBIDDEN.into_response();
+                    }
+                    next.run(request).await
+                }
+            },
         ));
     let router = if let Some(token) = &token {
-        let expected = HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|_| invalid_config("ATELIER_HTTP_TOKEN is not a valid bearer token"))?;
+        let expected = std::sync::Arc::new(token.as_bytes().to_vec());
         router.layer(axum::middleware::from_fn(
             move |request: axum::extract::Request, next: axum::middleware::Next| {
                 let expected = expected.clone();
                 async move {
-                    if request.headers().get(AUTHORIZATION) == Some(&expected) {
+                    if valid_bearer_header(request.headers().get(AUTHORIZATION), &expected) {
                         next.run(request).await
                     } else {
                         let mut response = axum::http::StatusCode::UNAUTHORIZED.into_response();
@@ -244,10 +369,7 @@ pub async fn run_http_with_compact_tools(
         listener,
         router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        let _ = tokio::signal::ctrl_c().await;
-        tracing::info!("shutdown signal received");
-    })
+    .with_graceful_shutdown(shutdown_signal())
     .await?;
     tracing::info!("atelier MCP server stopped");
     Ok(())
@@ -280,5 +402,60 @@ mod tests {
                 "accepted {invalid:?}"
             );
         }
+    }
+
+    #[test]
+    fn origin_guard_allows_loopback_and_blocks_cross_origin_browsers() {
+        use axum::http::HeaderValue;
+
+        let allowed = vec!["studio.internal:8765".to_string()];
+        assert!(origin_allowed(None, &allowed));
+        assert!(origin_allowed(
+            Some(&HeaderValue::from_static("http://127.0.0.1:3000")),
+            &allowed
+        ));
+        assert!(origin_allowed(
+            Some(&HeaderValue::from_static("http://localhost:5173")),
+            &allowed
+        ));
+        assert!(origin_allowed(
+            Some(&HeaderValue::from_static("http://[::1]:8080")),
+            &allowed
+        ));
+        assert!(origin_allowed(
+            Some(&HeaderValue::from_static("https://studio.internal:8765")),
+            &allowed
+        ));
+        assert!(!origin_allowed(
+            Some(&HeaderValue::from_static("https://evil.example")),
+            &allowed
+        ));
+        assert!(!origin_allowed(
+            Some(&HeaderValue::from_static("null")),
+            &allowed
+        ));
+    }
+
+    #[test]
+    fn constant_time_bearer_header_matches_exact_token_only() {
+        use axum::http::HeaderValue;
+
+        assert!(valid_bearer_header(
+            Some(&HeaderValue::from_static("Bearer secret-123")),
+            b"secret-123"
+        ));
+        assert!(!valid_bearer_header(
+            Some(&HeaderValue::from_static("Bearer secret-124")),
+            b"secret-123"
+        ));
+        assert!(!valid_bearer_header(
+            Some(&HeaderValue::from_static("Bearer secret-12")),
+            b"secret-123"
+        ));
+        assert!(!valid_bearer_header(
+            Some(&HeaderValue::from_static("Basic secret-123")),
+            b"secret-123"
+        ));
+        assert!(!valid_bearer_header(None, b"secret-123"));
     }
 }
