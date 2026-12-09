@@ -4,6 +4,8 @@
 //! that spawn the binary, and streamable HTTP ([`server::run_http`]) mounted at
 //! `/mcp`.
 
+#![forbid(unsafe_code)]
 #![allow(clippy::too_many_arguments)]
 
 pub mod server;
+pub mod skills;

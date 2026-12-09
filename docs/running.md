@@ -6,9 +6,10 @@
 
 | Interface | How to use it | Best for |
 | --- | --- | --- |
-| CLI | `atelier call TOOL '<json>'` | Individual tools and, with a source build, editing passes |
-| MCP over stdio | Have your client launch `atelier` with no arguments | Clients that manage their own server process |
-| MCP over HTTP | Run `atelier --http`, then connect to `http://127.0.0.1:8765/mcp` | Clients connecting to a running server |
+| Docker (recommended) | `ghcr.io/marmikshah/atelier:latest` ([Container image](#container-image)) | Zero-dependency, isolated MCP or HTTP deployments across macOS, Linux, and Windows |
+| CLI | `atelier call TOOL '<json>'` / `atelier apply pass.json` | Direct terminal scripting and batched editing passes |
+| MCP over stdio | Have your client launch `atelier` (or Docker) | Clients that manage their own server process |
+| MCP over HTTP | Run `atelier --http` (or `docker compose up -d`), connect to `http://127.0.0.1:8765/mcp` | Clients connecting to a running server |
 
 All three use the same tools and document format. CLI calls run in-process and
 need no server. Running bare `atelier` in a terminal waits for MCP input; use
@@ -85,24 +86,26 @@ default server configuration.
 
 ## Agent skills
 
-`atelier connect` registers the MCP server with Claude Code and Codex and
-installs the skills for each; the [installer](../README.md#install) runs it.
-With no arguments it connects every agent whose command is on `PATH`; name
-`claude` or `codex` to choose. It registers the binary by its absolute path,
-so desktop apps that do not see your shell's `PATH` can start it, and running
-it again replaces the earlier registration.
+`atelier connect` registers the MCP server across supported clients (`claude`,
+`codex`, `cursor`, `gemini`, `claude-desktop`, `windsurf`, `zed`) and installs
+bundled skills wherever supported; the [native installer](../README.md#install)
+runs it automatically. With no arguments it connects every detected client on
+`PATH` or in your home config directories; pass explicit client names to target
+specific ones.
 
-The bundled skills describe sprite creation, scene composition, and review:
+The four bundled skills cover sprite creation, scene composition, art review,
+and pixel-bitmap TrueType fonts (also served over MCP Prompts and
+`atelier://skills/*` Resources):
 
 ```sh
 atelier skills                        # list the bundled skills
-atelier skills show sprite            # read a guide without installing it
+atelier skills show font              # read a guide without installing it
 atelier skills install --for codex
 ```
 
-The installer also accepts `claude`, `cursor`, or `all`. It writes the
+`--for` accepts `claude`, `codex`, `cursor`, `gemini`, or `all`. It writes the
 bundled skills to the selected agent's user skill directory, replacing existing
-copies. Use `--dir PATH` instead of `--for` to choose a destination.
+copies. Use `--dir PATH` instead of `--for` to choose a custom destination.
 
 ## Document storage and recovery
 
@@ -259,8 +262,10 @@ document store is kept.
 
 ## Container image
 
-MCP clients can launch the published linux/amd64 image over stdio. Keep the
-volume mount, or documents are lost when the container exits:
+Docker is the recommended way to run Atelier with zero host dependencies and
+isolated filesystem access. MCP clients can launch the published
+`ghcr.io/marmikshah/atelier:latest` image over stdio. Keep the volume mount, or
+documents are lost when the container exits:
 
 ```json
 {

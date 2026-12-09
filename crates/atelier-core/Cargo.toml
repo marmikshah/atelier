@@ -21,3 +21,6 @@ write-fonts.workspace = true
 [dev-dependencies]
 ttf-parser.workspace = true
 ab_glyph.workspace = true
+
+[lints]
+workspace = true

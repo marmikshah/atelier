@@ -352,13 +352,7 @@ fn copy_managed_regular_file(src: &Path, dst: &Path, context: &str) -> Result<()
 
     let mut options = fs::File::options();
     options.read(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-
-        // Linux O_NOFOLLOW closes the final-component swap between lstat/open.
-        options.custom_flags(0o400000);
-    }
+    crate::store::set_nofollow(&mut options);
     let source = options
         .open(src)
         .map_err(|error| format!("cannot open {context} {}: {error}", src.display()))?;

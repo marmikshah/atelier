@@ -1,6 +1,13 @@
 # Drawing a place
 
-*Every tool named below is one call: `atelier call <tool> '<json-args>'` from a shell — or the same-named tool over MCP. Run `atelier init` once per project to keep its art in its own `./.atelier`.*
+Run `atelier init` once per project to keep its art in `./.atelier`. Group edits
+until the next visual check with `atelier apply pass.json` or MCP `doc_apply`.
+Put `doc_id` at the top, or start the `ops` array with a `doc_new` edit. Each
+edit has `name` and `arguments`. Add `"repeat":{"count":4,"step":{"frame":1}}`
+to paint or shift a band across consecutive frames starting at its explicit
+`frame`. Set `preview` for a contact sheet, or use `--image-out sheet.png` on
+the CLI. Inspect one tool's arguments with `atelier tools --schema <tool>` or
+MCP `tool_help`.
 
 A scene is not a big sprite. A sprite is one subject on nothing; a scene is
 several subjects in a space, and it succeeds or fails on whether that space
@@ -48,8 +55,8 @@ doc_new → layers back-to-front → lock a palette → value blocking → look 
 ```
 
 1. **`doc_new`**, capture its returned `doc_id`, and pass that id explicitly on
-   every later document call. Then add a layer per band (`doc_layer op=add`),
-   back to front.
+   every later document call (or once at the top of `doc_apply`). Then add a
+   layer per band (`doc_layer op=add`), back to front.
 2. **Lock a palette** (`doc_palette op=set` / `op=generate`). Which colours is
    the request's business.
 3. **Block values before colour.** Flat masses per band, darkest to lightest.
@@ -59,8 +66,8 @@ doc_new → layers back-to-front → lock a palette → value blocking → look 
    sources, what temperature. Then apply it *consistently*: every object lit on
    the same side, every shadow cast away from the same source. Inconsistent light
    is the single loudest tell that a scene was assembled rather than seen.
-5. **Work band by band, back to front**, with one `doc_draw` or `doc_fx`
-   operation per call. `doc_look` between bands.
+5. **Work band by band, back to front**, batching coherent strokes in `doc_apply`
+   with `preview` or calling `doc_look` between bands.
 6. **Detail only the focal area.** The eye lands in one place. Detail everywhere
    is detail nowhere, and it flattens the depth the bands just bought you.
 7. **Audit**: `doc_critique`, `doc_palette op=report`.
@@ -84,7 +91,8 @@ doc_new → layers back-to-front → lock a palette → value blocking → look 
 
 - Ambient motion only, on its own layer: a flicker, drifting particles, a slow
   parallax shift. The scene should not lurch.
-- `doc_frame op=add copy_from=<n>`, then repaint only the moving layer.
+- `doc_frame op=add copy_from=<n>`, then repaint only the moving layer (use
+  `doc_apply` `repeat` to step drifts cleanly across frames).
 - `doc_frame_diff` proves only that layer changed.
 - `doc_anim_audit` mode=`seam` for the loop wrap.
 

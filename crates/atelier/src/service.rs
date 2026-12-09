@@ -24,7 +24,19 @@ struct InstallOptions {
 /// servers require bearer authentication and must be run explicitly instead
 /// of persisting a secret in a systemd command or unit. Removal is part of
 /// `atelier uninstall`, which calls [`remove_daemon`].
+const DAEMON_USAGE: &str = "usage: atelier install [--port PORT | --bind LOOPBACK_ADDR] [--home DIR]\n\
+     \x20      atelier status [--json]\n\
+     \n\
+     install    set up or reconfigure the Linux systemd --user background daemon; asks for a port\n\
+     status     show whether the daemon is running and where logs live\n\
+     \n\
+     `atelier uninstall` stops the daemon and removes Atelier from this machine.";
+
 pub fn run(args: &[String]) -> i32 {
+    if matches!(args, [_, flag] if matches!(flag.as_str(), "--help" | "-h")) {
+        println!("{DAEMON_USAGE}");
+        return 0;
+    }
     let cmd = args.first().map(|s| s.as_str());
     // The daemon is a `systemd --user` unit. Say so plainly rather than letting
     // a missing `systemctl` surface as a confusing spawn failure.
@@ -81,17 +93,10 @@ pub fn run(args: &[String]) -> i32 {
             }
             install(&bind, &home_dir)
         }
-        Some("status") if args.len() == 1 => status(),
+        Some("status") if args.len() == 1 => status(false),
+        Some("status") if args.len() == 2 && args[1] == "--json" => status(true),
         _ => {
-            eprintln!(
-                "usage: atelier install [--port PORT | --bind LOOPBACK_ADDR] [--home DIR]\n\
-                 \x20      atelier status\n\
-                 \n\
-                 install    set up or reconfigure the background daemon; asks for a port\n\
-                 status     show whether the daemon is running and where logs live\n\
-                 \n\
-                 `atelier uninstall` stops the daemon and removes Atelier from this machine."
-            );
+            eprintln!("{DAEMON_USAGE}");
             2
         }
     }
@@ -264,7 +269,15 @@ fn validate_manifest_values(bind: &str, home_dir: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn home() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(PathBuf::from)
+    std::env::var_os("HOME")
+        .or_else(|| {
+            if cfg!(windows) {
+                std::env::var_os("USERPROFILE")
+            } else {
+                None
+            }
+        })
+        .map(PathBuf::from)
 }
 
 /// Default studio home (env → project `./.atelier` → global): the studio owns
@@ -432,15 +445,32 @@ pub(crate) fn daemon_running() -> bool {
     daemon_probe()
 }
 
-fn status() -> i32 {
+fn status(as_json: bool) -> i32 {
     let bind = installed_bind().unwrap_or_else(|| DEFAULT_BIND.to_string());
     let endpoint = mcp_url_for_bind(&bind);
-    if daemon_running() {
+    let running = daemon_running();
+    let installed = running || daemon_installed();
+    if as_json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "service": "atelier.service",
+                "installed": installed,
+                "active": running,
+                "bind": installed.then_some(bind.as_str()),
+                "endpoint": installed.then_some(endpoint.as_str()),
+                "logs": "journalctl --user -u atelier -f",
+            }))
+            .unwrap_or_default()
+        );
+        return i32::from(!running);
+    }
+    if running {
         println!(
             "● atelier.service: active\n  bind: {bind}\n  endpoint: {endpoint}\n  logs: journalctl --user -u atelier -f"
         );
         0
-    } else if daemon_installed() {
+    } else if installed {
         println!(
             "○ atelier.service: installed but not running\n  bind: {bind}\n  endpoint: {endpoint}\n  logs: journalctl --user -u atelier -f"
         );

@@ -390,7 +390,7 @@ def run_task(task, args, manifest, binary, wrapper, schema):
 {brief.read_text().strip()}
 
 Load and follow the atelier-sprite skill by reading
-{ROOT / "crates/atelier/skills/sprite.md"}.
+{ROOT / "crates/atelier-mcp/skills/sprite.md"}.
 Use {wrapper} for every Atelier invocation. It supplies this task's isolated
 store and records each call or apply pass as one tool invocation. Inspect tool
 schemas with its tools command as needed.
@@ -554,7 +554,7 @@ def collect(args, parser):
         version_key: subprocess.check_output(
             [args.client, "--version"], text=True
         ).strip(),
-        "skill_sha256": digest(ROOT / "crates/atelier/skills/sprite.md"),
+        "skill_sha256": digest(ROOT / "crates/atelier-mcp/skills/sprite.md"),
         "brief_sha256": {
             task: digest(ROOT / "showcase/tasks" / f"{task}.txt") for task in frozen
         },

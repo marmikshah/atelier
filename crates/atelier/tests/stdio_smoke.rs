@@ -142,6 +142,14 @@ fn stdio_server_handshakes_lists_and_calls() {
         init["capabilities"]["tools"].is_object(),
         "tools capability advertised: {init}"
     );
+    assert!(
+        init["capabilities"]["prompts"].is_object(),
+        "prompts capability advertised: {init}"
+    );
+    assert!(
+        init["capabilities"]["resources"].is_object(),
+        "resources capability advertised: {init}"
+    );
     assert_eq!(
         init["serverInfo"]["name"], "atelier",
         "server identity: {init}"
@@ -238,6 +246,103 @@ fn stdio_server_handshakes_lists_and_calls() {
     );
     assert_ne!(rgb["isError"], true, "RGB export: {rgb}");
     assert_eq!(std::fs::read(out.join("rgb.png")).unwrap()[25], 2);
+
+    // MCP Prompts: list all 4 skills and fetch `atelier-font` with arguments
+    let prompts = s.request("prompts/list", json!({}));
+    let prompt_names: Vec<&str> = prompts["prompts"]
+        .as_array()
+        .expect("prompts array")
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+    assert_eq!(
+        prompt_names,
+        vec![
+            "atelier-sprite",
+            "atelier-scene",
+            "atelier-review",
+            "atelier-font"
+        ]
+    );
+    let got_prompt = s.request(
+        "prompts/get",
+        json!({
+            "name": "atelier-font",
+            "arguments": {"doc_id": &doc_id[..8], "brief": "5x7 uppercase arcade font"}
+        }),
+    );
+    let prompt_text = got_prompt["messages"][0]["content"]["text"]
+        .as_str()
+        .expect("prompt message text");
+    assert!(prompt_text.contains("5x7 uppercase arcade font"));
+    assert!(prompt_text.contains(&doc_id[..8]));
+    assert!(prompt_text.contains("missing_glyph"));
+
+    // MCP Resource Templates & Resources (including short-ID resolution)
+    let templates = s.request("resources/templates/list", json!({}));
+    assert_eq!(
+        templates["resourceTemplates"]
+            .as_array()
+            .expect("templates")
+            .len(),
+        4
+    );
+    let resources = s.request("resources/list", json!({}));
+    let uris: Vec<&str> = resources["resources"]
+        .as_array()
+        .expect("resources")
+        .iter()
+        .filter_map(|r| r["uri"].as_str())
+        .collect();
+    assert!(uris.contains(&"atelier://skills/font"), "{uris:?}");
+    assert!(
+        uris.contains(&format!("atelier://documents/{doc_id}/info").as_str()),
+        "{uris:?}"
+    );
+
+    let skill_res = s.request("resources/read", json!({"uri": "atelier://skills/font"}));
+    assert!(
+        skill_res["contents"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("name: atelier-font")
+    );
+
+    let short = &doc_id[..8];
+    let info_res = s.request(
+        "resources/read",
+        json!({"uri": format!("atelier://documents/{short}/info")}),
+    );
+    let info_json: Value =
+        serde_json::from_str(info_res["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(info_json["doc_id"], doc_id);
+    assert_eq!(info_json["w"], 8);
+
+    let recipe_res = s.request(
+        "resources/read",
+        json!({"uri": format!("atelier://documents/{short}/recipe")}),
+    );
+    let recipe_text = recipe_res["contents"][0]["text"].as_str().unwrap();
+    assert!(
+        recipe_text.contains("\"name\":\"doc_new\""),
+        "{recipe_text}"
+    );
+    assert!(
+        recipe_text.contains("\"name\":\"doc_font\""),
+        "{recipe_text}"
+    );
+
+    let preview_res = s.request(
+        "resources/read",
+        json!({"uri": format!("atelier://documents/{short}/preview.png")}),
+    );
+    assert_eq!(preview_res["contents"][0]["mimeType"], "image/png");
+    assert!(
+        preview_res["contents"][0]["blob"]
+            .as_str()
+            .is_some_and(|b| b.len() > 32)
+    );
+    let _ = std::fs::remove_dir_all(out);
 }
 
 #[test]

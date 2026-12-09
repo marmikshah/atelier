@@ -39,11 +39,13 @@ A pass contains ops of {name, arguments}. Begin with doc_new or supply an existi
 Add repeat with count and step to increment integer arguments across frames.
 --image-out saves one contact sheet. Stdout contains doc_id, applied and revision.";
 
+const MAX_CLI_INPUT_BYTES: u64 = 8 * 1024 * 1024;
+
 fn read_json(reader: impl Read, source: &str, tool: ToolName) -> Result<String, String> {
     let limit = if tool == ToolName::DocApply {
         1024 * 1024
     } else {
-        u64::MAX
+        MAX_CLI_INPUT_BYTES
     };
     let mut raw = String::new();
     reader
@@ -51,7 +53,11 @@ fn read_json(reader: impl Read, source: &str, tool: ToolName) -> Result<String, 
         .read_to_string(&mut raw)
         .map_err(|error| format!("{source}: {error}"))?;
     if raw.len() as u64 > limit {
-        return Err("edit pass input exceeds 1 MiB".into());
+        return Err(if tool == ToolName::DocApply {
+            "edit pass input exceeds 1 MiB".into()
+        } else {
+            "tool argument input exceeds 8 MiB".into()
+        });
     }
     Ok(raw)
 }
@@ -163,8 +169,8 @@ fn write_inline_image(result: &rmcp::model::CallToolResult, path: &Path) -> Resu
 }
 
 pub(crate) async fn run(args: &[String], apply: bool) -> i32 {
-    if apply && matches!(args, [arg] if arg == "--help" || arg == "-h") {
-        println!("{APPLY_USAGE}");
+    if matches!(args, [arg] if arg == "--help" || arg == "-h") {
+        println!("{}", if apply { APPLY_USAGE } else { CALL_USAGE });
         return 0;
     }
     let call = match parse(args, apply) {

@@ -2,6 +2,8 @@
 //! against stand-in `claude` and `codex` commands that record their calls and
 //! keep a registration the way the real ones do.
 
+#![cfg(unix)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -213,7 +215,7 @@ fn connect_refuses_unknown_and_missing_agents() {
     machine.agent("codex", false);
 
     assert_eq!(
-        machine.atelier(&["connect", "cursor"]).status.code(),
+        machine.atelier(&["connect", "bogus"]).status.code(),
         Some(2)
     );
     let missing = machine.atelier(&["connect", "claude"]);
@@ -246,4 +248,114 @@ fn skills_install_help_and_usage_errors_leave_the_machine_untouched() {
     }
     assert!(!dir.exists());
     assert!(!machine.path(".claude/skills").exists());
+}
+
+#[test]
+fn connect_and_uninstall_preserve_user_settings_across_json_mcp_clients() {
+    use serde_json::{Value, json};
+
+    let machine = Machine::new("json-clients");
+    // Pre-populate Gemini and Zed configs with unrelated settings and other servers.
+    let gemini_cfg = machine.path(".gemini/settings.json");
+    std::fs::create_dir_all(gemini_cfg.parent().unwrap()).unwrap();
+    std::fs::write(
+        &gemini_cfg,
+        serde_json::to_string_pretty(&json!({
+            "theme": "Atelier Dark",
+            "mcpServers": {
+                "github": { "command": "/usr/local/bin/gh-mcp" }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let zed_cfg = machine.path(".config/zed/settings.json");
+    std::fs::create_dir_all(zed_cfg.parent().unwrap()).unwrap();
+    std::fs::write(
+        &zed_cfg,
+        serde_json::to_string_pretty(&json!({
+            "buffer_font_size": 14,
+            "context_servers": {
+                "postgres": { "command": { "path": "pg-mcp", "args": [] } }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    // Bare `connect` auto-detects `.gemini` and `.config/zed` without touching absent Cursor/Windsurf.
+    let auto = machine.atelier(&["connect"]);
+    assert_ok(&auto);
+    assert!(!machine.path(".cursor/mcp.json").exists());
+
+    // Explicit `connect --compact` configures Cursor, Gemini, Claude Desktop, Windsurf, and Zed.
+    let explicit = machine.atelier(&[
+        "connect",
+        "--compact",
+        "cursor",
+        "gemini",
+        "claude-desktop",
+        "windsurf",
+        "zed",
+    ]);
+    assert_ok(&explicit);
+
+    let cursor_json: Value =
+        serde_json::from_str(&std::fs::read_to_string(machine.path(".cursor/mcp.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        cursor_json["mcpServers"]["atelier"]["args"],
+        json!(["--compact"])
+    );
+    assert!(
+        machine
+            .path(".cursor/skills/atelier-font/SKILL.md")
+            .is_file()
+    );
+    assert!(
+        machine
+            .path(".gemini/skills/atelier-font/SKILL.md")
+            .is_file()
+    );
+
+    let gemini_after: Value =
+        serde_json::from_str(&std::fs::read_to_string(&gemini_cfg).unwrap()).unwrap();
+    assert_eq!(gemini_after["theme"], "Atelier Dark");
+    assert_eq!(
+        gemini_after["mcpServers"]["github"]["command"],
+        "/usr/local/bin/gh-mcp"
+    );
+    assert!(gemini_after["mcpServers"]["atelier"]["command"].is_string());
+
+    let zed_after: Value =
+        serde_json::from_str(&std::fs::read_to_string(&zed_cfg).unwrap()).unwrap();
+    assert_eq!(zed_after["buffer_font_size"], 14);
+    assert_eq!(
+        zed_after["context_servers"]["atelier"]["command"]["args"],
+        json!(["--compact"])
+    );
+
+    // Uninstall removes only `atelier` and cleans empty Cursor/Windsurf/Desktop files.
+    let uninstalled = machine.atelier(&["uninstall", "--yes"]);
+    assert_ok(&uninstalled);
+    assert!(!machine.path(".cursor/mcp.json").exists());
+    assert!(!machine.path(".codeium/windsurf/mcp_config.json").exists());
+    assert!(!machine.path(".cursor/skills/atelier-font").exists());
+    assert!(!machine.path(".gemini/skills/atelier-font").exists());
+
+    let gemini_final: Value =
+        serde_json::from_str(&std::fs::read_to_string(&gemini_cfg).unwrap()).unwrap();
+    assert_eq!(gemini_final["theme"], "Atelier Dark");
+    assert!(gemini_final["mcpServers"].get("atelier").is_none());
+    assert_eq!(
+        gemini_final["mcpServers"]["github"]["command"],
+        "/usr/local/bin/gh-mcp"
+    );
+
+    let zed_final: Value =
+        serde_json::from_str(&std::fs::read_to_string(&zed_cfg).unwrap()).unwrap();
+    assert_eq!(zed_final["buffer_font_size"], 14);
+    assert!(zed_final["context_servers"].get("atelier").is_none());
+    assert!(zed_final["context_servers"].get("postgres").is_some());
 }

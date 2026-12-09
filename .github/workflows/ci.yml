@@ -47,6 +47,23 @@ jobs:
           ATELIER_BIN: ${{ github.workspace }}/target/release/atelier
         run: python3 -m unittest discover -s tools/tests
 
+  windows:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Rust (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: 1.98.0
+          components: clippy
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked --lib --bins
+
   tooling:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-24.04
@@ -140,14 +157,15 @@ jobs:
 
   gate:
     name: ci / gate
-    if: always()
-    needs: [rust, tooling, site, container]
+    if: ${{ always() && !cancelled() }}
+    needs: [rust, windows, tooling, site, container]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require all active CI jobs to pass
         env:
           RUST_RESULT: ${{ needs.rust.result }}
+          WINDOWS_RESULT: ${{ needs.windows.result }}
           TOOLING_RESULT: ${{ needs.tooling.result }}
           SITE_RESULT: ${{ needs.site.result }}
           CONTAINER_RESULT: ${{ needs.container.result }}
@@ -157,7 +175,7 @@ jobs:
           if [ "$IS_DRAFT" = "true" ]; then
             exit 0
           fi
-          for res in "$RUST_RESULT" "$TOOLING_RESULT" "$SITE_RESULT"; do
+          for res in "$RUST_RESULT" "$WINDOWS_RESULT" "$TOOLING_RESULT" "$SITE_RESULT"; do
             if [ "$res" != "success" ]; then
               echo "::error::Required CI job did not succeed (got '$res')"
               exit 1

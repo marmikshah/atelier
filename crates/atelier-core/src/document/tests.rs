@@ -2553,3 +2553,201 @@ fn extreme_i32_coordinates_clip_cleanly_without_overflow_panics() {
         .unwrap();
     assert_eq!(stamped, 0);
 }
+
+#[test]
+fn property_random_extreme_draw_fx_and_region_ops_never_panic_or_corrupt_dimensions() {
+    let mut doc = Document::new("prop-clip", 16, 12);
+    doc.add_layer(Some("fg".into()), 220, crate::raster::Blend::Normal);
+    doc.add_frames(100, None, 1).unwrap();
+
+    let pick_coord = |seed: i32, salt: i32| -> i32 {
+        let h = crate::raster::hash2(seed, salt, 0xA7E1_1E20);
+        match h % 12 {
+            0 => i32::MIN,
+            1 => i32::MIN + 1,
+            2 => i32::MAX,
+            3 => i32::MAX - 1,
+            4 => -100_000 + ((h >> 8) as i32 % 500),
+            5 => 100_000 - ((h >> 8) as i32 % 500),
+            _ => ((h >> 4) % 48) as i32 - 16,
+        }
+    };
+
+    for step in 0..600_i32 {
+        let layer = (crate::raster::hash2(step, 1, 7) as usize) % 2;
+        let frame = (crate::raster::hash2(step, 2, 7) as usize) % 2;
+        let x0 = pick_coord(step, 10);
+        let y0 = pick_coord(step, 11);
+        let x1 = pick_coord(step, 12);
+        let y1 = pick_coord(step, 13);
+        let color = [
+            (crate::raster::hash2(step, 20, 9) & 0xFF) as u8,
+            (crate::raster::hash2(step, 21, 9) & 0xFF) as u8,
+            (crate::raster::hash2(step, 22, 9) & 0xFF) as u8,
+            255,
+        ];
+
+        match step % 10 {
+            0 => {
+                let _ = doc.apply_op(
+                    layer,
+                    frame,
+                    &json!({"op":"line","x0":x0,"y0":y0,"x1":x1,"y1":y1,"color":color,"size":(step % 4) + 1}),
+                );
+            }
+            1 => {
+                let _ = doc.apply_op(
+                    layer,
+                    frame,
+                    &json!({"op":"rect","x0":x0,"y0":y0,"x1":x1,"y1":y1,"color":color,"fill":step % 2 == 0}),
+                );
+            }
+            2 => {
+                let _ = doc.apply_op(
+                    layer,
+                    frame,
+                    &json!({"op":"ellipse","cx":x0,"cy":y0,"rx":(step % 20) - 2,"ry":(step % 15) - 2,"color":color,"fill":step % 3 == 0}),
+                );
+            }
+            3 => {
+                let x2 = pick_coord(step, 14);
+                let y2 = pick_coord(step, 15);
+                let _ = doc.apply_op(
+                    layer,
+                    frame,
+                    &json!({"op":"polygon","points":[[x0,y0],[x1,y1],[x2,y2]],"color":color}),
+                );
+            }
+            4 => {
+                let xm = pick_coord(step, 16);
+                let ym = pick_coord(step, 17);
+                let _ = doc.apply_op(
+                    layer,
+                    frame,
+                    &json!({"op":"curve","points":[[x0,y0],[xm,ym],[x1,y1]],"color":color,"width":2,"aa":false}),
+                );
+            }
+            5 => {
+                let mut legend = std::collections::HashMap::new();
+                legend.insert('k', color);
+                let rows = vec!["k.k".to_string(), ".k.".to_string()];
+                let _ = doc.paint_grid(layer, frame, x0, y0, &legend, &rows, step % 2 == 0);
+            }
+            6 => {
+                let _ = doc.clear_region(layer, frame, x0, y0, x1, y1);
+            }
+            7 => {
+                let dx = pick_coord(step, 18);
+                let dy = pick_coord(step, 19);
+                let _ = doc.move_region(layer, frame, x0, y0, x1, y1, dx, dy);
+            }
+            8 => {
+                let _ = doc.drop_shadow(layer, frame, x0, y0, color, 160, (step % 3) - 1);
+            }
+            _ => {
+                let _ = doc.apply_op(layer, frame, &json!({"op":"shift","dx":x0,"dy":y0}));
+            }
+        }
+
+        for l in 0..2 {
+            for f in 0..2 {
+                let cel = doc.cel_image(l, f).unwrap();
+                assert_eq!((cel.width(), cel.height()), (16, 12));
+            }
+        }
+    }
+
+    let rendered = doc.flatten(0);
+    assert_eq!((rendered.width(), rendered.height()), (16, 12));
+}
+
+#[test]
+fn property_colour_space_and_rescale_round_trips_preserve_invariants() {
+    // 1. sRGB <-> OKLab and sRGB <-> HSL round-trip within <= 1 LSB across 1,024 colours.
+    for i in 0..1024_i32 {
+        let rgb = match i {
+            0 => [0, 0, 0],
+            1 => [255, 255, 255],
+            2 => [255, 0, 0],
+            3 => [0, 255, 0],
+            4 => [0, 0, 255],
+            5..=20 => {
+                let g = ((i - 5) * 17) as u8;
+                [g, g, g]
+            }
+            _ => [
+                (crate::raster::hash2(i, 1, 99) & 0xFF) as u8,
+                (crate::raster::hash2(i, 2, 99) & 0xFF) as u8,
+                (crate::raster::hash2(i, 3, 99) & 0xFF) as u8,
+            ],
+        };
+        let lab = crate::raster::srgb_to_oklab([rgb[0], rgb[1], rgb[2], 255]);
+        let back_oklab = crate::raster::oklab_to_srgb(lab);
+        for c in 0..3 {
+            let diff = (i16::from(rgb[c]) - i16::from(back_oklab[c])).abs();
+            assert!(
+                diff <= 1,
+                "OKLab drift > 1 LSB for {rgb:?} -> {back_oklab:?}"
+            );
+        }
+
+        let (h, s, l) = crate::raster::rgb_to_hsl(rgb[0], rgb[1], rgb[2]);
+        let back_hsl = crate::raster::hsl_to_rgb(h, s, l);
+        for c in 0..3 {
+            let diff = (i16::from(rgb[c]) - i16::from(back_hsl[c])).abs();
+            assert!(diff <= 1, "HSL drift > 1 LSB for {rgb:?} -> {back_hsl:?}");
+        }
+    }
+
+    // 2. Multi-layer, multi-frame rescale `UpNearest` -> `DownMajority` / `DownNearest` is exact identity.
+    let build_sample = |factor: u32| {
+        let mut doc = Document::new("rescale-id", 7, 5);
+        doc.add_layer(Some("top".into()), 255, crate::raster::Blend::Normal);
+        doc.add_frames(80, None, 1).unwrap();
+        for layer in 0..2 {
+            for frame in 0..2 {
+                for y in 0..5_i32 {
+                    for x in 0..7_i32 {
+                        let h = crate::raster::hash2(
+                            x + layer as i32 * 11,
+                            y + frame as i32 * 13,
+                            u64::from(factor),
+                        );
+                        if h & 3 != 0 {
+                            let rgba = [
+                                (h & 0xFF) as u8,
+                                ((h >> 8) & 0xFF) as u8,
+                                ((h >> 16) & 0xFF) as u8,
+                                255,
+                            ];
+                            let _ = doc.apply_op(
+                                layer,
+                                frame,
+                                &json!({"op":"pencil","points":[[x,y]],"color":rgba}),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        doc
+    };
+
+    for factor in [2_u32, 3, 4, 8] {
+        let original = build_sample(factor);
+        for down_mode in [Rescale::DownMajority, Rescale::DownNearest] {
+            let mut round = build_sample(factor);
+            round.rescale(Rescale::UpNearest, factor).unwrap();
+            assert_eq!((round.meta().w, round.meta().h), (7 * factor, 5 * factor));
+            round.rescale(down_mode, factor).unwrap();
+            assert_eq!((round.meta().w, round.meta().h), (7, 5));
+            for frame in 0..2 {
+                assert_eq!(
+                    round.flatten(frame),
+                    original.flatten(frame),
+                    "factor={factor}, down_mode={down_mode:?}"
+                );
+            }
+        }
+    }
+}

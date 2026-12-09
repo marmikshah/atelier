@@ -25,7 +25,35 @@ use atelier_studio::{
 use rmcp::model::CallToolResult;
 
 /// One-line usage banner, shared by the `--help` path and the arg-error paths.
-const USAGE: &str = "usage: atelier replay <file.recipe | doc-id> [--show | --export FILE.gif [--scale N]] [--home DIR]";
+const USAGE: &str = "usage: atelier replay <file.recipe | doc-id> [--show [--color auto|always|never] | --export FILE.gif [--scale N]] [--home DIR]";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ColorChoice {
+    #[default]
+    Auto,
+    Always,
+    Never,
+}
+
+impl ColorChoice {
+    fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "auto" => Some(Self::Auto),
+            "always" => Some(Self::Always),
+            "never" => Some(Self::Never),
+            _ => None,
+        }
+    }
+
+    fn use_ansi(self) -> bool {
+        use std::io::IsTerminal;
+        match self {
+            Self::Always => true,
+            Self::Never => false,
+            Self::Auto => std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none(),
+        }
+    }
+}
 
 struct GifExport<'a> {
     path: &'a str,
@@ -81,22 +109,25 @@ fn resolve_source(path: &str, home: Option<&Path>) -> Result<String, String> {
         Some(dir) => PathBuf::from(dir),
         None => crate::service::default_home(),
     };
-    let doc = root.join("documents").join(path);
+    let studio = Studio::with_home(root.clone());
+    let _lock = studio.lock_store_shared()?;
+    let resolved_id = studio
+        .expand_id_prefix(path)?
+        .unwrap_or_else(|| path.to_string());
+    let doc = root.join("documents").join(&resolved_id);
     if !doc.is_dir() {
         return Err(format!(
             "no file or document '{path}' (looked in {})",
             root.join("documents").display()
         ));
     }
-    let studio = Studio::with_home(root);
-    let _lock = studio.lock_store_shared()?;
     let journal = doc.join(atelier_studio::JOURNAL_FILE);
     if !journal.is_file() {
         return Err(format!(
-            "document '{path}' has no journal — no replay source is available"
+            "document '{resolved_id}' has no journal — no replay source is available"
         ));
     }
-    read_source(&journal, &format!("{path}'s journal"))
+    read_source(&journal, &format!("{resolved_id}'s journal"))
 }
 
 /// Entry point for the `replay` subcommand. Returns a process exit code.
@@ -105,6 +136,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut path: Option<&str> = None;
     let mut home = None;
     let mut show = false;
+    let mut color = ColorChoice::Auto;
     let mut export_path = None;
     let mut scale = None;
     let mut i = 0;
@@ -145,6 +177,22 @@ pub fn run(args: &[String]) -> i32 {
             }
             "--show" => {
                 show = true;
+                i += 1;
+            }
+            "--color" => {
+                let Some(value) = args.get(i + 1).and_then(|v| ColorChoice::parse(v)) else {
+                    eprintln!("replay: --color needs one of auto, always, or never");
+                    return 2;
+                };
+                color = value;
+                i += 2;
+            }
+            flag if flag.starts_with("--color=") => {
+                let Some(value) = ColorChoice::parse(&flag["--color=".len()..]) else {
+                    eprintln!("replay: --color needs one of auto, always, or never");
+                    return 2;
+                };
+                color = value;
                 i += 1;
             }
             "--help" | "-h" => {
@@ -213,7 +261,7 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("replay: ignored an incomplete final journal line");
     }
     let export = export_path.map(|path| GifExport { path, scale });
-    match drive(recipe, home.as_deref(), show, export) {
+    match drive_with_color(recipe, home.as_deref(), show, color.use_ansi(), export) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("replay: {e}");
@@ -223,14 +271,25 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 /// Build the in-process tool server and run every step in order.
+#[cfg(test)]
 fn drive(
     recipe: ParsedJournal,
     home: Option<&Path>,
     show: bool,
     export: Option<GifExport<'_>>,
 ) -> Result<(), String> {
+    drive_with_color(recipe, home, show, true, export)
+}
+
+fn drive_with_color(
+    recipe: ParsedJournal,
+    home: Option<&Path>,
+    show: bool,
+    ansi: bool,
+    export: Option<GifExport<'_>>,
+) -> Result<(), String> {
     if show {
-        return show_session(&recipe);
+        return show_session(&recipe, ansi);
     }
     // `--home` roots an isolated store for the run; otherwise the ambient
     // ATELIER_HOME (or the default) is where the rebuild lands.
@@ -243,14 +302,14 @@ fn drive(
 
 /// `--show`: replay in a private generation that is never published, printing
 /// each call with the pixels it changed.
-fn show_session(recipe: &ParsedJournal) -> Result<(), String> {
+fn show_session(recipe: &ParsedJournal, ansi: bool) -> Result<(), String> {
     let temporary = tempfile::Builder::new()
         .prefix("atelier-replay-")
         .tempdir()
         .map_err(|e| e.to_string())?;
     let studio = Studio::with_home(temporary.path().to_owned());
     let transaction = studio.begin_transaction(None)?;
-    match run_session(recipe, &transaction, true) {
+    match run_session(recipe, &transaction, Some(ansi)) {
         // The reader closed the pager or pipe: stop without complaint.
         Err(error) if error == OUTPUT_CLOSED => return Ok(()),
         other => other?,
@@ -274,7 +333,7 @@ fn run_atomic_session(
     let _store_lock = studio.lock_store_exclusive()?;
     studio.cleanup_stale_transactions()?;
     let transaction = studio.begin_transaction(None)?;
-    let minted = run_session(recipe, &transaction, false)
+    let minted = run_session(recipe, &transaction, None)
         .map_err(|error| format!("{error}; no replayed document was published"))?;
 
     let commit = transaction
@@ -319,9 +378,9 @@ fn run_atomic_session(
 fn run_session(
     recipe: &ParsedJournal,
     stage: &StoreTransaction,
-    show: bool,
+    show_ansi: Option<bool>,
 ) -> Result<String, String> {
-    if !show {
+    if show_ansi.is_none() {
         eprintln!("== replaying journal");
     }
 
@@ -358,8 +417,10 @@ fn run_session(
         // payload with isError set; treat that as a failed step too.
         let is_error = server::is_error_result(&result);
         let summary = summarize(&result);
-        if show && !is_error {
-            if !emit(&shown_step(&session, idx, step, &result)) {
+        if let Some(ansi) = show_ansi
+            && !is_error
+        {
+            if !emit(&shown_step_colored(&session, idx, step, &result, ansi)) {
                 return Err(OUTPUT_CLOSED.into());
             }
         } else {
@@ -381,7 +442,7 @@ fn run_session(
                     idx + 1
                 ));
             };
-            if recorded != minted && !show {
+            if recorded != minted && show_ansi.is_none() {
                 eprintln!("replay: '{recorded}' rebuilds as '{minted}'");
             }
             identity = Some((recorded, minted));
@@ -434,13 +495,24 @@ fn minted_id(result: &CallToolResult) -> Option<String> {
         .map(str::to_string)
 }
 
-/// One step for `--show`: what was called, on which layer by name, and the
-/// frame's pixels inside the area the call changed.
+#[cfg(test)]
 fn shown_step(
     session: &ReplaySession<'_>,
     idx: usize,
     step: &JournalEntry,
     result: &CallToolResult,
+) -> String {
+    shown_step_colored(session, idx, step, result, true)
+}
+
+/// One step for `--show`: what was called, on which layer by name, and the
+/// frame's pixels inside the area the call changed.
+fn shown_step_colored(
+    session: &ReplaySession<'_>,
+    idx: usize,
+    step: &JournalEntry,
+    result: &CallToolResult,
+    ansi: bool,
 ) -> String {
     let tool = step.tool.as_str();
     let mut out = format!(
@@ -481,11 +553,28 @@ fn shown_step(
         Some(rows) => {
             for row in rows {
                 out.push_str("  ");
-                out.push_str(&paint_row(row.as_str().unwrap_or("")));
+                let text = row.as_str().unwrap_or("");
+                out.push_str(&if ansi {
+                    paint_row(text)
+                } else {
+                    paint_row_plain(text)
+                });
                 out.push('\n');
             }
         }
         None => out.push_str("  (area too large to draw)\n"),
+    }
+    out
+}
+
+fn paint_row_plain(row: &str) -> String {
+    let mut out = String::new();
+    for token in row.split(' ') {
+        if token.starts_with('#') && token.len() >= 7 {
+            out.push_str("██");
+        } else {
+            out.push_str("··");
+        }
     }
     out
 }

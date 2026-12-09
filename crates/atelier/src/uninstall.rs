@@ -15,9 +15,10 @@ use crate::{library, service, skills};
 
 const USAGE: &str = "usage: atelier uninstall [--documents] [--yes]
 
-Remove atelier's MCP server from Claude Code and Codex, the daemon, the
-installed agent skills, the PATH line the installer added, and this binary.
-Shows the plan and asks for confirmation first.
+Remove atelier's MCP server from connected agents (Claude Code, Codex, Cursor,
+Gemini CLI, Claude Desktop, Windsurf, Zed), the daemon, the installed agent
+skills, the PATH line the installer added, and this binary. Shows the plan and
+asks for confirmation first.
 
   --documents  also delete Atelier artwork under ATELIER_HOME or ~/.atelier
   --yes, -y    skip the confirmation prompt";
@@ -82,7 +83,10 @@ impl Places {
             })
             .unwrap_or_default();
         Places {
-            agents: AGENTS.iter().filter(|agent| agent.registered()).collect(),
+            agents: AGENTS
+                .iter()
+                .filter(|agent| agent.registered(home.as_deref()))
+                .collect(),
             daemon_unit: if cfg!(target_os = "linux") {
                 service::daemon_manifest()
             } else {
@@ -278,7 +282,7 @@ fn remove_skill(dir: &Path) -> Result<String, String> {
 
 /// Delete everything in the plan. Returns what was removed and what failed;
 /// one failure does not stop the rest, so a second run can finish the job.
-fn apply(plan: &Plan, cargo_bin: Option<&Path>) -> (Vec<String>, Vec<String>) {
+fn apply(plan: &Plan, home: Option<&Path>, cargo_bin: Option<&Path>) -> (Vec<String>, Vec<String>) {
     let mut removed = Vec::new();
     let mut failed = Vec::new();
     let mut record = |result: Result<String, String>| match result {
@@ -288,7 +292,7 @@ fn apply(plan: &Plan, cargo_bin: Option<&Path>) -> (Vec<String>, Vec<String>) {
     for agent in &plan.agents {
         record(
             agent
-                .unregister()
+                .unregister(home)
                 .map(|_| format!("{} MCP server registration", agent.label)),
         );
     }
@@ -362,6 +366,13 @@ fn describe(plan: &Plan) -> String {
 
 /// Entry point for `atelier uninstall`. Returns a process exit code.
 pub fn run(args: &[String]) -> i32 {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--help" | "-h"))
+    {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse(args) {
         Ok(options) => options,
         Err(error) => {
@@ -370,7 +381,8 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     let places = Places::here();
-    let cargo_bin = cargo_bin_dir(places.home.as_deref());
+    let home = places.home.clone();
+    let cargo_bin = cargo_bin_dir(home.as_deref());
     let plan = plan(places, &service::global_home(), options.documents);
     eprintln!("{}", describe(&plan));
     if plan.is_empty() {
@@ -381,17 +393,14 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("aborted; nothing was removed");
         return 1;
     }
-    let (removed, failed) = apply(&plan, cargo_bin.as_deref());
+    let (removed, failed) = apply(&plan, home.as_deref(), cargo_bin.as_deref());
     for what in &removed {
         println!("✓ removed {what}");
     }
     for error in &failed {
         eprintln!("✗ {error}");
     }
-    eprintln!(
-        "\nNot touched: directory-local ./.atelier stores created with `atelier init`,\n\
-         and atelier entries in MCP clients other than Claude Code and Codex."
-    );
+    eprintln!("\nNot touched: directory-local ./.atelier stores created with `atelier init`.");
     if failed.is_empty() { 0 } else { 1 }
 }
 
@@ -457,7 +466,7 @@ mod tests {
             &home.join("store"),
             false,
         );
-        let (_, errors) = apply(&plan, None);
+        let (_, errors) = apply(&plan, Some(&home), None);
         assert!(errors.is_empty(), "{errors:?}");
         assert!(!dir.join("SKILL.md").exists());
         assert_eq!(std::fs::read_to_string(user_file).unwrap(), "ochre");
@@ -495,7 +504,7 @@ mod tests {
         assert_eq!(first.kept_documents, Some(store.clone()));
         assert!(describe(&first).contains("pass --documents"));
 
-        let (removed, failed) = apply(&first, None);
+        let (removed, failed) = apply(&first, Some(&home), None);
         assert!(failed.is_empty(), "{failed:?}");
         assert_eq!(removed.len(), 3);
         assert!(!sprite.exists());
@@ -522,7 +531,7 @@ mod tests {
         assert_eq!(plan.documents, Some(store.clone()));
         assert_eq!(plan.kept_documents, None);
         assert!(describe(&plan).contains("permanently"));
-        let (removed, failed) = apply(&plan, None);
+        let (removed, failed) = apply(&plan, Some(&home), None);
         assert!(failed.is_empty(), "{failed:?}");
         assert_eq!(removed.len(), 1);
         assert!(!store.exists());
@@ -559,7 +568,7 @@ mod tests {
 
         let plan = plan(places, &home.join(".atelier"), false);
         assert_eq!(plan.profiles, vec![zshrc.clone(), fish.clone()]);
-        let (_, failed) = apply(&plan, None);
+        let (_, failed) = apply(&plan, Some(&home), None);
         assert!(failed.is_empty(), "{failed:?}");
         assert_eq!(
             std::fs::read_to_string(&zshrc).unwrap(),

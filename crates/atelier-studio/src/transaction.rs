@@ -10,10 +10,12 @@ use std::path::{Path, PathBuf};
 
 use uuid::Uuid;
 
-use super::atomic_rename::exchange;
+use super::atomic_rename::{exchange, is_rename_flag_unsupported};
 use super::{DrawingEdits, JOURNAL_FILE, Studio};
 
 const TRANSACTIONS_DIR: &str = ".transactions";
+const SWAP_PENDING_PREFIX: &str = ".swap-pending-";
+const SWAP_BACKUP_PREFIX: &str = ".swap-backup-";
 
 /// Result after a transaction has crossed its atomic visibility point.
 ///
@@ -102,7 +104,7 @@ impl StoreTransaction {
         }
 
         match (live_exists, staged_exists) {
-            (true, true) => rename_exchange(&live, &staged)?,
+            (true, true) => publish_existing(&self.live_docs_dir, id, &live, &staged)?,
             (false, true) => fs::rename(&staged, &live)
                 .map_err(|e| format!("cannot publish new document '{id}': {e}"))?,
             (true, false) => fs::rename(&live, &staged)
@@ -135,9 +137,65 @@ impl Drop for StoreTransaction {
 }
 
 impl Studio {
+    /// Complete any fallback two-step directory swap interrupted by a process
+    /// crash or power loss. Safe whenever the caller holds `.store.lock`.
+    pub(crate) fn recover_interrupted_swaps(&self) -> Result<(), String> {
+        let tx_root = self.docs_dir.join(TRANSACTIONS_DIR);
+        let entries = match fs::read_dir(&tx_root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => {
+                return Err(format!(
+                    "cannot inspect swap recovery markers at {}: {error}",
+                    tx_root.display()
+                ));
+            }
+        };
+        for entry in entries.flatten() {
+            let file_name = entry.file_name().to_string_lossy().to_string();
+            let Some(id) = file_name.strip_prefix(SWAP_PENDING_PREFIX) else {
+                continue;
+            };
+            if !Self::valid_id(id) {
+                continue;
+            }
+            let marker = entry.path();
+            let live = self.docs_dir.join(id);
+            let backup = tx_root.join(format!("{SWAP_BACKUP_PREFIX}{id}"));
+            let staged_target = fs::read_to_string(&marker)
+                .ok()
+                .map(|raw| PathBuf::from(raw.trim()));
+            if !live.exists() {
+                if let Some(staged) = staged_target.as_deref()
+                    && staged.join("doc.json").is_file()
+                {
+                    fs::rename(staged, &live).map_err(|error| {
+                        format!(
+                            "cannot roll forward interrupted swap for '{id}' from {}: {error}",
+                            staged.display()
+                        )
+                    })?;
+                } else if backup.is_dir() {
+                    fs::rename(&backup, &live).map_err(|error| {
+                        format!(
+                            "cannot roll back interrupted swap for '{id}' from {}: {error}",
+                            backup.display()
+                        )
+                    })?;
+                }
+            }
+            if live.is_dir() {
+                let _ = fs::remove_dir_all(&backup);
+                let _ = fs::remove_file(&marker);
+            }
+        }
+        Ok(())
+    }
+
     /// Remove transaction debris left by a killed process. The caller must hold
     /// the live store's exclusive lock, so no other writer can be staging.
     pub fn cleanup_stale_transactions(&self) -> Result<(), String> {
+        self.recover_interrupted_swaps()?;
         let root = self.docs_dir.join(TRANSACTIONS_DIR);
         match fs::symlink_metadata(&root) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -352,8 +410,7 @@ fn sync_changed_tree(staged: &Path, live: Option<&Path>) -> Result<(), String> {
                 continue;
             }
             dir_changed = true;
-            fs::File::open(&child)
-                .and_then(|file| file.sync_all())
+            sync_regular_file(&child)
                 .map_err(|e| format!("cannot sync {}: {e}", child.display()))?;
         } else {
             return Err(format!(
@@ -394,8 +451,26 @@ fn is_unchanged_hardlink(staged_file: &Path, live_file: Option<&Path>) -> bool {
     }
 }
 
+#[cfg(not(windows))]
+fn sync_regular_file(path: &Path) -> std::io::Result<()> {
+    fs::File::open(path)?.sync_all()
+}
+
+#[cfg(windows)]
+fn sync_regular_file(path: &Path) -> std::io::Result<()> {
+    // Win32 FlushFileBuffers (`File::sync_all`) requires GENERIC_WRITE access;
+    // opening read-only (`File::open`) fails with ERROR_ACCESS_DENIED (os error 5).
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+#[cfg(not(windows))]
 fn sync_dir(path: &Path) -> std::io::Result<()> {
     fs::File::open(path)?.sync_all()
+}
+
+#[cfg(windows)]
+fn sync_dir(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn commit_outcome(id: &str, store_sync: std::io::Result<()>) -> CommitOutcome {
@@ -409,15 +484,84 @@ fn commit_outcome(id: &str, store_sync: std::io::Result<()>) -> CommitOutcome {
     }
 }
 
-fn rename_exchange(left: &Path, right: &Path) -> Result<(), String> {
-    exchange(left, right).map_err(|error| {
-        format!(
+fn publish_existing(
+    live_docs_dir: &Path,
+    id: &str,
+    live: &Path,
+    staged: &Path,
+) -> Result<(), String> {
+    match exchange(live, staged) {
+        Ok(()) => Ok(()),
+        Err(error) if is_rename_flag_unsupported(&error) => {
+            fallback_directory_swap(live_docs_dir, id, live, staged)
+        }
+        Err(error) => Err(format!(
             "cannot atomically exchange {} and {}: {}",
-            left.display(),
-            right.display(),
+            live.display(),
+            staged.display(),
             error
-        )
-    })
+        )),
+    }
+}
+
+/// Crash-journaled two-rename directory swap under the held store lock, used on
+/// Windows, *BSD, and FUSE/NFS mounts where single-syscall directory exchange
+/// is unavailable.
+fn fallback_directory_swap(
+    live_docs_dir: &Path,
+    id: &str,
+    live: &Path,
+    staged: &Path,
+) -> Result<(), String> {
+    let tx_root = live_docs_dir.join(TRANSACTIONS_DIR);
+    ensure_directory(&tx_root, "transaction directory")?;
+    let marker = tx_root.join(format!("{SWAP_PENDING_PREFIX}{id}"));
+    let backup = tx_root.join(format!("{SWAP_BACKUP_PREFIX}{id}"));
+    if backup.exists() {
+        fs::remove_dir_all(&backup).map_err(|error| {
+            format!(
+                "cannot clear stale swap backup {}: {error}",
+                backup.display()
+            )
+        })?;
+    }
+
+    {
+        use std::io::Write;
+        let mut file = fs::File::create(&marker)
+            .map_err(|e| format!("cannot write swap marker {}: {e}", marker.display()))?;
+        writeln!(file, "{}", staged.display())
+            .and_then(|()| file.sync_all())
+            .map_err(|e| format!("cannot sync swap marker {}: {e}", marker.display()))?;
+    }
+
+    if let Err(error) = fs::rename(live, &backup) {
+        let _ = fs::remove_file(&marker);
+        return Err(format!(
+            "cannot move live document '{}' to swap backup: {error}",
+            live.display()
+        ));
+    }
+
+    if let Err(error) = fs::rename(staged, live) {
+        let rollback = fs::rename(&backup, live);
+        if rollback.is_ok() {
+            let _ = fs::remove_file(&marker);
+            return Err(format!(
+                "cannot publish staged document '{}' (rolled back cleanly): {error}",
+                staged.display()
+            ));
+        }
+        return Err(format!(
+            "cannot publish staged document '{}': {error} (swap marker retained at {} for automatic recovery)",
+            staged.display(),
+            marker.display()
+        ));
+    }
+
+    let _ = fs::remove_file(&marker);
+    let _ = fs::remove_dir_all(&backup);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -581,6 +725,66 @@ mod tests {
         let warning = outcome.warning().expect("uncertain durability warning");
         assert!(warning.contains("was committed"));
         assert!(warning.contains("do not retry"));
+    }
+
+    #[test]
+    fn fallback_directory_swap_commits_and_recovers_interrupted_generations() {
+        let live = studio("fallback-swap");
+        let created = live.create_document("swap", 4, 4).unwrap();
+        let id = created["doc_id"].as_str().unwrap();
+
+        // 1. Direct fallback swap commits pixels + journal cleanly.
+        let tx = live.begin_transaction(Some(id)).unwrap();
+        tx.studio()
+            .doc_draw(
+                id,
+                0,
+                0,
+                None,
+                "fill_cel",
+                json!({"color":[1,2,3,255]}).as_object().unwrap().clone(),
+            )
+            .unwrap();
+        let staged_doc = tx.stage_root.join(id);
+        let live_doc = live.doc_dir(id);
+        fallback_directory_swap(&live.docs_dir, id, &live_doc, &staged_doc).unwrap();
+        assert_eq!(
+            live.doc_get_pixel(id, Some(0), 0, 0, 0).unwrap()["rgba"],
+            json!([1, 2, 3, 255])
+        );
+        drop(tx);
+
+        // 2. Simulate a crash right after moving `live` -> `.swap-backup-<id>`
+        //    before `staged` moved into `live`: recovery rolls forward!
+        let tx_crash = live.begin_transaction(Some(id)).unwrap();
+        tx_crash
+            .studio()
+            .doc_draw(
+                id,
+                0,
+                0,
+                None,
+                "fill_cel",
+                json!({"color":[9,9,9,255]}).as_object().unwrap().clone(),
+            )
+            .unwrap();
+        let tx_root = live.docs_dir.join(TRANSACTIONS_DIR);
+        let backup = tx_root.join(format!("{SWAP_BACKUP_PREFIX}{id}"));
+        let marker = tx_root.join(format!("{SWAP_PENDING_PREFIX}{id}"));
+        let staged_crash = tx_crash.stage_root.join(id);
+        fs::write(&marker, format!("{}\n", staged_crash.display())).unwrap();
+        fs::rename(&live_doc, &backup).unwrap();
+        assert!(!live.exists(id));
+
+        live.recover_interrupted_swaps().unwrap();
+        assert!(live.exists(id));
+        assert!(!marker.exists());
+        assert!(!backup.exists());
+        assert_eq!(
+            live.doc_get_pixel(id, Some(0), 0, 0, 0).unwrap()["rgba"],
+            json!([9, 9, 9, 255]),
+            "interrupted swap rolled forward to complete staged generation"
+        );
     }
 
     #[cfg(unix)]

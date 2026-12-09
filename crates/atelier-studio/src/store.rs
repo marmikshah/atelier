@@ -19,6 +19,20 @@ use super::{
 /// Twenty decimal digits for `u64::MAX`, plus one trailing newline.
 const MAX_REVISION_BYTES: u64 = 21;
 
+pub(crate) use atelier_core::document::set_nofollow;
+
+fn user_home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| {
+            if cfg!(windows) {
+                std::env::var_os("USERPROFILE")
+            } else {
+                None
+            }
+        })
+        .map(PathBuf::from)
+}
+
 pub(crate) fn read_bounded_utf8(
     path: &std::path::Path,
     label: &str,
@@ -32,12 +46,7 @@ pub(crate) fn read_bounded_utf8(
     }
     let mut options = fs::File::options();
     options.read(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-
-        options.custom_flags(0o400000);
-    }
+    set_nofollow(&mut options);
     let file = options.open(path).map_err(|error| error.to_string())?;
     let file_metadata = file.metadata().map_err(|error| error.to_string())?;
     #[cfg(unix)]
@@ -151,7 +160,7 @@ impl Studio {
         Self::resolve_home(
             std::env::var_os("ATELIER_HOME").as_deref(),
             &std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".atelier")),
+            user_home_dir().map(|home| home.join(".atelier")),
         )
     }
 
@@ -166,8 +175,8 @@ impl Studio {
                 // No resolvable home = a deliberate, visible choice of the temp
                 // dir — not a silent relative "./.atelier" wherever the process
                 // happens to run.
-                std::env::var_os("HOME")
-                    .map(|home| PathBuf::from(home).join(".atelier"))
+                user_home_dir()
+                    .map(|home| home.join(".atelier"))
                     .unwrap_or_else(|| std::env::temp_dir().join("atelier"))
             })
     }
@@ -205,6 +214,7 @@ impl Studio {
 
     fn lock_store(&self, exclusive: bool) -> Result<StoreLock, String> {
         let path = self.docs_dir.join(".store.lock");
+        #[cfg_attr(not(unix), allow(clippy::never_loop))]
         loop {
             let file = fs::OpenOptions::new()
                 .read(true)
@@ -238,6 +248,9 @@ impl Studio {
                 if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
                     continue;
                 }
+            }
+            if exclusive {
+                let _ = self.recover_interrupted_swaps();
             }
             return Ok(StoreLock { file });
         }
@@ -406,12 +419,7 @@ impl Studio {
         let write = (|| -> Result<(), String> {
             let mut options = fs::OpenOptions::new();
             options.write(true).create_new(true);
-            #[cfg(target_os = "linux")]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-
-                options.custom_flags(0o400000);
-            }
+            set_nofollow(&mut options);
             let mut file = options
                 .open(&tmp)
                 .map_err(|error| format!("cannot create staged revision for '{id}': {error}"))?;
@@ -419,6 +427,7 @@ impl Studio {
                 .map_err(|error| format!("cannot write staged revision for '{id}': {error}"))?;
             file.sync_data()
                 .map_err(|error| format!("cannot sync staged revision for '{id}': {error}"))?;
+            drop(file);
             fs::rename(&tmp, &path)
                 .map_err(|error| format!("cannot publish staged revision for '{id}': {error}"))
         })();
@@ -429,6 +438,37 @@ impl Studio {
     }
 
     // -- library ------------------------------------------------------------
+
+    /// Create and publish a self-consistent document with an initialized
+    /// `doc.recipe` journal and `revision = 1`, ready for `verify_store`,
+    /// `checkpoint`, and `pack_document`.
+    ///
+    /// Rust embedders using [`Studio`] directly without `atelier-mcp` should
+    /// call this method rather than [`Self::doc_new`], which is the un-journaled
+    /// handler invoked inside dispatch transactions.
+    pub fn create_document(&self, name: &str, w: u32, h: u32) -> Result<Value, String> {
+        let _lock = self.lock_store_exclusive()?;
+        let tx = self.begin_transaction(None)?;
+        let mut created = tx.studio().doc_new(name, w, h)?;
+        let id = created["doc_id"]
+            .as_str()
+            .ok_or("doc_new returned no doc_id")?
+            .to_owned();
+        tx.studio().journal_append(
+            &id,
+            ToolName::DocNew,
+            &json!({
+                "doc_id": id,
+                "name": name,
+                "width": w,
+                "height": h,
+            }),
+        )?;
+        tx.studio().set_document_revision(&id, 1)?;
+        tx.commit(&id)?;
+        created["revision"] = json!(1);
+        Ok(created)
+    }
 
     pub fn doc_new(&self, name: &str, w: u32, h: u32) -> Result<Value, String> {
         if w == 0 || h == 0 || w > MAX_CANVAS || h > MAX_CANVAS {
@@ -683,13 +723,7 @@ impl Studio {
 
         let mut options = fs::OpenOptions::new();
         options.create(true).append(true);
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-
-            // Linux O_NOFOLLOW: refuse a final-component symlink atomically.
-            options.custom_flags(0o400000);
-        }
+        set_nofollow(&mut options);
         let mut file = options
             .open(&path)
             .map_err(|e| format!("could not open journal for '{id}': {e}"))?;
@@ -1146,5 +1180,28 @@ mod tests {
             !cwd.path().join(".atelier").exists(),
             "resolution must never stamp a local store implicitly"
         );
+    }
+
+    #[test]
+    fn create_document_produces_a_verifiable_checkpointable_packable_document() {
+        let dir = tempfile::Builder::new()
+            .prefix("studio-embedder")
+            .tempdir()
+            .unwrap();
+        let studio = Studio::with_home(dir.path().join("home"));
+        let created = studio.create_document("embedded", 8, 8).unwrap();
+        let id = created["doc_id"].as_str().unwrap();
+        assert_eq!(created["revision"], 1);
+        assert_eq!(studio.document_revision(id).unwrap(), 1);
+        assert_eq!(studio.journal(id).unwrap().len(), 1);
+
+        let verified = studio.verify_store().unwrap();
+        assert!(verified.ok, "unexpected findings: {:?}", verified.issues);
+        studio
+            .checkpoint(id, crate::CheckpointAction::Save, Some("init"), None)
+            .unwrap();
+        let pack_path = dir.path().join("embedded.atelierpack");
+        studio.pack_document(id, &pack_path).unwrap();
+        assert!(pack_path.is_file());
     }
 }

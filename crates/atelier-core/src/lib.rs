@@ -10,6 +10,7 @@
 
 // Drawing/region ops are inherently coordinate-heavy (layer, frame, x0..y1,
 // colour, …); the argument-count lint fights the domain here.
+#![forbid(unsafe_code)]
 #![allow(clippy::too_many_arguments)]
 
 pub mod document;

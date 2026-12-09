@@ -14,8 +14,15 @@ fn init_in(dir: &Path) -> std::io::Result<(PathBuf, bool)> {
     Ok((root, existed))
 }
 
+const USAGE: &str = "usage: atelier init\n\
+Stamp ./.atelier/documents so calls in this directory keep art and recipes locally.";
+
 /// Entry point for `atelier init`. Returns a process exit code.
 pub(crate) fn run(args: &[String]) -> i32 {
+    if matches!(args, [arg] if arg == "--help" || arg == "-h") {
+        println!("{USAGE}");
+        return 0;
+    }
     if !args.is_empty() {
         eprintln!("atelier init: takes no arguments — it stamps ./.atelier here");
         return 2;
