@@ -91,9 +91,13 @@ doc_new → layers back-to-front → lock a palette → value blocking → look 
 
 - Ambient motion only, on its own layer: a flicker, drifting particles, a slow
   parallax shift. The scene should not lurch.
-- `doc_frame op=add copy_from=<n>`, then repaint only the moving layer (use
-  `doc_apply` `repeat` to step drifts cleanly across frames).
-- `doc_frame_diff` proves only that layer changed.
+- `doc_frame op=add count=<k> copy_from=0 copy_layers=[...]` carries static
+  depth bands forward while leaving ambient FX layers clean.
+- Use `doc_draw op=particles` (`frame: 0, frame_to: N-1, kind: "flame"|"rise"|"drift"`)
+  for seamless loop-periodic fire, smoke, dust, or rain, `doc_draw op=verlet`
+  for swaying banners/foliage, and `doc_apply` `repeat.curves` (`sine_loop`) for
+  smooth parallax or water shimmer.
+- `doc_frame_diff` proves only the intended ambient layer changed.
 - `doc_anim_audit` mode=`seam` for the loop wrap.
 
 ## Before you touch anything risky

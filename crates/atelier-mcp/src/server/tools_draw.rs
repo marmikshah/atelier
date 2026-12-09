@@ -2,7 +2,7 @@
 //! edits, and graduated dither ramps.
 
 use super::params::*;
-use super::{Atelier, palette_list, region, res};
+use super::{Atelier, palette_list_in_doc, region, res};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};
@@ -71,12 +71,13 @@ impl Atelier {
         &self,
         Parameters(p): Parameters<DocDitherRamp>,
     ) -> CallToolResult {
-        res(self.studio().dither_ramp(
+        let studio = self.studio();
+        res(studio.dither_ramp(
             &p.doc_id,
             p.layer,
             p.frame,
             region(p.region),
-            try_res!(palette_list(&p.ramp)),
+            try_res!(palette_list_in_doc(studio, &p.doc_id, &p.ramp)),
             p.axis.unwrap_or_default(),
             p.pattern.unwrap_or_default(),
             p.only_existing.unwrap_or(true),

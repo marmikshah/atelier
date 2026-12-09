@@ -47,6 +47,34 @@ impl Document {
         to_index: Option<usize>,
         duration_ms: Option<u32>,
     ) -> Result<Value, String> {
+        self.frame_ops_filtered(action, frame, to_index, duration_ms, None)
+    }
+
+    /// Timeline lifecycle with optional `copy_layers` filter for `Duplicate`.
+    pub fn frame_ops_filtered(
+        &mut self,
+        action: FrameAction,
+        frame: usize,
+        to_index: Option<usize>,
+        duration_ms: Option<u32>,
+        copy_layers: Option<&[usize]>,
+    ) -> Result<Value, String> {
+        if let Some(layers) = copy_layers {
+            if action != FrameAction::Duplicate {
+                return Err(format!(
+                    "copy_layers is only supported on 'add' and 'duplicate', not '{}'",
+                    action.as_str()
+                ));
+            }
+            for &layer in layers {
+                if layer >= self.meta.layers.len() {
+                    return Err(format!(
+                        "copy_layers index {layer} out of range (layers={})",
+                        self.meta.layers.len()
+                    ));
+                }
+            }
+        }
         let n = self.meta.frames.len();
         match action {
             FrameAction::Delete => {
@@ -118,7 +146,13 @@ impl Document {
                     return Err(format!("no frame {} (frames={})", frame, n));
                 }
                 self.check_frame_growth(1)?;
-                self.check_cel_copies(|_, source| source == frame, 1)?;
+                self.check_cel_copies(
+                    |layer, source| {
+                        source == frame
+                            && copy_layers.is_none_or(|selected| selected.contains(&layer))
+                    },
+                    1,
+                )?;
                 let meta = self.meta.frames[frame].clone();
                 self.meta.frames.insert(frame + 1, meta);
                 self.shift_cel_frames(frame + 1, 1);
@@ -130,7 +164,9 @@ impl Document {
                 let to_copy: Vec<(usize, (i32, i32, RgbaImage))> = self
                     .cels
                     .iter()
-                    .filter(|((_, f), _)| *f == frame)
+                    .filter(|((l, f), _)| {
+                        *f == frame && copy_layers.is_none_or(|selected| selected.contains(l))
+                    })
                     .map(|((l, _), v)| (*l, (v.0, v.1, v.2.clone())))
                     .collect();
                 for (l, v) in to_copy {

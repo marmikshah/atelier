@@ -383,11 +383,23 @@ impl Studio {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn doc_add_frame(
         &self,
         id: &str,
         duration_ms: u32,
         copy_from: Option<usize>,
+        count: usize,
+    ) -> Result<Value, String> {
+        self.doc_add_frame_filtered(id, duration_ms, copy_from, None, count)
+    }
+
+    pub(crate) fn doc_add_frame_filtered(
+        &self,
+        id: &str,
+        duration_ms: u32,
+        copy_from: Option<usize>,
+        copy_layers: Option<&[usize]>,
         count: usize,
     ) -> Result<Value, String> {
         let count = Self::checked_frame_count(count)?;
@@ -403,7 +415,7 @@ impl Studio {
         }
         // Appending N identical frames used to cost N round-trips; `count`
         // makes "give me my 10 frames" one call.
-        let idx = doc.add_frames(duration_ms, copy_from, count)?;
+        let idx = doc.add_frames_filtered(duration_ms, copy_from, copy_layers, count)?;
         doc.save(&dir)?;
         // Slim ack — echoing the whole structure() grew O(layers×frames) per
         // call during walk-cycle work; doc_info has the full picture.
@@ -475,11 +487,31 @@ impl Studio {
         duration_ms: Option<u32>,
         count: Option<usize>,
     ) -> Result<Value, String> {
+        self.doc_frame_filtered(id, op, frame, copy_from, None, to_index, duration_ms, count)
+    }
+
+    pub fn doc_frame_filtered(
+        &self,
+        id: &str,
+        op: FrameOp,
+        frame: Option<usize>,
+        copy_from: Option<usize>,
+        copy_layers: Option<&[usize]>,
+        to_index: Option<usize>,
+        duration_ms: Option<u32>,
+        count: Option<usize>,
+    ) -> Result<Value, String> {
+        if copy_layers.is_some() && !matches!(op, FrameOp::Add | FrameOp::Duplicate) {
+            return Err(format!(
+                "copy_layers is only supported on 'add' and 'duplicate', not '{op}'"
+            ));
+        }
         match op {
-            FrameOp::Add => self.doc_add_frame(
+            FrameOp::Add => self.doc_add_frame_filtered(
                 id,
                 duration_ms.unwrap_or(atelier_core::document::DEFAULT_FRAME_MS),
                 copy_from,
+                copy_layers,
                 count.unwrap_or(1),
             ),
             FrameOp::Duration => self.doc_set_frame_duration(
@@ -494,6 +526,7 @@ impl Studio {
                 Self::required_index(op, frame)?,
                 to_index,
                 duration_ms,
+                None,
             ),
             FrameOp::Insert => self.doc_frame_ops(
                 id,
@@ -501,6 +534,7 @@ impl Studio {
                 Self::required_index(op, frame)?,
                 to_index,
                 duration_ms,
+                None,
             ),
             FrameOp::Duplicate => self.doc_frame_ops(
                 id,
@@ -508,6 +542,7 @@ impl Studio {
                 Self::required_index(op, frame)?,
                 to_index,
                 duration_ms,
+                copy_layers,
             ),
             FrameOp::Move => self.doc_frame_ops(
                 id,
@@ -515,6 +550,7 @@ impl Studio {
                 Self::required_index(op, frame)?,
                 to_index,
                 duration_ms,
+                None,
             ),
         }
     }
@@ -689,12 +725,19 @@ impl Studio {
         frame: usize,
         to_index: Option<usize>,
         duration_ms: Option<u32>,
+        copy_layers: Option<&[usize]>,
     ) -> Result<Value, String> {
         let (dir, mut doc) = self.open(id)?;
-        let mut out = doc.frame_ops(action, frame, to_index, duration_ms)?;
+        let mut out = doc.frame_ops_filtered(action, frame, to_index, duration_ms, copy_layers)?;
         doc.save(&dir)?;
         out["doc_id"] = json!(id);
         Ok(out)
+    }
+
+    /// Read a document's locked palette from `doc.json` without decoding cel PNGs.
+    pub fn document_palette(&self, id: &str) -> Result<Vec<[u8; 4]>, String> {
+        let dir = self.existing_doc_dir(id)?;
+        Ok(Document::load_metadata(&dir)?.palette)
     }
 
     // -- palette -------------------------------------------------------------

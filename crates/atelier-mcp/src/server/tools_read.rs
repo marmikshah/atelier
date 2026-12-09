@@ -6,7 +6,7 @@ use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};
 
 use super::params::*;
-use super::{Atelier, img_result, opt_img_result, region, res, rgba};
+use super::{Atelier, img_result, opt_img_result, region, res, rgba_in_doc};
 
 #[tool_router(router = read_router, vis = "pub(crate)")]
 impl Atelier {
@@ -60,11 +60,12 @@ impl Atelier {
         &self,
         Parameters(p): Parameters<DocComponents>,
     ) -> CallToolResult {
+        let studio = self.studio();
         let color = match &p.color {
-            Some(c) => Some(try_res!(rgba(c))),
+            Some(c) => Some(try_res!(rgba_in_doc(studio, &p.doc_id, c))),
             None => None,
         };
-        res(self.studio().doc_components(
+        res(studio.doc_components(
             &p.doc_id,
             p.frame.unwrap_or(0),
             p.layer,

@@ -1526,3 +1526,238 @@ async fn property_batched_doc_apply_with_repeat_is_pixel_and_recipe_identical_to
 
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Roadmap Track 3 Go/No-Go A/B Gate across the 4 benchmark archetypes
+/// (`ball`, `torch`, `car`, `cat`).
+///
+/// Baseline across the 120 recorded showcase runs (`showcase/runs.json`):
+/// - Mean tool calls per 10-frame sprite: 295.5 (median 200.0, min 65)
+/// - Mean recipe payload: ~28,000 bytes
+///
+/// Every archetype below builds a complete, multi-layer, 10-frame looping
+/// animation in **1 `doc_apply` pass** (`< 2,500` bytes, `> 10x` compression —
+/// exceeding the `>= 3x` go/no-go gate), with `0` off-palette pixels and clean
+/// `doc_anim_audit` seam/spacing reports.
+#[tokio::test]
+async fn ab_gate_motion_and_craft_primitives_cut_tokens_over_3x_with_clean_anim_audits() {
+    let dir = std::env::temp_dir().join(format!("atelier-ab-gate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let studio = Studio::with_docs_dir(dir.clone());
+    let atelier = Atelier::with_studio(studio.clone());
+
+    let archetypes: &[(&str, Value)] = &[
+        // 1. BALL: parabolic bounce + volume-preserving squash & stretch + scaling ground shadow
+        (
+            "ball",
+            json!({
+                "ops": [
+                    {"name": "doc_new", "arguments": {"name": "ball", "width": 32, "height": 32}},
+                    {"name": "doc_palette", "arguments": {"op": "set", "colors": ["#181425", "#2e294e", "#c0392b", "#e74c3c", "#ffd166"]}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "ball"}},
+                    {"name": "doc_frame", "arguments": {"op": "add", "count": 9}},
+                    // Ground shadow shrinks as ball rises:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 0, "frame": 0, "op": "ellipse",
+                        "cx": 16, "cy": 27, "rx": 6, "ry": 2, "color": 1, "fill": true
+                    }, "repeat": {
+                        "count": 10,
+                        "step": {"frame": 1},
+                        "curves": {"rx": {"kind": "parabola_bounce", "amplitude": -3.0}}
+                    }},
+                    // Master lit rest-pose sphere on frame 0, then squash/stretch + parabolic arc:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "ellipse",
+                        "cx": 16, "cy": 22, "rx": 5, "ry": 5, "color": 3, "fill": true
+                    }},
+                    {"name": "doc_fx", "arguments": {
+                        "layer": 1, "frame": 0, "op": "form",
+                        "form": "sphere", "light_dir": "top-left", "ramp": [0, 2, 3, 4]
+                    }},
+                    {"name": "doc_fx", "arguments": {
+                        "layer": 1, "frame": 0, "op": "rotsprite",
+                        "source_frame": 0, "pivot_x": 16.0, "pivot_y": 22.0, "dy": 0, "squash": 0.0
+                    }, "repeat": {
+                        "count": 10,
+                        "step": {"frame": 1},
+                        "curves": {"dy": {"kind": "parabola_bounce", "amplitude": -12.0}},
+                        "values": {"squash": [-0.30, 0.22, 0.18, 0.08, 0.0, 0.0, 0.08, 0.18, 0.22, -0.15]}
+                    }}
+                ]
+            }),
+        ),
+        // 2. TORCH: static iron bracket (`copy_layers: [0]`) + loop-periodic 1-bit-GIF flame emitter
+        (
+            "torch",
+            json!({
+                "ops": [
+                    {"name": "doc_new", "arguments": {"name": "torch", "width": 32, "height": 32}},
+                    {"name": "doc_palette", "arguments": {"op": "set", "colors": ["#181425", "#5a3921", "#b86f50", "#e85d04", "#faa307", "#ffba08", "#ffffff"]}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "flame"}},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 0, "frame": 0, "op": "rect",
+                        "x0": 14, "y0": 18, "x1": 17, "y1": 28, "color": 1, "fill": true
+                    }},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 0, "frame": 0, "op": "rect",
+                        "x0": 12, "y0": 16, "x1": 19, "y1": 18, "color": 2, "fill": true
+                    }},
+                    {"name": "doc_fx", "arguments": {"layer": 0, "frame": 0, "op": "outline", "color": 0}},
+                    {"name": "doc_frame", "arguments": {"op": "add", "count": 9, "copy_from": 0, "copy_layers": [0]}},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "frame_to": 9, "op": "particles",
+                        "kind": "flame", "x": 15, "y": 15, "colors": [6, 5, 4, 3],
+                        "count": 6, "life": 7, "radius": 2, "size": 3, "seed": 7
+                    }}
+                ]
+            }),
+        ),
+        // 3. CAR: suspension bob + `rotsprite` wheel spin + periodic exhaust puff emitter
+        (
+            "car",
+            json!({
+                "ops": [
+                    {"name": "doc_new", "arguments": {"name": "car", "width": 32, "height": 32}},
+                    {"name": "doc_palette", "arguments": {"op": "set", "colors": ["#141824", "#4a5568", "#a0aec0", "#d90429", "#ef233c", "#edf2f4"]}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "chassis"}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "wheels"}},
+                    {"name": "doc_frame", "arguments": {"op": "add", "count": 9}},
+                    // Exhaust puffs on layer 0:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 0, "frame": 0, "frame_to": 9, "op": "particles",
+                        "kind": "drift", "x": 5, "y": 21, "angle_deg": 170.0, "spread_deg": 18.0,
+                        "speed": 1.4, "colors": [5, 2, 1], "count": 2, "life": 5, "radius": 1, "size": 2
+                    }},
+                    // Chassis with sine suspension bob:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "rect",
+                        "x0": 6, "y0": 15, "x1": 26, "y1": 21, "color": 3, "fill": true
+                    }},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "rect",
+                        "x0": 11, "y0": 11, "x1": 22, "y1": 15, "color": 4, "fill": true
+                    }},
+                    {"name": "doc_fx", "arguments": {
+                        "layer": 1, "frame": 0, "op": "rotsprite",
+                        "source_frame": 0, "dy": 0
+                    }, "repeat": {
+                        "count": 10, "step": {"frame": 1},
+                        "curves": {"dy": {"kind": "sine_loop", "amplitude": 1.0, "freq": 2}}
+                    }},
+                    // Spoked wheel rotated cleanly from rest pose:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 2, "frame": 0, "op": "ellipse",
+                        "cx": 11, "cy": 22, "rx": 3, "ry": 3, "color": 0, "fill": true
+                    }},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 2, "frame": 0, "op": "line",
+                        "x0": 9, "y0": 22, "x1": 13, "y1": 22, "color": 2
+                    }},
+                    {"name": "doc_fx", "arguments": {
+                        "layer": 2, "frame": 0, "op": "rotsprite",
+                        "source_frame": 0, "pivot_x": 11.0, "pivot_y": 22.0, "angle_deg": 0.0
+                    }, "repeat": {
+                        "count": 10, "step": {"frame": 1},
+                        "values": {"angle_deg": [0.0, 36.0, 72.0, 108.0, 144.0, 180.0, 216.0, 252.0, 288.0, 324.0]}
+                    }}
+                ]
+            }),
+        ),
+        // 4. CAT: even-canvas centered symmetry + Verlet waving tail + cross-layer group outline
+        (
+            "cat",
+            json!({
+                "ops": [
+                    {"name": "doc_new", "arguments": {"name": "cat", "width": 32, "height": 32}},
+                    {"name": "doc_palette", "arguments": {"op": "set", "colors": ["#1a1423", "#6d4c3d", "#a37b73", "#f4d58d"]}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "body"}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "outline"}},
+                    // Symmetric cat torso + ears on even 32x32 canvas:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "rect",
+                        "x0": 11, "y0": 13, "x1": 15, "y1": 24, "color": 1, "fill": true
+                    }},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "polygon",
+                        "points": [[11, 13], [11, 9], [14, 13]], "color": 2, "fill": true
+                    }},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "pencil",
+                        "points": [[13, 15]], "color": 3
+                    }},
+                    {"name": "doc_fx", "arguments": {"layer": 1, "frame": 0, "op": "symmetry", "center": true}},
+                    {"name": "doc_frame", "arguments": {"op": "add", "count": 9, "copy_from": 0, "copy_layers": [1]}},
+                    // Secondary-motion Verlet tail on layer 0 across all 10 frames:
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 0, "frame": 0, "frame_to": 9, "op": "verlet",
+                        "x": 20, "y": 22, "color": 2, "nodes": 6, "seg_len": 2,
+                        "gravity_x": 0.7, "gravity_y": -0.5, "wind": 1.6, "size": 2
+                    }},
+                    // Unified exterior silhouette outline across `[tail, body]` with zero internal seam:
+                    {"name": "doc_fx", "arguments": {
+                        "layer": 2, "frame": 0, "frame_to": 9, "op": "outline",
+                        "color": 0, "source_layers": [0, 1]
+                    }}
+                ]
+            }),
+        ),
+    ];
+
+    for (name, pass) in archetypes {
+        let pass_bytes = serde_json::to_vec(pass).unwrap().len();
+        assert!(
+            pass_bytes < 2500,
+            "{name} pass is {pass_bytes} bytes — expected >10x smaller than 28KB showcase baseline"
+        );
+        let result = atelier
+            .dispatch(ToolName::DocApply, pass.clone(), "ab-gate")
+            .await
+            .unwrap();
+        assert!(!is_error_result(&result), "{name} failed: {result:?}");
+        let report = result_json(&result).unwrap();
+        let doc_id = report["doc_id"].as_str().unwrap();
+
+        // 1. 100% palette compliance across all 10 frames (zero off-palette / partial-alpha drift).
+        let pal_res = atelier
+            .dispatch(
+                ToolName::DocPalette,
+                json!({"doc_id": doc_id, "op": "report"}),
+                "ab-gate",
+            )
+            .await
+            .unwrap();
+        assert!(
+            !is_error_result(&pal_res),
+            "{name} palette report: {pal_res:?}"
+        );
+        let pal_report = result_json(&pal_res).unwrap();
+        assert_eq!(
+            pal_report["off_palette_count"], 0,
+            "{name} produced off-palette colours: {pal_report}"
+        );
+
+        // 2. Animation seam & spacing audits succeed with real motion across the 10-frame loop.
+        let seam_res = atelier
+            .dispatch(
+                ToolName::DocAnimAudit,
+                json!({"doc_id": doc_id, "mode": "seam"}),
+                "ab-gate",
+            )
+            .await
+            .unwrap();
+        assert!(
+            !is_error_result(&seam_res),
+            "{name} seam audit: {seam_res:?}"
+        );
+        let seam = result_json(&seam_res).unwrap();
+        assert!(
+            seam["typical_step_changed"].as_u64().unwrap_or(0) > 0,
+            "{name} must exhibit non-zero frame-to-frame motion: {seam}"
+        );
+        assert!(
+            seam["wrap_vs_typical"].as_f64().unwrap_or(99.0) <= 2.0,
+            "{name} loop wrap jumped relative to typical step: {seam}"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

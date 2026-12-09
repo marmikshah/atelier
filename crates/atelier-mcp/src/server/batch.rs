@@ -33,6 +33,65 @@ impl Edit {
                     i64::try_from(value).map_err(|_| format!("repeat overflows '{field}'"))?;
                 args.insert(field.clone(), json!(value));
             }
+            for (field, list) in &repeat.values {
+                if list.len() != usize::from(repeat.count) {
+                    return Err(format!(
+                        "repeat.values['{field}'] has {} item(s), expected count={}",
+                        list.len(),
+                        repeat.count
+                    ));
+                }
+                args.insert(field.clone(), list[usize::from(iteration)].clone());
+            }
+            for (field, curve) in &repeat.curves {
+                if !curve.amplitude.is_finite() || !curve.phase.is_finite() {
+                    return Err(format!(
+                        "repeat.curves['{field}'] amplitude and phase must be finite numbers"
+                    ));
+                }
+                if !(1..=64).contains(&curve.freq) {
+                    return Err(format!(
+                        "repeat.curves['{field}'] freq must be 1..=64, got {}",
+                        curve.freq
+                    ));
+                }
+                if curve.decimals > 4 {
+                    return Err(format!(
+                        "repeat.curves['{field}'] decimals must be 0..=4, got {}",
+                        curve.decimals
+                    ));
+                }
+                let (base, base_is_float) = match args.get(field) {
+                    None => (0.0, false),
+                    Some(v) => {
+                        let num = v.as_f64().ok_or_else(|| {
+                            format!("repeat.curves requires a numeric base argument '{field}'")
+                        })?;
+                        (num, !v.is_i64() && !v.is_u64())
+                    }
+                };
+                let delta = atelier_core::document::eval_motion_curve(
+                    curve.kind.as_str(),
+                    iteration,
+                    repeat.count,
+                    curve.amplitude,
+                    curve.phase,
+                    curve.freq,
+                )?;
+                let raw = base + delta;
+                if curve.decimals == 0 && !base_is_float {
+                    let rounded = raw.round();
+                    if !(i64::MIN as f64..=i64::MAX as f64).contains(&rounded) {
+                        return Err(format!("repeat.curves overflows '{field}'"));
+                    }
+                    args.insert(field.clone(), json!(rounded as i64));
+                } else {
+                    let places = i32::from(curve.decimals.max(2));
+                    let scale = 10_f64.powi(places);
+                    let rounded = (raw * scale).round() / scale;
+                    args.insert(field.clone(), json!(rounded));
+                }
+            }
         }
         Ok(args)
     }
