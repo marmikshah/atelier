@@ -50,6 +50,9 @@ jobs:
         with:
           toolchain: 1.98.0
           targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+        with:
+          key: ${{ matrix.target }}
       # Linux builds target musl, so the binary is static and runs on any
       # distribution, as the container image's does.
       - name: Build

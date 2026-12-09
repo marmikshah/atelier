@@ -595,16 +595,20 @@ impl Studio {
         region: Option<(i32, i32, i32, i32)>,
         dupe_threshold: i32,
     ) -> Result<Value, String> {
-        let (_dir, doc) = self.open(id)?;
+        let dir = self.existing_doc_dir(id)?;
+        let structure = atelier_core::document::AnalysisDocument::load_structure(&dir)?;
         let frames: Vec<usize> = match frame {
-            Some(f) if f < doc.meta().frames.len() => vec![f],
+            Some(f) if f < structure.meta().frames.len() => vec![f],
             Some(f) => {
-                return Err(format!("no frame {f} (frames={})", doc.meta().frames.len()));
+                return Err(format!(
+                    "no frame {f} (frames={})",
+                    structure.meta().frames.len()
+                ));
             }
-            None => (0..doc.meta().frames.len()).collect(),
+            None => (0..structure.meta().frames.len()).collect(),
         };
         let frame_count = frames.len();
-        let (cw, ch) = (doc.meta().w as i32, doc.meta().h as i32);
+        let (cw, ch) = (structure.meta().w as i32, structure.meta().h as i32);
         let (x0, y0, x1, y1) = atelier_core::raster::resolve_region(region, cw as u32, ch as u32)?;
         let region_pixels = u64::try_from(x1 - x0 + 1)
             .unwrap_or(0)
@@ -614,8 +618,8 @@ impl Studio {
         let inspected_pixels = region_pixels
             .checked_mul(frame_count_u64)
             .ok_or_else(|| "palette report inspection size overflowed".to_string())?;
-        let rendered_pixels = u64::from(doc.meta().w)
-            .checked_mul(u64::from(doc.meta().h))
+        let rendered_pixels = u64::from(structure.meta().w)
+            .checked_mul(u64::from(structure.meta().h))
             .and_then(|pixels| pixels.checked_mul(frame_count_u64))
             .ok_or_else(|| "palette report render size overflowed".to_string())?;
         if rendered_pixels > MAX_PALETTE_REPORT_PIXELS {
@@ -623,6 +627,7 @@ impl Studio {
                 "palette report would render {rendered_pixels} full-canvas pixels across {frame_count} frames; limit is {MAX_PALETTE_REPORT_PIXELS}. Pass `frame` to inspect one frame"
             ));
         }
+        let doc = atelier_core::document::AnalysisDocument::load(&dir, &frames, layer)?;
         let mut counts = BoundedColorCounts::default();
         let mut total = 0u64;
         for f in frames {
@@ -755,7 +760,7 @@ impl Studio {
         scale: u32,
     ) -> Result<(Option<Vec<u8>>, Value), String> {
         use image::{Rgba, RgbaImage};
-        let (_dir, doc) = self.open(id)?;
+        let (_dir, doc) = self.open_analysis(id, &[frame_a, frame_b], layer)?;
         let (cw, ch) = (doc.meta().w as i32, doc.meta().h as i32);
         let (x0, y0, x1, y1) = atelier_core::raster::resolve_region(region, cw as u32, ch as u32)?;
         let (added, removed, recolored, bbox, ia, ib) =
@@ -919,49 +924,78 @@ impl Studio {
         mode: AnimAuditMode,
         region: Option<(i32, i32, i32, i32)>,
     ) -> Result<Value, String> {
-        let (_dir, doc) = self.open(id)?;
-        let seq = doc.play_sequence(tag)?;
+        let dir = self.existing_doc_dir(id)?;
+        let structure = atelier_core::document::AnalysisDocument::load_structure(&dir)?;
+        let seq = structure.play_sequence(tag)?;
         if seq.is_empty() {
             return Err("animation has no frames to audit".into());
         }
+        if mode == AnimAuditMode::Timing {
+            let durs: Vec<u32> = seq
+                .iter()
+                .map(|&f| structure.meta().frames[f].duration_ms)
+                .collect();
+            let total: u64 = durs.iter().map(|duration| u64::from(*duration)).sum();
+            let uniform = durs.windows(2).all(|w| w[0] == w[1]);
+            let mut out = json!({
+                "per_frame_ms": durs,
+                "total_ms": total,
+                "uniform": uniform,
+            });
+            if uniform && seq.len() > 2 {
+                out["note"] = json!(
+                    "uniform timing reads mechanical — hold contact/key poses ~1.5x longer \
+                     with doc_frame op=duration"
+                );
+            }
+            return Ok(out);
+        }
+        if mode == AnimAuditMode::Seam {
+            let dir_tag = match tag {
+                Some(name) => structure
+                    .meta()
+                    .tags
+                    .iter()
+                    .find(|t| t.name == name)
+                    .map(|t| t.direction)
+                    .unwrap_or(TagDirection::Forward),
+                None => TagDirection::Forward,
+            };
+            if dir_tag == TagDirection::Pingpong {
+                return Ok(json!({
+                    "seam_score": 0.0,
+                    "note": "pingpong loops reverse at the ends — no last→first seam",
+                }));
+            }
+        }
+        let doc = atelier_core::document::AnalysisDocument::load(&dir, &seq, layer)?;
         match mode {
             AnimAuditMode::Seam => {
-                // Pingpong reverses at the ends, so the loop never hard-cuts.
-                let dir = match tag {
-                    Some(name) => doc
-                        .meta()
-                        .tags
-                        .iter()
-                        .find(|t| t.name == name)
-                        .map(|t| t.direction)
-                        .unwrap_or(TagDirection::Forward),
-                    None => TagDirection::Forward,
-                };
-                if dir == TagDirection::Pingpong {
-                    return Ok(json!({
-                        "seam_score": 0.0,
-                        "note": "pingpong loops reverse at the ends — no last→first seam",
-                    }));
-                }
                 let (last, first) = (*seq.last().unwrap(), seq[0]);
                 let (cw, ch) = (doc.meta().w as i32, doc.meta().h as i32);
                 let (added, removed, recolored, bbox, ia, _ib) =
                     doc.frame_diff_region(last, first, layer, (0, 0, cw - 1, ch - 1))?;
                 let changed = added + removed + recolored;
-                // Denominator: opaque pixels of the played last frame (motion
-                // base), counted from the flatten the diff already produced.
                 let opaque = ia.pixels().filter(|p| p.0[3] > 0).count().max(1) as u64;
                 let seam_score = (changed as f64 / opaque as f64 * 1000.0).round() / 1000.0;
-                // Calibrate against the loop's own motion: whole-body animation
-                // repaints most of the sprite EVERY step, so the absolute ratio
-                // reads catastrophic even when the wrap is exactly as busy as
-                // any mid-loop step. The honest question is "does the wrap
-                // change more than a typical step?", so measure that.
-                let mut steps: Vec<u32> = Vec::new();
+                // Flatten each unique frame once rather than twice across windows(2).
+                let mut rendered: HashMap<usize, image::RgbaImage> =
+                    HashMap::with_capacity(seq.len());
+                for &f in &seq {
+                    if let std::collections::hash_map::Entry::Vacant(entry) = rendered.entry(f) {
+                        entry.insert(doc.analysis_image(layer, f)?);
+                    }
+                }
+                let mut steps: Vec<u32> = Vec::with_capacity(seq.len().saturating_sub(1));
                 for w in seq.windows(2) {
-                    let (ad, rm, rc, _, _, _) =
-                        doc.frame_diff_region(w[0], w[1], layer, (0, 0, cw - 1, ch - 1))?;
-                    steps.push(ad + rm + rc);
+                    let fa = &rendered[&w[0]];
+                    let fb = &rendered[&w[1]];
+                    let step_changed = fa
+                        .pixels()
+                        .zip(fb.pixels())
+                        .filter(|(pa, pb)| pa != pb)
+                        .count() as u32;
+                    steps.push(step_changed);
                 }
                 steps.sort_unstable();
                 let typical = steps.get(steps.len() / 2).copied().unwrap_or(0);
@@ -1132,26 +1166,7 @@ impl Studio {
                 }
                 Ok(out)
             }
-            AnimAuditMode::Timing => {
-                let durs: Vec<u32> = seq
-                    .iter()
-                    .map(|&f| doc.meta().frames[f].duration_ms)
-                    .collect();
-                let total: u64 = durs.iter().map(|duration| u64::from(*duration)).sum();
-                let uniform = durs.windows(2).all(|w| w[0] == w[1]);
-                let mut out = json!({
-                    "per_frame_ms": durs,
-                    "total_ms": total,
-                    "uniform": uniform,
-                });
-                if uniform && seq.len() > 2 {
-                    out["note"] = json!(
-                        "uniform timing reads mechanical — hold contact/key poses ~1.5x longer \
-                         with doc_frame op=duration"
-                    );
-                }
-                Ok(out)
-            }
+            AnimAuditMode::Timing => unreachable!("timing mode returns before decoding cels"),
         }
     }
 }

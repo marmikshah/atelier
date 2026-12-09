@@ -2486,3 +2486,70 @@ fn concurrent_sheet_exports_publish_matching_image_and_metadata() {
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn point_and_bezier_operation_caps_reject_dos_payloads() {
+    let over_curve: Vec<Value> = (0..=MAX_BEZIER_POINTS)
+        .map(|i| json!([i as f32, (i % 5) as f32]))
+        .collect();
+    let err = validate_op(&json!({
+        "op": "curve",
+        "points": over_curve,
+        "color": [255, 255, 255, 255],
+    }))
+    .unwrap_err();
+    assert!(err.contains("at most"), "got: {err}");
+
+    let over_poly: Vec<Value> = (0..=MAX_OPERATION_POINTS)
+        .map(|i| json!([i as i32, 0]))
+        .collect();
+    let err = validate_op(&json!({
+        "op": "polyline",
+        "points": over_poly,
+        "color": [255, 255, 255, 255],
+    }))
+    .unwrap_err();
+    assert!(err.contains("at most"), "got: {err}");
+
+    // Direct Rust `flatten_bezier` calls remain bounded even past `MAX_BEZIER_POINTS`.
+    let big: Vec<(f32, f32)> = (0..256)
+        .map(|i| (i as f32, if i % 2 == 0 { 0.0 } else { 32.0 }))
+        .collect();
+    let flat = crate::raster::flatten_bezier(&big, 0.25);
+    assert_eq!(flat.first().copied(), Some((0.0, 0.0)));
+    assert_eq!(flat.last().copied(), Some((255.0, 32.0)));
+}
+
+#[test]
+fn extreme_i32_coordinates_clip_cleanly_without_overflow_panics() {
+    let mut doc = Document::new("overflow-guard", 8, 8);
+    doc.apply_op(
+        0,
+        0,
+        &json!({"op": "pencil", "points": [[2, 2]], "color": [255, 0, 0, 255]}),
+    )
+    .unwrap();
+    doc.drop_shadow(0, 0, i32::MAX, i32::MIN, [0, 0, 0, 255], 128, 1)
+        .unwrap();
+    let mut legend = std::collections::HashMap::new();
+    legend.insert('#', [0, 255, 0, 255]);
+    let (painted, clipped) = doc
+        .paint_grid(0, 0, i32::MAX, i32::MAX, &legend, &["##".to_string()], true)
+        .unwrap();
+    assert_eq!((painted, clipped), (0, 2));
+    doc.text(
+        0,
+        0,
+        i32::MAX - 1,
+        i32::MAX - 1,
+        "HI",
+        [255, 255, 255, 255],
+        4,
+    )
+    .unwrap();
+    let tip = RgbaImage::from_pixel(4, 4, Rgba([255, 255, 0, 255]));
+    let stamped = doc
+        .stamp_tip(0, 0, &[(i32::MAX, i32::MIN), (-10_000, 10_000)], &tip, None)
+        .unwrap();
+    assert_eq!(stamped, 0);
+}

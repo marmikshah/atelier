@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to Atelier are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.3.0] - Unreleased
+
+### Added
+- **Batched editing passes (`atelier apply` / MCP `doc_apply`)**: commit up to 256 expanded edits in one atomic generation with per-iteration `repeat` stepping and an optional inline contact-sheet preview.
+- **Compact MCP discovery (`--compact` & `tool_help`)**: advertise 7 core authoring tools (`<= 7 KiB`) and fetch full JSON schemas on demand.
+- **Portable document archives & store verification**: `atelier library pack`, `atelier library unpack`, `atelier library verify [--json]`, and `atelier library reset` for damaged documents, plus `expected_revision` optimistic concurrency guards.
+- **Replay GIF export scaling**: `atelier replay --export FILE.gif [--scale N]` and standalone project showcases (*The Saffron Line* and *Physics Fight*).
+- **Website homepage, static guides & social cards**: dedicated editor homepage with one-click install command, zero-JS static HTML guides compiled from repository Markdown, and `1200×630` OpenGraph / X Card previews.
+
+### Changed
+- **In-memory batching & replay**: consecutive `doc_draw`, `doc_fx`, and `doc_paint_grid` operations share one loaded document in memory across `doc_apply` and `atelier replay`, and transaction commits skip `fsync` on unchanged hard-linked cels and checkpoints.
+- **Partial frame decoding in analysis tools**: `doc_frame_diff`, `doc_palette op=report`, and `doc_anim_audit` load only the required metadata or target frames via `AnalysisDocument`.
+- **MCP tool annotations**: visual inspection tools (`doc_look`, `doc_frame_diff`, `doc_seam_report`) and journaled canvas edits now advertise `destructiveHint: false`, reserving `destructiveHint: true` for `delete_doc`, `doc_checkpoint`, and `doc_export`.
+
+### Security
+- Bounded point-list lengths (`MAX_OPERATION_POINTS = 4096`, `MAX_BEZIER_POINTS = 32`) and allocation-free de Casteljau reduction to prevent high-degree Bezier CPU/memory DoS.
+- Hardened HTTP MCP transport: rejected directory/root `out_path` escapes (`"."`), added loopback `Origin` header validation against cross-origin browser requests, switched bearer token comparison to constant-time byte matching, sanitized `x-atelier-caller`, and added `SIGTERM` graceful shutdown for containers and `systemd`.
+- Widened coordinate offset arithmetic to 64-bit integers across `drop_shadow`, `paint_grid`, `text`, `composite`, and cel positioning, and eliminated silent cleanup error swallowing in checkpoint pruning and reference removal.
+
+## [0.2.0] - 2026-11-30
+
+### Added
+- Static TrueType (`.ttf`) pixel-font authoring and export (`doc_font` and `doc_export op=font`), validated independently via `ttf-parser` and `ab_glyph`.
+- Published Alpine container image (`ghcr.io/marmikshah/atelier`) and MCP Registry manifest (`server.json`).
+- Expanded the 10-task model showcase with GPT-6.2 Sol/Astra and Gemini 4 Neon/Carbon runs.
+
+## [0.1.0] - 2026-11-18
+
+### Added
+- Initial release of Atelier: offline, headless pixel-art editor with unified CLI (`atelier call`, `atelier replay`, `atelier library`, `atelier connect`, `atelier skills`, `atelier uninstall`) and MCP server (stdio and Streamable HTTP).
+- Layered, animated document model (`atelier-core`) with OKLab colour science, procedural FX, canvas critique/animation audits (`atelier-studio`), and byte-for-byte deterministic showcase replays.

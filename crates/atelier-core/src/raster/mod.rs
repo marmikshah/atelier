@@ -361,8 +361,27 @@ pub fn flatten_bezier(points: &[(f32, f32)], tolerance: f32) -> Vec<(f32, f32)> 
     if points.len() == 2 {
         return points.to_vec();
     }
+    let tol = tolerance.max(0.0);
     let mut out = vec![points[0]];
-    flatten_bezier_into(points, tolerance.max(0.0), 0, &mut out);
+    // Guard direct Rust callers as well as JSON-validated operations against
+    // pathological control-polygon degrees (`O(2^16 * N^2)` de Casteljau cost).
+    // Polygons within `MAX_BEZIER_POINTS` evaluate as one exact curve; oversized
+    // slices are evaluated in overlapping chunks so endpoints stay connected.
+    let max_degree = crate::document::MAX_BEZIER_POINTS;
+    if points.len() <= max_degree {
+        flatten_bezier_into(points, tol, 0, &mut out);
+    } else {
+        let step = max_degree - 1;
+        let mut start = 0;
+        while start + 1 < points.len() {
+            let end = (start + max_degree).min(points.len());
+            flatten_bezier_into(&points[start..end], tol, 0, &mut out);
+            if end == points.len() {
+                break;
+            }
+            start += step;
+        }
+    }
     out.dedup();
     out
 }
@@ -380,23 +399,22 @@ fn flatten_bezier_into(ctrl: &[(f32, f32)], tol: f32, depth: u32, out: &mut Vec<
         out.push(last);
         return;
     }
-    // de Casteljau at t=0.5: each reduction row's first element extends the
-    // left child polygon, its last element the (reversed) right one.
-    let (mut left, mut right) = (
-        Vec::with_capacity(ctrl.len()),
-        Vec::with_capacity(ctrl.len()),
-    );
+    // de Casteljau at t=0.5: reduce `row` in-place so each split allocates no
+    // intermediate row vectors while executing the exact same f32 arithmetic.
+    let n = ctrl.len();
+    let (mut left, mut right) = (Vec::with_capacity(n), Vec::with_capacity(n));
     let mut row: Vec<(f32, f32)> = ctrl.to_vec();
     left.push(row[0]);
-    right.push(row[row.len() - 1]);
-    while row.len() > 1 {
-        let mut next = Vec::with_capacity(row.len() - 1);
-        for w in row.windows(2) {
-            next.push(((w[0].0 + w[1].0) * 0.5, (w[0].1 + w[1].1) * 0.5));
+    right.push(row[n - 1]);
+    for len in (2..=n).rev() {
+        for i in 0..(len - 1) {
+            row[i] = (
+                (row[i].0 + row[i + 1].0) * 0.5,
+                (row[i].1 + row[i + 1].1) * 0.5,
+            );
         }
-        left.push(next[0]);
-        right.push(next[next.len() - 1]);
-        row = next;
+        left.push(row[0]);
+        right.push(row[len - 2]);
     }
     right.reverse();
     flatten_bezier_into(&left, tol, depth + 1, out);
@@ -676,19 +694,19 @@ pub fn composite_px(d: [u8; 4], s: [u8; 4], of: f32, mode: Blend) -> [u8; 4] {
 /// mixing through blend mode `mode`. `Normal` is exactly the old straight-alpha
 /// source-over.
 pub fn composite(dst: &mut RgbaImage, src: &RgbaImage, ox: i32, oy: i32, opacity: u8, mode: Blend) {
-    let (dw, dh) = (dst.width() as i32, dst.height() as i32);
+    let (dw, dh) = (i64::from(dst.width()), i64::from(dst.height()));
     let of = opacity as f32 / 255.0;
-    for y in 0..src.height() as i32 {
-        let ty = oy + y;
+    for y in 0..src.height() {
+        let ty = i64::from(oy) + i64::from(y);
         if ty < 0 || ty >= dh {
             continue;
         }
-        for x in 0..src.width() as i32 {
-            let tx = ox + x;
+        for x in 0..src.width() {
+            let tx = i64::from(ox) + i64::from(x);
             if tx < 0 || tx >= dw {
                 continue;
             }
-            let s = src.get_pixel(x as u32, y as u32).0;
+            let s = src.get_pixel(x, y).0;
             if s[3] == 0 {
                 continue;
             }

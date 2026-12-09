@@ -464,11 +464,11 @@ kbd {
 .hide-model {
   position: absolute;
   top: 0;
-  right: 6px;
+  right: 4px;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   color: var(--dim);
   opacity: 0;
 }
@@ -715,10 +715,14 @@ kbd {
 .inspector-stage {
   display: grid;
   place-items: center;
-  width: 312px;
-  height: 312px;
+  width: min(312px, 100%);
+  aspect-ratio: 1;
   margin: 4px;
   --edge: var(--yellow);
+}
+.inspector-stage > img {
+  max-width: 100%;
+  height: auto;
 }
 .inspector-label {
   display: grid;

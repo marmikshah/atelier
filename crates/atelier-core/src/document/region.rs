@@ -132,13 +132,19 @@ impl Document {
         for &(px, py) in points {
             let ox = i64::from(px) - i64::from(tw) / 2;
             let oy = i64::from(py) - i64::from(th) / 2;
-            // write_block reports nothing, so tally its writes up front: the
-            // alpha>0 source pixels that land inside the canvas.
-            for ry in 0..i64::from(th) {
-                for rx in 0..i64::from(tw) {
+            // Intersect the tip rectangle with the canvas before scanning
+            // source pixels so off-canvas dabs do O(1) work.
+            let rx0 = (-ox).max(0);
+            let ry0 = (-oy).max(0);
+            let rx1 = (cw - ox).min(i64::from(tw));
+            let ry1 = (ch - oy).min(i64::from(th));
+            if rx0 >= rx1 || ry0 >= ry1 {
+                continue;
+            }
+            for ry in ry0..ry1 {
+                for rx in rx0..rx1 {
                     let a = buf[((ry as u32 * tw + rx as u32) * 4 + 3) as usize];
-                    let (tx, ty) = (ox + rx, oy + ry);
-                    if a > 0 && tx >= 0 && ty >= 0 && tx < cw && ty < ch {
+                    if a > 0 {
                         painted += 1;
                     }
                 }

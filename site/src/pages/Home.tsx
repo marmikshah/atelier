@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowRight, ArrowUpRight, BookOpen, Code2, Square, Play } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowRight, ArrowUpRight, BookOpen, Check, Code2, Copy, Play, Square } from 'lucide-react';
 import anthropicCat from '../assets/cat-opus-5.5-xhigh.png';
 import googleCat from '../assets/cat-gemini-4-carbon-high.png';
 import openaiCat from '../assets/cat-gpt-6.2-astra-xhigh.png';
@@ -13,8 +13,24 @@ const cats = [
   { provider: 'Google', image: googleCat },
 ];
 
+const installCommand =
+  'curl -fsSL https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh';
+
 export default function Home() {
   const [playing, setPlaying] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const installInput = useRef<HTMLInputElement>(null);
+
+  async function copyInstall() {
+    try {
+      await navigator.clipboard.writeText(installCommand);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      installInput.current?.focus();
+      installInput.current?.select();
+    }
+  }
   return (
     <>
       <SiteHeader current="home" />
@@ -28,6 +44,28 @@ export default function Home() {
               Atelier is an offline editor for layered sprites and animation. Draw from the command
               line or connect an agent through MCP. Your artwork stays on your machine.
             </p>
+            <div className="install-bar">
+              <input
+                ref={installInput}
+                value={installCommand}
+                readOnly
+                aria-label="Install Atelier on macOS or Linux"
+                onFocus={(event) => event.target.select()}
+              />
+              <button
+                type="button"
+                className="install-copy"
+                onClick={copyInstall}
+                aria-label={copied ? 'Copied install command' : 'Copy install command'}
+              >
+                {copied ? (
+                  <Check size={15} aria-hidden="true" />
+                ) : (
+                  <Copy size={15} aria-hidden="true" />
+                )}
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
             <div className="intro-actions">
               <a className="action" href={guideURL('getting-started')}>
                 Draw your first sprite <ArrowRight size={18} aria-hidden="true" />

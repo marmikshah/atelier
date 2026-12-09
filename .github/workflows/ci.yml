@@ -22,8 +22,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-22.04
-            name: ci / gate
+          - os: ubuntu-24.04
+            name: Rust (Linux x86_64)
+          - os: ubuntu-24.04-arm
+            name: Rust (Linux arm64)
           - os: macos-15
             name: Rust (macOS)
     runs-on: ${{ matrix.os }}
@@ -41,6 +43,8 @@ jobs:
       - name: Build the release binary
         run: cargo build --release --locked -p atelier
       - name: Test showcase tooling against the built editor
+        env:
+          ATELIER_BIN: ${{ github.workspace }}/target/release/atelier
         run: python3 -m unittest discover -s tools/tests
 
   tooling:
@@ -71,6 +75,26 @@ jobs:
       - name: GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
+  site:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    name: Site and guide checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - run: npm ci --prefix site
+      - name: Check types, comparisons, and guide links
+        run: npm --prefix site run check
+      - name: Build the Atelier site
+        run: npm --prefix site run build
+
   container:
     if: >
       (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
@@ -83,6 +107,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       - name: Build the supported linux/amd64 image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
@@ -111,3 +137,33 @@ jobs:
         env:
           ATELIER_HTTP_TOKEN: ci-configuration-check
         run: docker compose config --quiet
+
+  gate:
+    name: ci / gate
+    if: always()
+    needs: [rust, tooling, site, container]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all active CI jobs to pass
+        env:
+          RUST_RESULT: ${{ needs.rust.result }}
+          TOOLING_RESULT: ${{ needs.tooling.result }}
+          SITE_RESULT: ${{ needs.site.result }}
+          CONTAINER_RESULT: ${{ needs.container.result }}
+          IS_DRAFT: ${{ github.event.pull_request.draft == true }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_DRAFT" = "true" ]; then
+            exit 0
+          fi
+          for res in "$RUST_RESULT" "$TOOLING_RESULT" "$SITE_RESULT"; do
+            if [ "$res" != "success" ]; then
+              echo "::error::Required CI job did not succeed (got '$res')"
+              exit 1
+            fi
+          done
+          if [ "$CONTAINER_RESULT" != "success" ] && [ "$CONTAINER_RESULT" != "skipped" ]; then
+            echo "::error::Container CI job failed (got '$CONTAINER_RESULT')"
+            exit 1
+          fi

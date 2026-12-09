@@ -23,11 +23,14 @@ pub(super) fn cel_image_from(
     if let Some((cel_x, cel_y, image)) = cels.get(&(layer, frame)) {
         for y in 0..image.height() {
             for x in 0..image.width() {
-                let (target_x, target_y) = (*cel_x + x as i32, *cel_y + y as i32);
+                let (target_x, target_y) = (
+                    i64::from(*cel_x) + i64::from(x),
+                    i64::from(*cel_y) + i64::from(y),
+                );
                 if target_x >= 0
                     && target_y >= 0
-                    && (target_x as u32) < width
-                    && (target_y as u32) < height
+                    && target_x < i64::from(width)
+                    && target_y < i64::from(height)
                 {
                     out.put_pixel(target_x as u32, target_y as u32, *image.get_pixel(x, y));
                 }
@@ -83,6 +86,41 @@ impl AnalysisDocument {
             Some(layer) => cel_image_from(&self.meta, &self.cels, layer, frame),
             None => Ok(flatten_cels(&self.meta, &self.cels, frame)),
         }
+    }
+
+    /// Per-pixel diff of two loaded frames over an (already clamped) region,
+    /// without decoding unselected frames in the document.
+    pub fn frame_diff_region(
+        &self,
+        frame_a: usize,
+        frame_b: usize,
+        layer: Option<usize>,
+        region: (i32, i32, i32, i32),
+    ) -> Result<FrameDiff, String> {
+        let a = self.analysis_image(layer, frame_a)?;
+        let b = self.analysis_image(layer, frame_b)?;
+        Ok(diff_images(a, b, region))
+    }
+
+    /// Opaque-mass centroid of a loaded frame's silhouette.
+    pub fn silhouette_center(
+        &self,
+        layer: Option<usize>,
+        frame: usize,
+        region: Option<(i32, i32, i32, i32)>,
+    ) -> Result<Option<[f64; 2]>, String> {
+        Ok(self.silhouette_stats(layer, frame, region)?.map(|(c, _)| c))
+    }
+
+    /// One-flatten combination of `silhouette_center` and the full-frame opaque count.
+    pub fn silhouette_stats(
+        &self,
+        layer: Option<usize>,
+        frame: usize,
+        region: Option<(i32, i32, i32, i32)>,
+    ) -> Result<Option<([f64; 2], u64)>, String> {
+        let img = self.analysis_image(layer, frame)?;
+        Ok(silhouette_image_stats(&img, region))
     }
 }
 
@@ -216,29 +254,54 @@ impl Document {
     ) -> Result<FrameDiff, String> {
         let a = self.analysis_image(layer, frame_a)?;
         let b = self.analysis_image(layer, frame_b)?;
-        let (x0, y0, x1, y1) = region;
-        let (mut added, mut removed, mut recolored) = (0u32, 0u32, 0u32);
-        let mut bbox: Option<[i32; 4]> = None;
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let pa = a.get_pixel(x as u32, y as u32).0;
-                let pb = b.get_pixel(x as u32, y as u32).0;
-                if pa == pb {
-                    continue;
-                }
-                match (pa[3] > 0, pb[3] > 0) {
-                    (false, true) => added += 1,
-                    (true, false) => removed += 1,
-                    _ => recolored += 1, // both opaque (different) — recolour
-                }
-                bbox = Some(match bbox {
-                    Some([ax, ay, bx, by]) => [ax.min(x), ay.min(y), bx.max(x), by.max(y)],
-                    None => [x, y, x, y],
-                });
-            }
-        }
-        Ok((added, removed, recolored, bbox, a, b))
+        Ok(diff_images(a, b, region))
     }
+
+    /// Opaque-mass centroid of a loaded frame's silhouette.
+    pub fn silhouette_center(
+        &self,
+        layer: Option<usize>,
+        frame: usize,
+        region: Option<(i32, i32, i32, i32)>,
+    ) -> Result<Option<[f64; 2]>, String> {
+        Ok(self.silhouette_stats(layer, frame, region)?.map(|(c, _)| c))
+    }
+
+    /// One-flatten combination of `silhouette_center` and the full-frame opaque count.
+    pub fn silhouette_stats(
+        &self,
+        layer: Option<usize>,
+        frame: usize,
+        region: Option<(i32, i32, i32, i32)>,
+    ) -> Result<Option<([f64; 2], u64)>, String> {
+        let img = self.analysis_image(layer, frame)?;
+        Ok(silhouette_image_stats(&img, region))
+    }
+}
+
+fn diff_images(a: RgbaImage, b: RgbaImage, region: (i32, i32, i32, i32)) -> FrameDiff {
+    let (x0, y0, x1, y1) = region;
+    let (mut added, mut removed, mut recolored) = (0u32, 0u32, 0u32);
+    let mut bbox: Option<[i32; 4]> = None;
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            let pa = a.get_pixel(x as u32, y as u32).0;
+            let pb = b.get_pixel(x as u32, y as u32).0;
+            if pa == pb {
+                continue;
+            }
+            match (pa[3] > 0, pb[3] > 0) {
+                (false, true) => added += 1,
+                (true, false) => removed += 1,
+                _ => recolored += 1, // both opaque (different) — recolour
+            }
+            bbox = Some(match bbox {
+                Some([ax, ay, bx, by]) => [ax.min(x), ay.min(y), bx.max(x), by.max(y)],
+                None => [x, y, x, y],
+            });
+        }
+    }
+    (added, removed, recolored, bbox, a, b)
 }
 
 /// Compare the opposite edges of a flattened frame along one tiling axis.
@@ -278,48 +341,25 @@ pub fn seam_axis_img(
     }
 }
 
-impl Document {
-    /// Opaque-mass CENTROID of a frame's silhouette (mean of opaque pixel
-    /// coordinates), optionally clipped to `region`. A mass centroid, unlike
-    /// the old bbox-corner midpoint, actually moves when a limb swings over a
-    /// static torso — and the region clip makes one part's motion measurable
-    /// on its own.
-    pub fn silhouette_center(
-        &self,
-        layer: Option<usize>,
-        frame: usize,
-        region: Option<(i32, i32, i32, i32)>,
-    ) -> Result<Option<[f64; 2]>, String> {
-        Ok(self.silhouette_stats(layer, frame, region)?.map(|(c, _)| c))
-    }
-
-    /// One-flatten combination of `silhouette_center` and the full-frame
-    /// opaque count — the per-frame pair the animation audits read, without
-    /// flattening the same frame twice. The count is whole-frame; only the
-    /// centroid is clipped to `region`.
-    pub fn silhouette_stats(
-        &self,
-        layer: Option<usize>,
-        frame: usize,
-        region: Option<(i32, i32, i32, i32)>,
-    ) -> Result<Option<([f64; 2], u64)>, String> {
-        let img = self.analysis_image(layer, frame)?;
-        let (mut sx, mut sy, mut n, mut opaque) = (0f64, 0f64, 0u64, 0u64);
-        for (x, y, p) in img.enumerate_pixels() {
-            if p.0[3] == 0 {
+fn silhouette_image_stats(
+    img: &RgbaImage,
+    region: Option<(i32, i32, i32, i32)>,
+) -> Option<([f64; 2], u64)> {
+    let (mut sx, mut sy, mut n, mut opaque) = (0f64, 0f64, 0u64, 0u64);
+    for (x, y, p) in img.enumerate_pixels() {
+        if p.0[3] == 0 {
+            continue;
+        }
+        opaque += 1;
+        if let Some((x0, y0, x1, y1)) = region {
+            let (xi, yi) = (x as i32, y as i32);
+            if xi < x0.min(x1) || xi > x0.max(x1) || yi < y0.min(y1) || yi > y0.max(y1) {
                 continue;
             }
-            opaque += 1;
-            if let Some((x0, y0, x1, y1)) = region {
-                let (xi, yi) = (x as i32, y as i32);
-                if xi < x0.min(x1) || xi > x0.max(x1) || yi < y0.min(y1) || yi > y0.max(y1) {
-                    continue;
-                }
-            }
-            sx += x as f64;
-            sy += y as f64;
-            n += 1;
         }
-        Ok((n > 0).then(|| ([sx / n as f64, sy / n as f64], opaque)))
+        sx += x as f64;
+        sy += y as f64;
+        n += 1;
     }
+    (n > 0).then(|| ([sx / n as f64, sy / n as f64], opaque))
 }

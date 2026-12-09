@@ -3,7 +3,7 @@
 use image::RgbaImage;
 use serde_json::{Value, json};
 
-use super::{DEFAULT_FRAME_MS, Document, FrameMeta, TagDirection};
+use super::{AnalysisDocument, DEFAULT_FRAME_MS, DocMeta, Document, FrameMeta, TagDirection};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameAction {
@@ -222,23 +222,36 @@ impl Document {
     /// then back over the inner frames only (endpoints not duplicated) so a
     /// looping playback doesn't stutter on the turn-around frames.
     pub fn play_sequence(&self, tag: Option<&str>) -> Result<Vec<usize>, String> {
-        if self.meta.frames.is_empty() {
+        self.meta.play_sequence(tag)
+    }
+}
+
+impl AnalysisDocument {
+    /// Resolve the ordered frame indices to play from validated metadata.
+    pub fn play_sequence(&self, tag: Option<&str>) -> Result<Vec<usize>, String> {
+        self.meta.play_sequence(tag)
+    }
+}
+
+impl DocMeta {
+    /// Resolve the ordered frame indices to play for `tag` (or the full timeline).
+    pub fn play_sequence(&self, tag: Option<&str>) -> Result<Vec<usize>, String> {
+        if self.frames.is_empty() {
             return Ok(vec![]);
         }
         let (from, to, direction) = match tag {
             Some(name) => {
                 let t = self
-                    .meta
                     .tags
                     .iter()
                     .find(|t| t.name == name)
                     .ok_or_else(|| format!("no tag '{}'", name))?;
                 (t.from, t.to, t.direction)
             }
-            None => (0, self.meta.frames.len() - 1, TagDirection::Forward),
+            None => (0, self.frames.len() - 1, TagDirection::Forward),
         };
         // Clamp defensively in case a tag references frames since removed.
-        let last = self.meta.frames.len() - 1;
+        let last = self.frames.len() - 1;
         let (from, to) = (from.min(last), to.min(last));
         let fwd: Vec<usize> = (from..=to).collect();
         let seq = match direction {

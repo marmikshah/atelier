@@ -1,6 +1,6 @@
 # Contributing to Atelier
 
-Atelier welcomes bug reports and questions through [GitHub Issues](https://github.com/marmikshah/atelier/issues). The project currently takes code changes from its collaborators. For a bug, include the commit or installed version, your operating system, the command or recipe, and what you expected to see. Use the [private reporting channel](.github/SECURITY.md) for security issues.
+Atelier welcomes bug reports, questions, and pull requests through [GitHub Issues](https://github.com/marmikshah/atelier/issues) and Pull Requests. Bug fixes, client integrations, agent skills, documentation improvements, tests, standalone showcase projects, and recorded model runs are ready to submit directly; for larger architectural or document-format changes, open an issue first to align on the design. For a bug, include the commit or installed version, your operating system, the command or recipe, and what you expected to see. Use the [private reporting channel](.github/SECURITY.md) for security issues.
 
 ## Start with one change
 

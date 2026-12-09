@@ -450,17 +450,35 @@ fn http_external_paths_are_relative_and_rooted() {
         "relative import failed: {attached}"
     );
 
-    let escaped = server
-        .post(&json!({
-            "jsonrpc": "2.0", "id": 5, "method": "tools/call",
-            "params": {"name": "doc_export", "arguments": {
-                "doc_id": doc_id, "op": "sheet", "out_path": "../escape.png"
-            }}
-        }))
-        .json();
-    assert!(
-        escaped.get("error").is_some(),
-        "traversal was accepted: {escaped}"
+    for bad_out in ["../escape.png", ".", "./."] {
+        let escaped = server
+            .post(&json!({
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": {"name": "doc_export", "arguments": {
+                    "doc_id": doc_id, "op": "sheet", "out_path": bad_out
+                }}
+            }))
+            .json();
+        assert!(
+            escaped.get("error").is_some(),
+            "bad output path {bad_out:?} was accepted: {escaped}"
+        );
+    }
+
+    let cross_origin = format!(
+        "POST /mcp HTTP/1.1\r\n\
+         Host: {}\r\n\
+         Origin: https://evil.example\r\n\
+         Content-Type: application/json\r\n\
+         Accept: application/json, text/event-stream\r\n\
+         MCP-Protocol-Version: {PROTOCOL_VERSION}\r\n\
+         Connection: close\r\n\
+         Content-Length: 2\r\n\
+         \r\n\
+         {{}}",
+        server.addr,
     );
+    let blocked = server.raw_request(cross_origin.as_bytes());
+    assert_eq!(blocked.status, 403, "cross-origin POST was not rejected");
     let _ = std::fs::remove_dir_all(root);
 }

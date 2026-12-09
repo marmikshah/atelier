@@ -22,10 +22,12 @@ FROM rust:1.98.0-alpine3.22 AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml LICENSE ./
 COPY crates/ crates/
-RUN cargo build --release --locked -p atelier
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    cargo build --release --locked -p atelier
 
 # ---- runtime -----------------------------------------------------------------
-FROM alpine:3.24
+FROM alpine:3.22
 LABEL org.opencontainers.image.title="atelier" \
       org.opencontainers.image.description="Offline, headless pixel-art editor for CLI and MCP workflows" \
       org.opencontainers.image.licenses="MIT" \

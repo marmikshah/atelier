@@ -10,6 +10,12 @@
 /*.png
 
 __pycache__/
+*.pyc
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.venv/
+*.tsbuildinfo
 
 # Vite showcase dependencies, copied source artifacts, and production build.
 /site/node_modules/

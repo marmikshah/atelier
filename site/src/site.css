@@ -74,6 +74,43 @@
   font-size: clamp(16px, 1.35vw, 20px);
   line-height: 1.6;
 }
+.install-bar {
+  display: flex;
+  align-items: stretch;
+  max-width: 560px;
+  margin-top: 22px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.install-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 10px 12px;
+  background: transparent;
+  color: var(--text);
+  font: 400 17px/1.2 var(--mono);
+}
+.install-bar input:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: -2px;
+}
+.install-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--raised);
+  color: var(--text);
+  font: 600 13px/1 var(--reading);
+  cursor: pointer;
+}
+.install-copy:hover {
+  border-color: var(--yellow);
+  color: var(--yellow);
+}
 .intro-actions {
   display: flex;
   align-items: center;
@@ -380,6 +417,10 @@
   }
   .intro-copy > p {
     margin-top: 14px;
+  }
+  .install-bar {
+    max-width: 100%;
+    margin-top: 16px;
   }
   .intro-actions {
     margin-top: 18px;
