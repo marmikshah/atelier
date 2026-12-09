@@ -83,7 +83,7 @@ doc_new → lock a palette → silhouette → look → block → look → detail
    the head/face for a character, the readable face of an object).
 7. **Audit**: `doc_critique` for the failure modes you cannot see,
    `doc_palette op=report` for drift and near-duplicates.
-8. **`doc_export`**.
+8. **`doc_export`** (`op=sheet` with `meta="atelier"|"standard"|"godot"`, `op=anim` for GIF/APNG, or `op=aseprite` for native layered `.aseprite` files with linked cels, palette, and tags).
 
 Iterate 4–7. Stop when the next fix would not change how it reads at 1×.
 

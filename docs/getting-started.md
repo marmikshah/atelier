@@ -1,6 +1,6 @@
 # Getting started
 
-[README](../README.md) · [Running Atelier](running.md) · [Development](development.md)
+[README](../README.md) · [Running Atelier](running.md) · [Atelier-VL & A-DSL](atelier-vl.md) · [Development](development.md)
 
 Install Atelier using Docker (recommended — see [Container image](running.md#container-image))
 or the native binary in the [README instructions](../README.md#install).
@@ -54,7 +54,7 @@ Layer and frame indices start at zero. Use `doc_info` to inspect layers, frames,
 
 A typical workflow is create → draw → inspect → adjust → export. Use
 `doc_layer` to separate parts, `doc_frame` to animate, and `doc_export` for
-spritesheets, GIFs, APNGs, or fonts. Use `doc_look` for a PNG preview.
+spritesheets (+JSON or Godot `.tres`), GIFs, APNGs, layered `.aseprite` files, or fonts. Use `doc_look` for a PNG preview.
 
 The source checkout adds `atelier apply` for batching edits and saving a contact sheet.
 [Build the checkout and draw a four-frame spark](running.md#apply-an-editing-pass).

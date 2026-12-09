@@ -18,9 +18,14 @@ on:
     paths:
       - .github/workflows/binaries.yml
       - install.sh
+      - install.ps1
 
 permissions:
   contents: read
+
+concurrency:
+  group: binaries-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -128,7 +133,7 @@ jobs:
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          apt-get update -qq
+          apt-get update -qq || (sleep 3 && apt-get -o Acquire::http::No-Cache=true update -qq)
           apt-get install -y -qq --no-install-recommends wget python3 > /dev/null
           command -v curl && { echo "::error::this image should not have curl" >&2; exit 1; }
           (cd /srv/release && sha256sum "atelier-$TARGET.tar.gz" > SHA256SUMS)
@@ -150,3 +155,52 @@ jobs:
           as_ada 'atelier uninstall --yes'
           as_ada '! grep -q "added by the atelier installer" ~/.bashrc'
           as_ada 'test ! -e ~/.local/bin/atelier'
+
+  windows:
+    name: x86_64-pc-windows-msvc
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      TARGET: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        with:
+          toolchain: 1.98.0
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@f0d9c3887740aee45f6153b24b3a6b815192ec16 # v2
+        with:
+          key: x86_64-pc-windows-msvc
+      - name: Build
+        run: cargo build --release --locked -p atelier --target x86_64-pc-windows-msvc
+      - name: Package and verify install.ps1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Stage = Join-Path $env:RUNNER_TEMP 'stage'
+          $Release = Join-Path $env:RUNNER_TEMP 'release'
+          New-Item -ItemType Directory -Path $Stage, $Release -Force | Out-Null
+          Copy-Item -LiteralPath "target\x86_64-pc-windows-msvc\release\atelier.exe" -Destination $Stage
+          Copy-Item -LiteralPath "LICENSE" -Destination $Stage
+          $Zip = Join-Path $Release "atelier-x86_64-pc-windows-msvc.zip"
+          Compress-Archive -Path "$Stage\atelier.exe", "$Stage\LICENSE" -DestinationPath $Zip -Force
+          $Hash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content -LiteralPath (Join-Path $Release "SHA256SUMS") -Value "$Hash  atelier-x86_64-pc-windows-msvc.zip" -NoNewline
+
+          $InstallDir = Join-Path $env:RUNNER_TEMP 'win-bin'
+          $env:ATELIER_INSTALL_DIR = $InstallDir
+          $env:ATELIER_DOWNLOAD_URL = $Release
+          $env:ATELIER_NO_MODIFY_PATH = '1'
+          $env:ATELIER_NO_CONNECT = '1'
+          pwsh -NoProfile -File install.ps1
+          $Bin = Join-Path $InstallDir 'atelier.exe'
+          & $Bin --version
+          & $Bin call doc_new '{"name":"smoke","width":8,"height":8}' | Out-Null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atelier-x86_64-pc-windows-msvc
+          path: ${{ runner.temp }}/release/atelier-x86_64-pc-windows-msvc.zip
+          if-no-files-found: error

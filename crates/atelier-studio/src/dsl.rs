@@ -1970,4 +1970,61 @@ mod tests {
             "expected dead-op pruning to compress showcase corpus further ({pruned_ratio:.2}x vs {ratio:.2}x)"
         );
     }
+
+    #[test]
+    fn property_mutated_and_adversarial_dsl_and_journal_inputs_never_panic() {
+        let seeds = [
+            "@id 550e8400-e29b-41d4-a716-446655440000\nnew 16 16 hero\npal set #181425 #ffffff\ngrid L0 F0 @1,2 K:0 | K~10~/..K~6~..\n",
+            "new 8 8 \"quoted \\\"name\\\"\"\ndraw L0 F0..3 pencil #ff00ff @pts 1,2;3,4 +fill -aa\n",
+            "new 8 8 x\nregion L0 F0 clear @rect 0,0,7,7\ntag 0..0 idle\n",
+            "@id not-a-uuid\nnew 999999999999999999999 0 \"unterminated\n",
+            "grid L0 F0 @1,1 K:0 | ~999999~/K~0~/K~99999~/K~\n",
+            "draw L0 F9..2 rect @box 1,2..3\nfx L0 F0 shift a=[1,2,{bad]\n",
+            "{\"name\":\"doc_new\",\"arguments\":{\"doc_id\":\"550e8400-e29b-41d4-a716-446655440000\",\"width\":8,\"height\":8,\"name\":\"a\"}}\n",
+        ];
+
+        let mut rng: u64 = 0x9E37_79B9_7F4A_7C15;
+        let next_u64 = |state: &mut u64| -> u64 {
+            *state ^= *state << 13;
+            *state ^= *state >> 7;
+            *state ^= *state << 17;
+            *state
+        };
+
+        for seed in seeds {
+            let _ = parse_dsl(seed, None);
+            let _ = parse_journal(seed);
+            let bytes = seed.as_bytes();
+            // Truncation sweep
+            for cut in 0..bytes.len() {
+                if let Ok(prefix) = std::str::from_utf8(&bytes[..cut]) {
+                    let _ = parse_dsl(prefix, None);
+                    let _ = parse_journal(prefix);
+                }
+            }
+            // Random single- and multi-byte mutation sweep
+            for _ in 0..128 {
+                let mut mutated = bytes.to_vec();
+                if !mutated.is_empty() {
+                    let edits = (next_u64(&mut rng) % 4) + 1;
+                    for _ in 0..edits {
+                        let pos = (next_u64(&mut rng) as usize) % mutated.len();
+                        let replacement =
+                            b"\"'[]{}()~|/:=@$+-#09LF.\n "[((next_u64(&mut rng)) as usize) % 25];
+                        mutated[pos] = replacement;
+                    }
+                }
+                if let Ok(s) = std::str::from_utf8(&mutated) {
+                    if let Ok(entries) = parse_dsl(s, None)
+                        && !entries.is_empty()
+                    {
+                        let enc = entries_to_dsl(&entries, true).unwrap();
+                        let dec = dsl_to_recipe(&enc, None).unwrap();
+                        assert_eq!(parse_journal(&dec).unwrap().entries.len(), entries.len());
+                    }
+                    let _ = parse_journal(s);
+                }
+            }
+        }
+    }
 }

@@ -2960,3 +2960,66 @@ fn fixed_point_rotsprite_particles_and_verlet_preserve_palette_binary_alpha_and_
         "verlet chain must return to exact limit-cycle state at frame P"
     );
 }
+
+#[test]
+fn export_aseprite_and_godot_tres_write_spec_compliant_linked_cels_and_sprite_frames() {
+    let tmp = std::env::temp_dir().join(format!("atelier-ase-godot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let mut doc = Document::new("hero", 16, 16);
+    doc.set_palette(vec![
+        [24, 20, 37, 255],
+        [90, 57, 33, 255],
+        [255, 186, 8, 255],
+    ])
+    .unwrap();
+    doc.rename_layer(0, "ground".into()).unwrap();
+    let spark = doc.add_layer(Some("spark".into()), 255, raster::Blend::Normal);
+    doc.apply_op(
+        0,
+        0,
+        &json!({"op": "rect", "x0": 0, "y0": 12, "x1": 15, "y1": 15, "color": 1, "fill": true}),
+    )
+    .unwrap();
+    doc.add_frames_filtered(80, Some(0), Some(&[0]), 2).unwrap();
+    for f in 0..3 {
+        doc.apply_op(
+            spark,
+            f,
+            &json!({"op": "pencil", "points": [[4 + f as i32 * 3, 6]], "color": 2}),
+        )
+        .unwrap();
+    }
+    doc.add_tag("hop", 0, 2, super::TagDirection::Pingpong)
+        .unwrap();
+
+    // 1. Native `.aseprite` export with Linked-Cel deduplication on layer 0 frames 1..=2
+    let ase_path = tmp.join("hero.aseprite");
+    let ase_meta = doc.export_aseprite(&ase_path).unwrap();
+    assert_eq!(ase_meta["format"], "aseprite");
+    assert_eq!(ase_meta["layers"], 2);
+    assert_eq!(ase_meta["frames"], 3);
+    assert_eq!(ase_meta["linked_cels"], 2);
+    let raw = std::fs::read(&ase_path).unwrap();
+    assert!(raw.len() > 128);
+    assert_eq!(u16::from_le_bytes([raw[4], raw[5]]), 0xA5E0);
+    assert_eq!(u16::from_le_bytes([raw[6], raw[7]]), 3);
+    assert_eq!(u16::from_le_bytes([raw[8], raw[9]]), 16);
+    assert_eq!(u16::from_le_bytes([raw[10], raw[11]]), 16);
+    assert_eq!(u16::from_le_bytes([raw[12], raw[13]]), 32);
+
+    // 2. Godot 4 `SpriteFrames` (`.tres`) spritesheet export
+    let sheet_png = tmp.join("hero.png");
+    let gd_meta = doc
+        .export_sheet_godot_with_color_mode(&sheet_png, 2, super::PngColorMode::Rgba)
+        .unwrap();
+    assert_eq!(gd_meta["meta_format"], "godot");
+    assert!(sheet_png.is_file());
+    let tres_path = tmp.join("hero.tres");
+    let tres = std::fs::read_to_string(&tres_path).unwrap();
+    assert!(tres.contains("[gd_resource type=\"SpriteFrames\" load_steps=4 format=3]"));
+    assert!(tres.contains("path=\"hero.png\""));
+    assert!(tres.contains("Rect2(32, 0, 32, 32)"));
+    assert!(tres.contains("&\"hop\""));
+    let _ = std::fs::remove_dir_all(&tmp);
+}

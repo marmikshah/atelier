@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-Atelier is an offline, headless pixel-art editor for command-line tools and AI agents. Create layered sprites and animations, inspect pixels, and export PNGs, spritesheets, GIFs, APNGs, and TrueType pixel fonts. Documents stay local.
+Atelier is an offline, headless pixel-art editor for command-line tools and AI agents. Create layered sprites and animations, inspect pixels, and export PNGs, spritesheets (+JSON or Godot `.tres`), GIFs, APNGs, native `.aseprite` files, and TrueType pixel fonts. Documents stay local.
 
 Use it directly from a shell, or connect an agent such as Claude Code or Codex through MCP (Model Context Protocol). Both interfaces expose the same editing tools; no graphical editor or running server is needed for CLI calls.
 
@@ -68,7 +68,7 @@ Register the container in any MCP client (Claude Desktop, Cursor, Claude Code, C
 
 Or run single CLI commands and HTTP Compose stacks directly through Docker — see [Container image](docs/running.md#container-image) and [Docker Compose](docs/running.md#docker-compose).
 
-### Native binary (macOS & Linux)
+### Native binary (macOS, Linux & Windows)
 
 To install the standalone `atelier` CLI binary on macOS, Ubuntu, or any other Linux, paste this into a terminal:
 
@@ -80,6 +80,12 @@ Ubuntu Desktop comes without curl; use wget instead:
 
 ```sh
 wget -qO- https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh
+```
+
+On Windows (PowerShell):
+
+```powershell
+irm https://github.com/marmikshah/atelier/releases/latest/download/install.ps1 | iex
 ```
 
 It downloads Atelier for your machine, verifies its SHA-256 checksum, puts it in `~/.local/bin`, and adds that to your `PATH`. It also runs `atelier connect` to register Atelier and its bundled skills with detected agents (Claude Code, Codex, Cursor, Gemini CLI, Claude Desktop, Windsurf, and Zed). Nothing else is needed, not even Rust.

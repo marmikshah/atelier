@@ -17,7 +17,7 @@ impl Atelier {
     }
 
     #[tool(
-        description = "Export a PNG spritesheet, GIF/APNG animation, or static TrueType pixel font (op=font). Sheets default to RGBA; color_mode=rgb requires fully opaque pixels. Font export uses stored doc_font metadata and requires glyph pixels to be transparent or fully solid."
+        description = "Export a PNG spritesheet (+JSON or Godot .tres sidecar), GIF/APNG animation, native .aseprite layered file (op=aseprite), or static TrueType pixel font (op=font). Sheets default to RGBA; color_mode=rgb requires opaque pixels."
     )]
     pub(crate) fn doc_export(&self, Parameters(p): Parameters<DocExport>) -> CallToolResult {
         res(self.studio().doc_export(

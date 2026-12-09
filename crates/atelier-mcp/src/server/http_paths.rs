@@ -51,7 +51,12 @@ impl HttpPathRoots {
                     && let Some(out) = args.get("out_path").and_then(Value::as_str)
                     && let Some(root) = self.export.as_deref()
                 {
-                    let sidecar = std::path::Path::new(out).with_extension("json");
+                    let ext = if args.get("meta").and_then(Value::as_str) == Some("godot") {
+                        "tres"
+                    } else {
+                        "json"
+                    };
+                    let sidecar = std::path::Path::new(out).with_extension(ext);
                     let resolved_sidecar = canonical_output_path(&sidecar)
                         .map_err(|e| ErrorData::invalid_params(e, None))?;
                     if resolved_sidecar == root || !resolved_sidecar.starts_with(root) {
