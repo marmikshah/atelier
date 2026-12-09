@@ -1,6 +1,10 @@
 # Reviewing the art
 
-*Every tool named below is one call: `atelier call <tool> '<json-args>'` from a shell — or the same-named tool over MCP. Run `atelier init` once per project to keep its art in its own `./.atelier`.*
+Run `atelier init` once per project to keep its art in `./.atelier`. Every tool
+named below is one call: `atelier call <tool> '<json-args>'` from a shell, or
+the same-named tool over MCP. Under `--compact` MCP discovery, inspect an audit
+tool's schema on demand with `tool_help` (or `atelier tools --schema <tool>` on
+the CLI), and batch any requested fixes through `doc_apply` / `atelier apply`.
 
 Look first, measure second, report third. **You are not here to fix it** — you
 are here to say precisely what is wrong, where, and what would fix it. Someone

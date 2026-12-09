@@ -38,20 +38,19 @@
 //! atelier skills [install|show]  # the shipped skills, for your agent
 //! ```
 
-// The store publishes each generation with an atomic directory exchange, which
-// only some platforms provide (see `atelier-studio`'s `atomic_rename`). Linux
-// and macOS both do; anything else is refused here rather than at the first
-// mutation.
-//
-// CI checks Ubuntu, macOS, and the Alpine linux/amd64 container. The optional
-// background daemon needs Linux with `systemd --user`.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("atelier needs an atomic directory exchange; only Linux and macOS provide one");
+#![forbid(unsafe_code)]
+
+// Store transactions use single-syscall atomic directory exchanges on Linux
+// (`renameat2 RENAME_EXCHANGE`) and macOS (`renamex_np RENAME_SWAP`), falling
+// back automatically to a store-locked, crash-journaled directory swap on
+// Windows, *BSD, and network/FUSE filesystems (see `atelier-studio`).
+// The optional background daemon uses Linux `systemd --user`.
 
 use atelier_mcp::server;
 
 mod args;
 mod call;
+mod completions;
 mod connect;
 mod fsutil;
 mod init;
@@ -70,15 +69,15 @@ USAGE:
                                   advertise seven MCP tools and look up other schemas on demand
     atelier install               install/reconfigure the background daemon; asks for port
             [--port PORT | --bind LOOPBACK_ADDR] [--home DIR]
-    atelier status                show daemon state and log locations
-    atelier connect [--compact] [AGENT]...\n                                  register the MCP server with Claude Code and Codex
-                                  (claude, codex; default: those on PATH) and install
-                                  their skills
+    atelier status [--json]       show daemon state and log locations
+    atelier connect [--compact] [AGENT]...
+                                  register the MCP server and skills with installed agents
     atelier uninstall             remove atelier from this machine: its agent registrations,
             [--documents] [--yes]  the daemon, the installed agent skills, and this binary;
                                   keeps your documents unless --documents is passed;
                                   confirms first
-    atelier library [--home DIR]  list the documents in the store
+    atelier library [--json] [--home DIR]
+                                  list the documents in the store
             verify [--json] [--home DIR]
                                   validate stored metadata, cels, references, and journals
             pack <id> --out FILE [--home DIR]
@@ -87,10 +86,13 @@ USAGE:
                                   restore its UUID; replacement needs both flags
             rm <id>... | rm --prefix <p> | rm --all [--yes] [--home DIR]
                                   delete documents — permanent, confirms first
+            reset <id> [--yes] [--discard-unsupported] [--home DIR]
+                                  replace one damaged document with a blank canvas
     atelier replay <recipe|id>    replay a recipe file, or rebuild a document from its
                                   own journal (every document records one)
-            [--show]              save nothing; print each step with its layer name
-                                  and the pixels it changed, in terminal colour
+            [--show [--color auto|always|never]]
+                                  save nothing; print each step with its layer name
+                                  and the pixels it changed
             [--export FILE.gif [--scale N]]
                                   save the rebuilt animation at 1–16× scale (default 4×)
             [--home DIR]          run against an isolated ATELIER_HOME
@@ -105,12 +107,14 @@ USAGE:
                                   exit 0 ok, 1 tool/output error, 2 bad call
     atelier init                  stamp ./.atelier so this directory keeps its
                                   own art and recipes
-    atelier tools [--markdown|--schema <name>]
+    atelier tools [--markdown|--json|--schema <name>]
                                   list the tools (plain text; --markdown emits the
-                                  full reference; --schema dumps one input schema)
-    atelier skills                the shipped skills; `skills install [--for claude|codex|cursor|all]`
+                                  full reference; --json dumps all schemas; --schema dumps one)
+    atelier skills                the shipped skills; `skills install [--for AGENT|all]`
                                   writes them for your agent (~/.claude/skills by default, --dir DIR
                                   for anywhere else), `skills show <name>` prints one
+    atelier completions <bash|zsh|fish>
+                                  emit shell tab-completion script
     atelier --version             print the version
 
 ENVIRONMENT:
@@ -131,6 +135,7 @@ STORE:
 ";
 
 /// Value following `flag` in `args`, if present.
+#[allow(dead_code)]
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.iter()
         .position(|a| a == flag)
@@ -151,21 +156,25 @@ fn init_logging(quiet: bool) {
     // the signal; rmcp speaks only when something is wrong.
     let default = if quiet { "warn" } else { "info,rmcp=warn" };
     let filter = EnvFilter::try_from_env("ATELIER_LOG").unwrap_or_else(|_| EnvFilter::new(default));
+    let use_ansi = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_writer(std::io::stderr)
         .with_target(false)
         // The daemon's stderr is a log file; escape codes would gunk it up.
-        .with_ansi(std::io::stderr().is_terminal())
+        .with_ansi(use_ansi)
         .init();
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
+    // Server modes (`atelier`, `atelier --http`, `atelier --compact`) emit
+    // `info` telemetry on stderr by default; one-shot CLI subcommands default
+    // to `warn` unless `ATELIER_LOG` is set explicitly.
     init_logging(
-        args.get(1).is_some_and(|command| command == "replay")
-            && args.iter().any(|arg| arg == "--show"),
+        args.get(1)
+            .is_some_and(|arg| !matches!(arg.as_str(), "--http" | "--compact")),
     );
 
     // Subcommands / flags that don't start the server.
@@ -194,28 +203,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // default; `--markdown` emits the complete reference;
         // `--schema <name>` dumps one tool's input JSON schema.
         Some("tools") => {
-            let rest = &args[2..];
-            if let Some(name) = flag_value(rest, "--schema") {
-                match server::Atelier::tool_definition(name) {
-                    Some(t) => println!(
+            const TOOLS_USAGE: &str =
+                "usage: atelier tools [--markdown | --json | --schema <name>]";
+            match &args[2..] {
+                [] => print!("{}", server::tools_text()),
+                [flag] if matches!(flag.as_str(), "--help" | "-h") => println!("{TOOLS_USAGE}"),
+                [flag] if flag == "--markdown" => print!("{}", server::tools_markdown()),
+                [flag] if flag == "--json" => {
+                    println!(
                         "{}",
-                        serde_json::to_string_pretty(&t.input_schema).unwrap_or_default()
-                    ),
-                    None => {
-                        eprintln!("atelier: unknown tool '{name}' — see `atelier tools`");
-                        std::process::exit(2);
+                        serde_json::to_string_pretty(&server::Atelier::registry_tools())
+                            .unwrap_or_default()
+                    );
+                }
+                [flag, name] if flag == "--schema" && !name.starts_with('-') => {
+                    match server::Atelier::tool_definition(name) {
+                        Some(t) => println!(
+                            "{}",
+                            serde_json::to_string_pretty(&t.input_schema).unwrap_or_default()
+                        ),
+                        None => {
+                            eprintln!("atelier: unknown tool '{name}' — see `atelier tools`");
+                            std::process::exit(2);
+                        }
                     }
                 }
-            } else if rest.iter().any(|a| a == "--markdown") {
-                print!("{}", server::tools_markdown());
-            } else {
-                print!("{}", server::tools_text());
+                _ => {
+                    eprintln!("atelier: invalid tools arguments\n{TOOLS_USAGE}");
+                    std::process::exit(2);
+                }
             }
             return Ok(());
         }
         // Emit the shipped skills. `install [--dir DIR]` writes SKILL.md files
         // for supported agents; bare / `show <name>` prints. No network, no key.
         Some("skills") => std::process::exit(skills::run(&args[2..])),
+        Some("completions") => std::process::exit(completions::run(&args[2..])),
         Some("--help") | Some("-h") => {
             println!("{HELP}");
             return Ok(());

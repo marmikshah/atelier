@@ -112,18 +112,18 @@ fn resolve_http_path(
             "HTTP file path must be non-empty and relative, got `{raw}`"
         ));
     }
-    if relative.components().any(|component| {
-        matches!(
-            component,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        )
-    }) {
-        return Err(format!(
-            "HTTP file path cannot be absolute or contain parent traversal, got `{raw}`"
-        ));
+    let mut joined = root.to_path_buf();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => joined.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "HTTP file path cannot be absolute or contain parent traversal, got `{raw}`"
+                ));
+            }
+        }
     }
-
-    let joined = root.join(relative);
     let resolved = if must_exist {
         std::fs::canonicalize(&joined)
             .map_err(|error| format!("cannot access HTTP input `{raw}`: {error}"))?
@@ -211,7 +211,7 @@ mod tests {
         roots.rewrite(ToolName::DocExport, &mut good).unwrap();
         assert_eq!(
             good["out_path"].as_str().unwrap(),
-            root.join("subdir/hero.png").to_string_lossy()
+            root.join("subdir").join("hero.png").to_string_lossy()
         );
         let _ = std::fs::remove_dir_all(&temp);
     }

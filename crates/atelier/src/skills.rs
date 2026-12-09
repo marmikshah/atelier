@@ -1,63 +1,12 @@
 //! Bundled drawing guides and the `atelier skills` command.
 //!
-//! The prose lives in `skills/*.md`. This module owns its metadata, renders
-//! each SKILL.md and resolves the destinations shared by connect and uninstall.
+//! The prose and metadata live in [`atelier_mcp::skills`], shared with MCP
+//! Prompts and Resources. This module resolves the destinations shared by
+//! `connect` and `uninstall`.
 
 use std::path::{Path, PathBuf};
 
-/// One skill: typed metadata plus a pure-prose markdown body (no frontmatter).
-pub struct Skill {
-    /// The agent skill name, e.g. `atelier-sprite`.
-    pub name: &'static str,
-    /// The short selector used on the command line, e.g. `sprite`.
-    pub short: &'static str,
-    /// One-line summary — the Claude frontmatter `description`.
-    pub description: &'static str,
-    /// The markdown body, authored in `skills/<short>.md`.
-    pub body: &'static str,
-}
-
-pub const SPRITE: Skill = Skill {
-    name: "atelier-sprite",
-    short: "sprite",
-    description: "Draw a single pixel-art subject — a character, creature, vehicle, prop, item or effect — as a layered, optionally animated atelier document. Use when asked to make a sprite, icon, or any one discrete object, still or animated. Builds it in parts on separate layers, looks at every pass, and fixes the specific thing that is wrong rather than redrawing. Driven through the atelier CLI (`atelier call`) or over MCP. For backgrounds and full scenes use atelier-scene; to judge finished art use atelier-review.",
-    body: include_str!("../skills/sprite.md"),
-};
-
-pub const SCENE: Skill = Skill {
-    name: "atelier-scene",
-    short: "scene",
-    description: "Draw a whole pixel-art picture — a background, environment, interior, landscape or composed scene — as a layered atelier document. Use when the subject is a place rather than an object, or when several elements must read together as one image. Builds it in depth bands on separate layers, looks at every pass, and fixes one band at a time rather than repainting the frame. Driven through the atelier CLI (`atelier call`) or over MCP. For a single object use atelier-sprite; to judge finished art use atelier-review.",
-    body: include_str!("../skills/scene.md"),
-};
-
-pub const REVIEW: Skill = Skill {
-    name: "atelier-review",
-    short: "review",
-    description: "Review finished or in-progress pixel art in an Atelier document. Use it to measure a sprite, scene, animation, or document set and propose a localized fix for each finding. It is read-only by default and works through `atelier call` or MCP. Use atelier-sprite or atelier-scene for creation workflows.",
-    body: include_str!("../skills/review.md"),
-};
-
-/// Every shipped skill.
-pub const ALL: &[&Skill] = &[&SPRITE, &SCENE, &REVIEW];
-
-impl Skill {
-    /// Resolve a short selector (`sprite`/`scene`/`review`) to a skill.
-    pub fn by_short(short: &str) -> Option<&'static Skill> {
-        ALL.iter().copied().find(|s| s.short == short)
-    }
-
-    /// The standard `SKILL.md`: YAML frontmatter over the prose body — the one
-    /// file Claude Code, Codex and Cursor each load from their skills dir.
-    pub fn skill_md(&self) -> String {
-        format!(
-            "---\nname: {}\ndescription: {}\n---\n\n{}\n",
-            self.name,
-            self.description,
-            self.body.trim()
-        )
-    }
-}
+pub use atelier_mcp::skills::{ALL, Skill};
 
 /// Skill search directories relative to the user's home, in installation order.
 pub(crate) fn target_directories(
@@ -67,6 +16,7 @@ pub(crate) fn target_directories(
         ("claude", ".claude"),
         ("codex", ".agents"),
         ("cursor", ".cursor"),
+        ("gemini", ".gemini"),
     ]
     .into_iter()
     .map(move |(name, root)| (name, home.join(root).join("skills")))
@@ -85,7 +35,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
         // Write each SKILL.md for the selected agent(s) into <dir>/<name>/SKILL.md.
         Some("install") => {
             const USAGE: &str =
-                "usage: atelier skills install [--for claude|codex|cursor|all | --dir DIR]";
+                "usage: atelier skills install [--for claude|codex|cursor|gemini|all | --dir DIR]";
             let options = &args[1..];
             if options
                 .iter()
@@ -121,7 +71,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
                         Some(directory) => vec![directory],
                         None => {
                             eprintln!(
-                                "atelier: unknown --for '{target}' (claude | codex | cursor | all)"
+                                "atelier: unknown --for '{target}' (claude | codex | cursor | gemini | all)"
                             );
                             return 2;
                         }
@@ -140,16 +90,37 @@ pub(crate) fn run(args: &[String]) -> i32 {
             0
         }
         // Print one skill's SKILL.md.
-        Some("show") => match args.get(1).and_then(|n| Skill::by_short(n)) {
-            Some(sk) => {
-                print!("{}", sk.skill_md());
-                0
+        Some("show") => {
+            if args
+                .get(1)
+                .is_some_and(|arg| matches!(arg.as_str(), "--help" | "-h"))
+            {
+                let names = ALL.iter().map(|s| s.short).collect::<Vec<_>>().join("|");
+                println!("usage: atelier skills show <{names}>");
+                return 0;
             }
-            None => {
-                eprintln!("atelier: skills show <sprite|scene|review>");
-                2
+            match args.get(1).and_then(|n| Skill::by_short(n)) {
+                Some(sk) if args.len() == 2 => {
+                    print!("{}", sk.skill_md());
+                    0
+                }
+                _ => {
+                    let names = ALL.iter().map(|s| s.short).collect::<Vec<_>>().join("|");
+                    eprintln!("atelier: skills show <{names}>");
+                    2
+                }
             }
-        },
+        }
+        Some("--help" | "-h") => {
+            let names = ALL.iter().map(|s| s.short).collect::<Vec<_>>().join("|");
+            println!(
+                "usage:\n  \
+                   atelier skills\n  \
+                   atelier skills show <{names}>\n  \
+                   atelier skills install [--for AGENT|all | --dir DIR]"
+            );
+            0
+        }
         None => {
             for sk in ALL {
                 println!("  {:<14} {}", sk.short, first_sentence(sk.description));
@@ -178,6 +149,8 @@ fn first_sentence(s: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
+    use atelier_mcp::skills::SPRITE;
+
     use super::*;
 
     #[test]
@@ -203,8 +176,9 @@ mod tests {
     #[test]
     fn short_selectors_resolve() {
         assert_eq!(Skill::by_short("scene").unwrap().name, "atelier-scene");
+        assert_eq!(Skill::by_short("font").unwrap().name, "atelier-font");
         assert!(Skill::by_short("nope").is_none());
-        assert_eq!(ALL.len(), 3);
+        assert_eq!(ALL.len(), 4);
     }
 
     #[test]
@@ -237,6 +211,10 @@ mod tests {
         assert_eq!(
             target_directory("cursor", home),
             Some(home.join(".cursor/skills"))
+        );
+        assert_eq!(
+            target_directory("gemini", home),
+            Some(home.join(".gemini/skills"))
         );
         assert_eq!(target_directory("unknown", home), None);
     }

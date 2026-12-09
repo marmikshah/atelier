@@ -34,7 +34,7 @@ pub async fn run(args: &[String]) -> i32 {
 }
 
 const USAGE: &str = "usage:
-  atelier library [--home DIR]
+  atelier library [--json] [--home DIR]
   atelier library verify [--json] [--home DIR]
   atelier library pack <doc-id> --out <file.atelierpack> [--home DIR]
   atelier library unpack <file.atelierpack> [--home DIR] [--replace --yes]
@@ -125,7 +125,18 @@ fn print_report(command: &str, report: &serde_json::Value) -> i32 {
     }
 }
 
+fn expand_doc_id(studio: &Studio, given: &str) -> Result<String, String> {
+    let _lock = studio.lock_store_shared()?;
+    Ok(studio
+        .expand_id_prefix(given)?
+        .unwrap_or_else(|| given.to_string()))
+}
+
 fn pack(args: &[String]) -> i32 {
+    if matches!(args, [flag] if matches!(flag.as_str(), "--help" | "-h")) {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse_pack(args) {
         Ok(options) => options,
         Err(error) => {
@@ -133,7 +144,15 @@ fn pack(args: &[String]) -> i32 {
             return 2;
         }
     };
-    match studio_at(options.home.as_deref()).pack_document(&options.doc_id, &options.output) {
+    let studio = studio_at(options.home.as_deref());
+    let doc_id = match expand_doc_id(&studio, &options.doc_id) {
+        Ok(id) => id,
+        Err(error) => {
+            eprintln!("atelier library pack: {error}");
+            return 1;
+        }
+    };
+    match studio.pack_document(&doc_id, &options.output) {
         Ok(report) => print_report("pack", &report),
         Err(error) => {
             eprintln!("atelier library pack: {error}");
@@ -186,6 +205,10 @@ fn parse_unpack(args: &[String]) -> Result<UnpackOptions, String> {
 }
 
 fn unpack(args: &[String]) -> i32 {
+    if matches!(args, [flag] if matches!(flag.as_str(), "--help" | "-h")) {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse_unpack(args) {
         Ok(options) => options,
         Err(error) => {
@@ -218,11 +241,20 @@ fn ids(s: &Studio) -> Vec<String> {
     out
 }
 
-fn parse_list(args: &[String]) -> Result<Option<PathBuf>, String> {
+#[derive(Debug, PartialEq, Eq)]
+struct ListOptions {
+    json: bool,
+    home: Option<PathBuf>,
+}
+
+fn parse_list(args: &[String]) -> Result<ListOptions, String> {
+    let mut json = false;
     let mut home = None;
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
+            "--json" if !json => json = true,
+            "--json" => return Err("--json may only be passed once".into()),
             "--home" => take_home(args, &mut index, &mut home)?,
             option if option.starts_with('-') => {
                 return Err(format!("unknown option '{option}'"));
@@ -231,18 +263,18 @@ fn parse_list(args: &[String]) -> Result<Option<PathBuf>, String> {
         }
         index += 1;
     }
-    Ok(home)
+    Ok(ListOptions { json, home })
 }
 
 fn list(args: &[String]) -> i32 {
-    let home = match parse_list(args) {
-        Ok(home) => home,
+    let options = match parse_list(args) {
+        Ok(options) => options,
         Err(error) => {
             eprintln!("atelier library: {error}\n\n{USAGE}");
             return 2;
         }
     };
-    let s = studio_at(home.as_deref());
+    let s = studio_at(options.home.as_deref());
     let _lock = match s.lock_store_shared() {
         Ok(lock) => lock,
         Err(error) => {
@@ -251,6 +283,11 @@ fn list(args: &[String]) -> i32 {
         }
     };
     let v = s.list_docs();
+    if options.json {
+        let mut payload = v;
+        payload["home"] = json!(home_display(&s));
+        return print_report("list", &payload);
+    }
     let docs = v.get("documents").and_then(|d| d.as_array());
     let Some(docs) = docs else {
         println!("no documents");
@@ -349,6 +386,10 @@ fn parse_verify(args: &[String]) -> Result<VerifyOptions, String> {
 }
 
 fn verify(args: &[String]) -> i32 {
+    if matches!(args, [flag] if matches!(flag.as_str(), "--help" | "-h")) {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse_verify(args) {
         Ok(options) => options,
         Err(error) => {
@@ -487,6 +528,10 @@ fn parse_rm(args: &[String]) -> Result<RmOptions, String> {
 }
 
 async fn rm(args: &[String]) -> i32 {
+    if matches!(args, [flag] if matches!(flag.as_str(), "--help" | "-h")) {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse_rm(args) {
         Ok(options) => options,
         Err(e) => {
@@ -600,6 +645,10 @@ fn parse_reset(args: &[String]) -> Result<ResetOptions, String> {
 /// Discard one damaged document's saved data. Tool calls refuse damaged
 /// documents and leave them on disk; this is the only way to blank one.
 fn reset(args: &[String]) -> i32 {
+    if matches!(args, [flag] if matches!(flag.as_str(), "--help" | "-h")) {
+        println!("{USAGE}");
+        return 0;
+    }
     let options = match parse_reset(args) {
         Ok(options) => options,
         Err(error) => {
@@ -608,7 +657,14 @@ fn reset(args: &[String]) -> i32 {
         }
     };
     let studio = studio_at(options.home.as_deref());
-    let id = &options.id;
+    let expanded = match expand_doc_id(&studio, &options.id) {
+        Ok(id) => id,
+        Err(error) => {
+            eprintln!("atelier library reset: {error}");
+            return 1;
+        }
+    };
+    let id = &expanded;
     match studio.document_damage(id) {
         Ok(Some(reason))
             if matches!(
@@ -765,14 +821,23 @@ mod tests {
     }
 
     #[test]
-    fn listing_accepts_only_an_optional_home() {
-        assert_eq!(parse_list(&v(&[])).unwrap(), None);
+    fn listing_accepts_optional_json_and_home() {
         assert_eq!(
-            parse_list(&v(&["--home", "/tmp/store"])).unwrap(),
-            Some(PathBuf::from("/tmp/store"))
+            parse_list(&v(&[])).unwrap(),
+            ListOptions {
+                json: false,
+                home: None
+            }
+        );
+        assert_eq!(
+            parse_list(&v(&["--json", "--home", "/tmp/store"])).unwrap(),
+            ListOptions {
+                json: true,
+                home: Some(PathBuf::from("/tmp/store"))
+            }
         );
         assert!(parse_list(&v(&["--home"])).is_err());
-        assert!(parse_list(&v(&["--json"])).is_err());
+        assert!(parse_list(&v(&["--json", "--json"])).is_err());
         assert!(parse_list(&v(&["document-id"])).is_err());
     }
 

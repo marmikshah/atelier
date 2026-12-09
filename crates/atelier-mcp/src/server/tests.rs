@@ -316,30 +316,17 @@ fn no_param_struct_ships_a_top_level_schema_description() {
 
 #[test]
 fn the_shipped_skills_name_only_real_tools() {
-    // The shipped skills (crates/atelier/skills) are the workflow guidance we
-    // install for users; they name tools verbatim. Delete a tool and they
-    // rot silently — the same drift as a stale description, one crate over.
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../atelier/skills");
-    let Ok(entries) = std::fs::read_dir(&root) else {
-        return; // skills are not present in a packaged crate; nothing to check
-    };
+    // The shipped skills (`atelier_mcp::skills::ALL`) are the workflow guidance
+    // we install for users and expose over MCP Prompts/Resources; they name
+    // tools verbatim. Delete a tool and they would rot silently without this pin.
     let names: std::collections::HashSet<String> = Atelier::tool_router()
         .list_all()
         .into_iter()
         .map(|t| t.name.to_string())
         .collect();
-    let mut checked = 0;
-    for e in entries.filter_map(Result::ok) {
-        let skill = e.path();
-        if skill.extension().and_then(|x| x.to_str()) != Some("md") {
-            continue;
-        }
-        let Ok(body) = std::fs::read_to_string(&skill) else {
-            continue;
-        };
-        checked += 1;
-        for (i, _) in body.match_indices("doc_") {
-            let tool: String = body[i..]
+    for skill in crate::skills::ALL {
+        for (i, _) in skill.body.match_indices("doc_") {
+            let tool: String = skill.body[i..]
                 .chars()
                 .take_while(|c| c.is_ascii_lowercase() || *c == '_' || c.is_ascii_digit())
                 .collect();
@@ -349,14 +336,11 @@ fn the_shipped_skills_name_only_real_tools() {
             assert!(
                 names.contains(&tool),
                 "{} names '{tool}', which is not a tool",
-                skill.display()
+                skill.name
             );
         }
     }
-    assert!(
-        checked >= 3,
-        "expected the three shipped skills, saw {checked}"
-    );
+    assert_eq!(crate::skills::ALL.len(), 4);
 }
 
 #[test]
@@ -659,7 +643,10 @@ fn http_paths_are_disabled_or_confined_to_configured_roots() {
 
     let mut output = json!({"out_path": "nested/sheet.png"});
     paths.rewrite(ToolName::DocExport, &mut output).unwrap();
-    assert_eq!(output["out_path"], json!(export.join("nested/sheet.png")));
+    assert_eq!(
+        output["out_path"],
+        json!(export.join("nested").join("sheet.png"))
+    );
 
     for forbidden in ["../outside.png", "/tmp/outside.png"] {
         let mut args = json!({"out_path": forbidden});
@@ -1360,4 +1347,182 @@ fn rgba_rejects_values_that_cannot_be_rgba() {
     assert!(rgba(json!([1, 2, 3, 4, 5])).is_err());
     assert!(rgba(json!("#ff80")).is_err());
     assert!(rgba(json!("red")).is_err());
+}
+
+#[tokio::test]
+async fn prompts_and_resources_work_without_creating_an_absent_store() {
+    let dir = std::env::temp_dir().join(format!("atelier-catalog-absent-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let studio = Studio::with_docs_dir(dir.clone());
+    // Remove the directory that `with_docs_dir` created so we simulate a cold
+    // `~/.atelier/documents` that does not exist on disk yet.
+    let _ = std::fs::remove_dir_all(&dir);
+    let atelier = Atelier::with_studio(studio);
+
+    assert_eq!(atelier.list_prompts_catalog().prompts.len(), 4);
+    assert!(
+        atelier
+            .get_prompt_catalog(GetPromptRequestParams::new("unknown-prompt"))
+            .is_err()
+    );
+    let mut bad_args = serde_json::Map::new();
+    bad_args.insert("brief".into(), json!(42));
+    assert!(
+        atelier
+            .get_prompt_catalog(
+                GetPromptRequestParams::new("atelier-sprite").with_arguments(bad_args)
+            )
+            .is_err()
+    );
+
+    let listed = atelier.list_resources_catalog().await.unwrap();
+    assert_eq!(listed.resources.len(), 5); // 4 skills + atelier://documents
+    assert!(
+        !dir.exists(),
+        "resources/list must not create an absent documents dir"
+    );
+
+    let docs = atelier
+        .read_resource_catalog(ReadResourceRequestParams::new("atelier://documents"))
+        .await
+        .unwrap();
+    assert!(!dir.exists(), "reading empty store must not create dir");
+    drop(docs);
+
+    assert!(
+        atelier
+            .read_resource_catalog(ReadResourceRequestParams::new(
+                "atelier://documents/00000000/info"
+            ))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn property_batched_doc_apply_with_repeat_is_pixel_and_recipe_identical_to_single_calls() {
+    let base = std::env::temp_dir().join(format!("atelier-batch-equiv-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let studio_batch = Studio::with_docs_dir(base.join("batch"));
+    let studio_seq = Studio::with_docs_dir(base.join("seq"));
+    let batch_srv = Atelier::with_studio(studio_batch.clone());
+    let seq_srv = Atelier::with_studio(studio_seq.clone());
+
+    let palette = json!([[16, 20, 32], [220, 60, 80], [90, 210, 240], [250, 230, 140]]);
+
+    // 1. Batched pass with `doc_new`, `doc_palette`, `doc_layer`, `doc_frame`, `doc_paint_grid`,
+    //    `repeat` across 4 frames, and `doc_fx`.
+    let batch_res = batch_srv
+        .dispatch(
+            ToolName::DocApply,
+            json!({
+                "ops": [
+                    {"name": "doc_new", "arguments": {"name": "equiv", "width": 12, "height": 12}},
+                    {"name": "doc_palette", "arguments": {"op": "set", "colors": palette}},
+                    {"name": "doc_layer", "arguments": {"op": "add", "name": "spark"}},
+                    {"name": "doc_frame", "arguments": {"op": "add", "count": 3}},
+                    {"name": "doc_paint_grid", "arguments": {
+                        "layer": 0, "frame": 0, "frame_to": 3, "x": 2, "y": 2,
+                        "legend": {"k": 0, "r": 1},
+                        "rows": ["kkkk", "krrk", "krrk", "kkkk"]
+                    }},
+                    {"name": "doc_draw", "arguments": {
+                        "layer": 1, "frame": 0, "op": "rect",
+                        "x0": 1, "y0": 1, "x1": 2, "y1": 2, "color": "#5ad2f0", "fill": true
+                    }, "repeat": {"count": 4, "step": {"frame": 1, "x0": 2, "x1": 2, "y0": 1, "y1": 1}}},
+                    {"name": "doc_fx", "arguments": {
+                        "layer": 1, "frame": 0, "frame_to": 3,
+                        "op": "outline", "color": "#fae68c"
+                    }}
+                ]
+            }),
+            "prop",
+        )
+        .await
+        .unwrap();
+    assert!(!is_error_result(&batch_res), "{batch_res:?}");
+    let batch_json = result_json(&batch_res).unwrap();
+    let batch_id = batch_json["doc_id"].as_str().unwrap().to_owned();
+
+    // 2. Equivalent sequential single-tool dispatches.
+    let call_seq = |tool: ToolName, args: Value| {
+        let srv = seq_srv.clone();
+        async move {
+            let res = srv.dispatch(tool, args, "prop").await.unwrap();
+            assert!(!is_error_result(&res), "{tool} failed: {res:?}");
+            result_json(&res).unwrap()
+        }
+    };
+    let created = call_seq(
+        ToolName::DocNew,
+        json!({"name": "equiv", "width": 12, "height": 12}),
+    )
+    .await;
+    let seq_id = created["doc_id"].as_str().unwrap().to_owned();
+    call_seq(
+        ToolName::DocPalette,
+        json!({"doc_id": seq_id, "op": "set", "colors": palette}),
+    )
+    .await;
+    call_seq(
+        ToolName::DocLayer,
+        json!({"doc_id": seq_id, "op": "add", "name": "spark"}),
+    )
+    .await;
+    call_seq(
+        ToolName::DocFrame,
+        json!({"doc_id": seq_id, "op": "add", "count": 3}),
+    )
+    .await;
+    call_seq(
+        ToolName::DocPaintGrid,
+        json!({
+            "doc_id": seq_id, "layer": 0, "frame": 0, "frame_to": 3, "x": 2, "y": 2,
+            "legend": {"k": 0, "r": 1},
+            "rows": ["kkkk", "krrk", "krrk", "kkkk"]
+        }),
+    )
+    .await;
+    for step in 0..4_i32 {
+        call_seq(
+            ToolName::DocDraw,
+            json!({
+                "doc_id": seq_id, "layer": 1, "frame": step, "op": "rect",
+                "x0": 1 + 2 * step, "y0": 1 + step, "x1": 2 + 2 * step, "y1": 2 + step,
+                "color": "#5ad2f0", "fill": true
+            }),
+        )
+        .await;
+    }
+    call_seq(
+        ToolName::DocFx,
+        json!({
+            "doc_id": seq_id, "layer": 1, "frame": 0, "frame_to": 3,
+            "op": "outline", "color": "#fae68c"
+        }),
+    )
+    .await;
+
+    assert_eq!(
+        studio_batch.document_revision(&batch_id).unwrap(),
+        studio_seq.document_revision(&seq_id).unwrap()
+    );
+    for frame in 0..4 {
+        let png_b = studio_batch
+            .look(&batch_id, frame, &atelier_studio::LookOptions::default())
+            .unwrap()
+            .0;
+        let png_s = studio_seq
+            .look(&seq_id, frame, &atelier_studio::LookOptions::default())
+            .unwrap()
+            .0;
+        assert_eq!(png_b, png_s, "frame {frame} diverged");
+    }
+    let recipe_b =
+        std::fs::read_to_string(base.join("batch").join(&batch_id).join("doc.recipe")).unwrap();
+    let recipe_s =
+        std::fs::read_to_string(base.join("seq").join(&seq_id).join("doc.recipe")).unwrap();
+    assert_eq!(recipe_b, recipe_s.replace(&seq_id, &batch_id));
+
+    let _ = std::fs::remove_dir_all(&base);
 }

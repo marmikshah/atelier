@@ -23,18 +23,17 @@ pub fn write_export_bytes(output: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn preview_destination(path: &Path) -> io::Result<PathBuf> {
     let mut path = path.to_owned();
-    // read_link also handles relative links whose target has yet to be created.
+    // Inspect symlink_metadata before read_link so regular files return cleanly
+    // on Windows (where read_link on a non-reparse-point returns os error 4390)
+    // while dangling symlinks whose target has yet to be created still resolve.
     for _ in 0..=40 {
-        match fs::read_link(&path) {
-            Ok(target) => path = path.with_file_name(target),
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::InvalidInput | io::ErrorKind::NotFound
-                ) =>
-            {
-                return Ok(path);
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.file_type().is_symlink() => return Ok(path),
+            Ok(_) => {
+                let target = fs::read_link(&path)?;
+                path = path.with_file_name(target);
             }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(path),
             Err(error) => return Err(error),
         }
     }
@@ -81,15 +80,41 @@ impl ExportStage {
     }
 
     pub(super) fn publish_sheet(mut self, png: &Path, json: &Path) -> io::Result<()> {
-        // A shared lock name would itself be an export artifact. Lock the
-        // destination directory while cooperating exporters replace the pair.
-        let parent = File::open(&self.parent)?;
-        parent.lock()?;
+        // Lock the destination directory on Unix, or a temp-dir lockfile keyed
+        // by the canonical parent directory on platforms (such as Windows) where
+        // opening a directory as a file returns ACCESS_DENIED and destination
+        // directories must stay free of stray lockfiles.
+        #[cfg(unix)]
+        let _parent_lock = {
+            let parent = File::open(&self.parent)?;
+            parent.lock()?;
+            parent
+        };
+        #[cfg(not(unix))]
+        let _parent_lock = {
+            use std::collections::hash_map::DefaultHasher;
+            use std::hash::{Hash, Hasher};
+
+            let canonical_parent =
+                fs::canonicalize(&self.parent).unwrap_or_else(|_| self.parent.clone());
+            let mut hasher = DefaultHasher::new();
+            canonical_parent.hash(&mut hasher);
+            let lock_path =
+                std::env::temp_dir().join(format!("atelier-export-{:016x}.lock", hasher.finish()));
+            let lock_file = fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(lock_path)?;
+            lock_file.lock()?;
+            lock_file
+        };
         let new_png = self.path("sheet.png");
         let new_json = self.path("sheet.json");
         let old_png = prepare_destination(png, &new_png)?;
         let old_json = prepare_destination(json, &new_json)?;
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let _ = &old_json;
         #[cfg(unix)]
         if let (Some(a), Some(b)) = (&old_png, &old_json) {
@@ -99,6 +124,12 @@ impl ExportStage {
                     "sheet and JSON sidecar name the same file",
                 ));
             }
+        }
+        #[cfg(windows)]
+        if old_png.is_some() && old_json.is_some() && windows_same_file(png, json)? {
+            return Err(io::Error::other(
+                "sheet and JSON sidecar name the same file",
+            ));
         }
         let backup = self.path("previous.png");
         if old_png.is_some() {
@@ -124,6 +155,29 @@ impl ExportStage {
             return Err(error);
         }
         Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn windows_same_file(a: &Path, b: &Path) -> io::Result<bool> {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 0x1;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+
+    // All NTFS hard links, symlinks, and case/8.3 aliases to the same file
+    // share one kernel File Control Block (FCB). Holding `a` open with
+    // `FILE_SHARE_READ` only (omitting `FILE_SHARE_WRITE`) causes opening `b`
+    // for `write(true)` — which just succeeded in `prepare_destination` — to
+    // fail with `ERROR_SHARING_VIOLATION` iff `a` and `b` resolve to the same FCB.
+    let _guard = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(a)?;
+    match File::options().write(true).open(b) {
+        Ok(_) => Ok(false),
+        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) => Ok(true),
+        Err(error) => Err(error),
     }
 }
 
@@ -169,12 +223,34 @@ mod tests {
             }
             let stage = ExportStage::new(&png).unwrap();
             fs::write(stage.path("sheet.png"), "new PNG").unwrap();
-            // A directory cannot replace a regular JSON file. When the
-            // destination is new, a missing staged JSON fails the rename.
+            // Force the second rename (`sheet.json` -> `sprite.json`) to fail
+            // after `sheet.png` has already replaced `sprite.png`:
+            // - On Unix, a directory cannot replace a regular file (`ENOTDIR`).
+            // - On Windows (`MoveFileExW` allows a directory to replace a file),
+            //   pin `sprite.json` with `FILE_SHARE_READ | FILE_SHARE_WRITE`
+            //   (omitting `FILE_SHARE_DELETE`) so `prepare_destination` succeeds
+            //   and `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)` fails.
+            #[cfg(not(windows))]
             if previous {
                 fs::create_dir(stage.path("sheet.json")).unwrap();
             }
+            #[cfg(windows)]
+            let _json_pin = if previous {
+                use std::os::windows::fs::OpenOptionsExt;
+                fs::write(stage.path("sheet.json"), "new JSON").unwrap();
+                Some(
+                    fs::OpenOptions::new()
+                        .read(true)
+                        .share_mode(0x1 | 0x2)
+                        .open(&json)
+                        .unwrap(),
+                )
+            } else {
+                None
+            };
             assert!(stage.publish_sheet(&png, &json).is_err());
+            #[cfg(windows)]
+            drop(_json_pin);
             if previous {
                 assert_eq!(fs::read(&png).unwrap(), b"previous PNG");
                 assert_eq!(fs::read(&json).unwrap(), b"previous JSON");

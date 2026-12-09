@@ -252,6 +252,46 @@ fn cel_file(layer: usize, frame: usize) -> String {
 }
 
 /// Open a stored regular file and verify that it still names the inspected inode.
+/// Prevent `OpenOptions` from following a final-component symbolic link on
+/// platforms that expose `O_NOFOLLOW`.
+pub fn set_nofollow(options: &mut std::fs::OpenOptions) {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0x0100); // <sys/fcntl.h> O_NOFOLLOW
+    }
+    #[cfg(all(
+        target_os = "linux",
+        any(
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "powerpc",
+            target_arch = "powerpc64"
+        )
+    ))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0o100000); // arch/{arm64,arm,powerpc} O_NOFOLLOW
+    }
+    #[cfg(all(
+        target_os = "linux",
+        not(any(
+            target_arch = "aarch64",
+            target_arch = "arm",
+            target_arch = "powerpc",
+            target_arch = "powerpc64"
+        ))
+    ))]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(0o400000); // asm-generic O_NOFOLLOW
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = options;
+    }
+}
+
 pub fn open_regular_file(path: &Path, label: &str) -> Result<File, String> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|error| format!("cannot inspect {label} '{}': {error}", path.display()))?;
@@ -264,14 +304,7 @@ pub fn open_regular_file(path: &Path, label: &str) -> Result<File, String> {
 
     let mut options = File::options();
     options.read(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-
-        // Linux O_NOFOLLOW closes the final-component symlink race between
-        // the metadata check above and the file open.
-        options.custom_flags(0o400000);
-    }
+    set_nofollow(&mut options);
     let file = options
         .open(path)
         .map_err(|error| format!("cannot open {label} '{}': {error}", path.display()))?;

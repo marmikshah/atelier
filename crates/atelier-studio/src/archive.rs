@@ -109,11 +109,7 @@ impl SourceEntry {
 
         let mut options = fs::File::options();
         options.read(true);
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(0o400000); // O_NOFOLLOW
-        }
+        crate::store::set_nofollow(&mut options);
         let file = options.open(&self.source_path).map_err(|error| {
             format!(
                 "cannot open archive source '{}': {error}",
@@ -396,11 +392,7 @@ impl Studio {
             })?;
             let mut options = fs::File::options();
             options.write(true).create_new(true);
-            #[cfg(target_os = "linux")]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.custom_flags(0o400000); // O_NOFOLLOW
-            }
+            crate::store::set_nofollow(&mut options);
             let mut destination_file = options.open(&destination).map_err(|error| {
                 format!("cannot create archive entry '{archive_path}': {error}")
             })?;
@@ -911,11 +903,7 @@ fn create_temporary_archive(parent: &Path) -> Result<(PathBuf, fs::File), String
         let path = parent.join(format!(".atelierpack-{}.tmp", Uuid::new_v4()));
         let mut options = fs::File::options();
         options.write(true).create_new(true);
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.custom_flags(0o400000); // O_NOFOLLOW
-        }
+        crate::store::set_nofollow(&mut options);
         match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -949,11 +937,7 @@ fn open_bounded_archive(path: &Path) -> Result<(fs::File, u64), String> {
 
     let mut options = fs::File::options();
     options.read(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(0o400000); // O_NOFOLLOW
-    }
+    crate::store::set_nofollow(&mut options);
     let file = options
         .open(path)
         .map_err(|error| format!("cannot open archive '{}': {error}", path.display()))?;
@@ -1009,8 +993,14 @@ fn read_raw_array<const N: usize>(file: &mut fs::File, label: &str) -> Result<[u
     Ok(bytes)
 }
 
+#[cfg(not(windows))]
 fn sync_directory(path: &Path) -> std::io::Result<()> {
     fs::File::open(path)?.sync_all()
+}
+
+#[cfg(windows)]
+fn sync_directory(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 fn rename_noreplace(source: &Path, destination: &Path) -> Result<(), String> {
@@ -1417,5 +1407,74 @@ mod tests {
         let error = source.pack_document(&id, &archive).unwrap_err();
         assert!(error.contains("refusing to overwrite"), "{error}");
         assert_eq!(fs::read(archive).unwrap(), before);
+    }
+
+    #[test]
+    fn property_adversarial_and_corrupted_archives_and_journals_never_panic_or_mutate_store() {
+        let area = TestArea::new("fuzz-invariants");
+        let source = area.studio("source");
+        let target = area.studio("target");
+        let id = make_document(&area, &source);
+        let valid_path = area.root.join("valid.atelierpack");
+        source.pack_document(&id, &valid_path).unwrap();
+        let valid = fs::read(&valid_path).unwrap();
+
+        // 1. Every header truncation (0..80) + 48 interior truncations must fail cleanly.
+        let mut truncations: Vec<usize> = (0..valid.len().min(80)).collect();
+        for i in 0..48_i32 {
+            let len = (atelier_core::raster::hash2(i, 1, 0x5EED) as usize) % valid.len();
+            truncations.push(len);
+        }
+        for (idx, cut) in truncations.into_iter().enumerate() {
+            let candidate = area.root.join(format!("trunc-{idx}.atelierpack"));
+            fs::write(&candidate, &valid[..cut]).unwrap();
+            assert!(
+                target.unpack_document(&candidate, false).is_err(),
+                "truncated archive at {cut}/{} unexpectedly unpacked",
+                valid.len()
+            );
+            let _ = fs::remove_file(&candidate);
+        }
+
+        // 2. 128 deterministic bit/byte mutations across header, lengths, paths, payloads, and CRC.
+        for i in 0..128_i32 {
+            let mut mutated = valid.clone();
+            let pos = (atelier_core::raster::hash2(i, 2, 0xF00D) as usize) % mutated.len();
+            let flip = ((atelier_core::raster::hash2(i, 3, 0xF00D) & 0xFE) as u8) | 1;
+            mutated[pos] ^= flip;
+            let candidate = area.root.join(format!("corrupt-{i}.atelierpack"));
+            fs::write(&candidate, &mutated).unwrap();
+            assert!(
+                target.unpack_document(&candidate, false).is_err(),
+                "corrupted byte at offset {pos} unexpectedly unpacked"
+            );
+            let _ = fs::remove_file(&candidate);
+        }
+
+        assert_eq!(target.list_docs()["count"], 0, "target store stayed clean");
+
+        // 3. Adversarial JSONL inputs against `crate::parse_journal` never panic.
+        let corpus = [
+            "",
+            "\0\0\0",
+            "{",
+            "{\"name\":\"doc_new\"}",
+            "{\"name\":\"doc_new\",\"arguments\":[]}",
+            "{\"name\":\"unknown_tool\",\"arguments\":{}}",
+            "{\"name\":\"doc_new\",\"arguments\":{},\"extra\":1}",
+            "{\"name\":\"doc_draw\",\"arguments\":{\"doc_id\":\"550e8400-e29b-41d4-a716-446655440000\"}}",
+            &"[".repeat(512),
+            &format!(
+                "{{\"name\":\"doc_new\",\"arguments\":{{\"doc_id\":\"{id}\",\"name\":\"a\",\"width\":4,\"height\":4}}}}\n\
+                 {{\"name\":\"doc_new\",\"arguments\":{{\"doc_id\":\"{id}\",\"name\":\"b\",\"width\":4,\"height\":4}}}}\n"
+            ),
+            &format!(
+                "{{\"name\":\"doc_new\",\"arguments\":{{\"doc_id\":\"{id}\",\"name\":\"a\",\"width\":4,\"height\":4}}}}\n\
+                 {{\"name\":\"doc_draw\",\"arguments\":{{\"doc_id\":\"00000000-0000-4000-8000-000000000000\",\"op\":\"clear_cel\"}}}}\n"
+            ),
+        ];
+        for sample in corpus {
+            let _ = crate::parse_journal(sample);
+        }
     }
 }

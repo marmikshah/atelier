@@ -1,38 +1,63 @@
 //! Atomic rename primitives shared by store transactions and archives.
 //!
-//! The store publishes a generation by swapping two directories, and archives
-//! publish by creating a path only if nothing is there. Both need the kernel to
-//! do it in one step; a plain `rename` cannot express either.
+//! Store transactions publish a generation by swapping two directories
+//! (`renameat2 RENAME_EXCHANGE` on Linux, `renamex_np RENAME_SWAP` on macOS),
+//! falling back in [`super::transaction`] to a store-locked, crash-journaled
+//! directory swap when `exchange` reports `Unsupported` (Windows, *BSD) or
+//! `EINVAL` / `ENOSYS` (FUSE, VirtioFS, NFS).
 //!
-//! Every supported platform has both operations, under different names:
-//!
-//! | operation      | Linux                      | macOS                    |
-//! |----------------|----------------------------|--------------------------|
-//! | swap two paths | `renameat2 RENAME_EXCHANGE`| `renamex_np RENAME_SWAP` |
-//! | create or fail | `renameat2 RENAME_NOREPLACE`| `renamex_np RENAME_EXCL`|
-//!
-//! This module exposes the two operations rather than the flags, so callers do
-//! not carry platform detail. Targets without both report `Unsupported` instead
-//! of silently degrading to a non-atomic rename, which would let a crash leave
-//! a half-published document behind.
+//! Archives publish regular `.atelierpack` files without replacement via
+//! `RENAME_NOREPLACE` (Linux), `RENAME_EXCL` (macOS), `MoveFileExW(..., 0)`
+//! (Windows), or POSIX `hard_link` + `remove_file` (*BSD / FUSE / NFS).
 
-use std::ffi::CString;
 use std::io::{Error, ErrorKind, Result};
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
-/// Atomically swap `left` and `right`. Both must exist.
+/// Atomically swap `left` and `right` in one kernel operation. Both must exist.
 pub(crate) fn exchange(left: &Path, right: &Path) -> Result<()> {
     imp::rename(left, right, imp::EXCHANGE)
 }
 
-/// Rename `source` to `destination`, failing if `destination` exists.
+/// Rename `source` (a regular file) to `destination`, failing if `destination`
+/// already exists.
 pub(crate) fn rename_no_replace(source: &Path, destination: &Path) -> Result<()> {
-    imp::rename(source, destination, imp::NO_REPLACE)
+    match imp::rename(source, destination, imp::NO_REPLACE) {
+        Ok(()) => Ok(()),
+        #[cfg(unix)]
+        Err(error) if is_rename_flag_unsupported(&error) => {
+            // POSIX `link(2)` atomically creates `destination` only when it
+            // does not exist (`EEXIST` otherwise) and works across *BSD, FUSE,
+            // and NFS filesystems where `RENAME_NOREPLACE` is unavailable.
+            std::fs::hard_link(source, destination)?;
+            let _ = std::fs::remove_file(source);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
 }
 
-fn to_c(path: &Path) -> Result<CString> {
-    CString::new(path.as_os_str().as_bytes())
+/// Whether `error` indicates the OS or mounted filesystem does not support
+/// extended rename flags (`RENAME_EXCHANGE` / `RENAME_SWAP` / `RENAME_NOREPLACE`).
+pub(crate) fn is_rename_flag_unsupported(error: &Error) -> bool {
+    if error.kind() == ErrorKind::Unsupported {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        // Linux / macOS return EINVAL (22), ENOSYS (38/78), or ENOTSUP/EOPNOTSUPP
+        // (45/95/102) on FUSE, VirtioFS, 9p, SMB, and NFS mounts.
+        matches!(error.raw_os_error(), Some(22 | 38 | 45 | 78 | 95 | 102))
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn to_c(path: &Path) -> Result<std::ffi::CString> {
+    use std::os::unix::ffi::OsStrExt;
+    std::ffi::CString::new(path.as_os_str().as_bytes())
         .map_err(|_| Error::new(ErrorKind::InvalidInput, "path contains an interior NUL"))
 }
 
@@ -51,9 +76,7 @@ mod imp {
     ///
     /// Calling the kernel interface directly avoids depending on a glibc-only
     /// `renameat2` symbol, which keeps the operation available in the static
-    /// musl release image. Linux numbers the call differently on every
-    /// architecture; 276 is the `asm-generic/unistd.h` number shared by the
-    /// newer ports.
+    /// musl release image.
     const SYS_RENAMEAT2: Option<c_long> = if cfg!(target_arch = "x86_64") {
         Some(316)
     } else if cfg!(any(
@@ -74,18 +97,11 @@ mod imp {
         None
     };
 
-    // A Linux build without a number would compile and then fail on the first
-    // mutation, so refuse it here instead.
-    const _: () = assert!(
-        SYS_RENAMEAT2.is_some(),
-        "this Linux target's renameat2 syscall number is unknown; add it to SYS_RENAMEAT2"
-    );
-
     pub(super) fn rename(source: &Path, destination: &Path, flags: u32) -> Result<()> {
         let Some(number) = SYS_RENAMEAT2 else {
             return Err(Error::new(
                 ErrorKind::Unsupported,
-                "this target has no known renameat2 syscall number",
+                "this Linux target has no known renameat2 syscall number",
             ));
         };
         let source_c = to_c(source)?;
@@ -96,7 +112,7 @@ mod imp {
         }
 
         // SAFETY: both C strings are NUL-terminated and live for the duration
-        // of the call, and AT_FDCWD makes each absolute path self-contained.
+        // of the call, and AT_FDCWD makes each path self-contained.
         let result = unsafe {
             syscall(
                 number,
@@ -129,8 +145,6 @@ mod imp {
         let source_c = to_c(source)?;
         let destination_c = to_c(destination)?;
 
-        // Available since macOS 10.12; a libc entry point rather than a raw
-        // syscall, so no per-architecture number is needed.
         unsafe extern "C" {
             fn renamex_np(from: *const c_char, to: *const c_char, flags: c_uint) -> c_int;
         }
@@ -146,17 +160,120 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[cfg(windows)]
+mod imp {
+    use std::os::windows::ffi::OsStrExt;
+
+    use super::*;
+
+    pub(super) const EXCHANGE: u32 = 1;
+    pub(super) const NO_REPLACE: u32 = 2;
+
+    fn to_wide(path: &Path) -> Result<Vec<u16>> {
+        let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+        if wide.contains(&0) {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "path contains an interior NUL",
+            ));
+        }
+        wide.push(0);
+        Ok(wide)
+    }
+
+    pub(super) fn rename(source: &Path, destination: &Path, flags: u32) -> Result<()> {
+        if flags == EXCHANGE {
+            return Err(Error::new(
+                ErrorKind::Unsupported,
+                "Windows has no single-syscall directory exchange",
+            ));
+        }
+        let source_w = to_wide(source)?;
+        let destination_w = to_wide(destination)?;
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn MoveFileExW(existing: *const u16, new: *const u16, flags: u32) -> i32;
+        }
+
+        // SAFETY: both UTF-16 buffers are NUL-terminated and live across the call.
+        // Passing flags = 0 omits MOVEFILE_REPLACE_EXISTING so existing targets fail atomically.
+        let ok = unsafe { MoveFileExW(source_w.as_ptr(), destination_w.as_ptr(), 0) };
+        if ok != 0 {
+            Ok(())
+        } else {
+            Err(Error::last_os_error())
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod imp {
     use super::*;
 
-    pub(super) const EXCHANGE: u32 = 0;
-    pub(super) const NO_REPLACE: u32 = 0;
+    pub(super) const EXCHANGE: u32 = 1;
+    pub(super) const NO_REPLACE: u32 = 2;
 
     pub(super) fn rename(_source: &Path, _destination: &Path, _flags: u32) -> Result<()> {
         Err(Error::new(
             ErrorKind::Unsupported,
-            "this platform has no atomic exchange or create-only rename",
+            "this platform has no single-syscall atomic exchange or create-only rename",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn rename_no_replace_creates_new_file_and_refuses_existing_target() {
+        let dir = std::env::temp_dir().join(format!("atelier-atomic-rename-{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.bin");
+        let dst = dir.join("dst.bin");
+        fs::write(&src, b"fresh").unwrap();
+
+        rename_no_replace(&src, &dst).unwrap();
+        assert!(!src.exists());
+        assert_eq!(fs::read(&dst).unwrap(), b"fresh");
+
+        let contender = dir.join("contender.bin");
+        fs::write(&contender, b"overwrite-attempt").unwrap();
+        assert!(rename_no_replace(&contender, &dst).is_err());
+        assert_eq!(
+            fs::read(&dst).unwrap(),
+            b"fresh",
+            "existing file stays intact"
+        );
+        assert!(contender.exists());
+
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn exchange_swaps_two_directories_and_rejects_interior_nul() {
+        let dir = std::env::temp_dir().join(format!("atelier-atomic-swap-{}", Uuid::new_v4()));
+        let left = dir.join("left");
+        let right = dir.join("right");
+        fs::create_dir_all(&left).unwrap();
+        fs::create_dir_all(&right).unwrap();
+        fs::write(left.join("who.txt"), b"left").unwrap();
+        fs::write(right.join("who.txt"), b"right").unwrap();
+
+        exchange(&left, &right).unwrap();
+        assert_eq!(fs::read(left.join("who.txt")).unwrap(), b"right");
+        assert_eq!(fs::read(right.join("who.txt")).unwrap(), b"left");
+
+        let nul = Path::new("bad\0path");
+        assert_eq!(
+            exchange(nul, &right).unwrap_err().kind(),
+            ErrorKind::InvalidInput
+        );
+        let _ = fs::remove_dir_all(dir);
     }
 }

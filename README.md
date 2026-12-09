@@ -41,7 +41,36 @@ The current checkout can build an animation in one pass with `atelier apply`. At
 
 ## Install
 
-On macOS, Ubuntu, or any other Linux, paste this into a terminal:
+### Docker (recommended)
+
+Docker is the recommended way to run Atelier — it requires no host dependencies, isolates filesystem access, and persists your artwork in a dedicated volume across macOS, Linux, and Windows:
+
+```sh
+docker pull ghcr.io/marmikshah/atelier:latest
+```
+
+Register the container in any MCP client (Claude Desktop, Cursor, Claude Code, Codex, Gemini CLI, Windsurf, or Zed):
+
+```json
+{
+  "mcpServers": {
+    "atelier": {
+      "command": "docker",
+      "args": [
+        "run", "-i", "--rm",
+        "--mount", "type=volume,src=atelier-data,dst=/data",
+        "ghcr.io/marmikshah/atelier:latest"
+      ]
+    }
+  }
+}
+```
+
+Or run single CLI commands and HTTP Compose stacks directly through Docker — see [Container image](docs/running.md#container-image) and [Docker Compose](docs/running.md#docker-compose).
+
+### Native binary (macOS & Linux)
+
+To install the standalone `atelier` CLI binary on macOS, Ubuntu, or any other Linux, paste this into a terminal:
 
 ```sh
 curl -fsSL https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh
@@ -53,7 +82,7 @@ Ubuntu Desktop comes without curl; use wget instead:
 wget -qO- https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh
 ```
 
-It downloads Atelier for your machine, checks it, puts it in `~/.local/bin`, and adds that to your `PATH`. If Claude Code or Codex is installed, it also connects Atelier to them: they get its drawing tools in every project and its guides for drawing sprites and scenes and reviewing art. Nothing else is needed, not even Rust.
+It downloads Atelier for your machine, verifies its SHA-256 checksum, puts it in `~/.local/bin`, and adds that to your `PATH`. It also runs `atelier connect` to register Atelier and its bundled skills with detected agents (Claude Code, Codex, Cursor, Gemini CLI, Claude Desktop, Windsurf, and Zed). Nothing else is needed, not even Rust.
 
 Then start a new agent session and ask for something:
 
@@ -61,8 +90,8 @@ Then start a new agent session and ask for something:
 
 Your art is kept in `~/.atelier`. To keep a project's art inside the project instead, run `atelier init` in its folder before you start the agent.
 
-- **Update:** Run the install command again.
-- **Installed Claude Code or Codex afterwards?** Run `atelier connect`.
+- **Update:** Pull `ghcr.io/marmikshah/atelier:latest` again, or re-run the native install command.
+- **Installed a new coding agent afterwards?** Run `atelier connect` (or `atelier connect cursor`, `gemini`, `claude-desktop`, `windsurf`, `zed`).
 - **A specific version or folder, or no profile changes:** Set `ATELIER_VERSION`, `ATELIER_INSTALL_DIR`, or `ATELIER_NO_MODIFY_PATH=1`; [install.sh](install.sh) lists every option.
 
 ## Uninstall
@@ -71,33 +100,23 @@ Your art is kept in `~/.atelier`. To keep a project's art inside the project ins
 atelier uninstall
 ```
 
-It lists what it will remove and asks before deleting anything: Atelier's registration in Claude Code and Codex, its skills, the `PATH` line it added, the `atelier` program, and the Linux background server if you set one up.
+It lists what it will remove and asks before deleting anything: Atelier's registration across connected MCP clients, its skills, the `PATH` line it added, the `atelier` program, and the Linux background server if you set one up.
 
 Your art in `~/.atelier` is kept; add `--documents` to delete it as well. Folders set up with `atelier init` are never touched.
 
 ## Other ways to run it
 
-- **From the terminal.** Every tool is one command: `atelier call TOOL '<json>'`. [Your first sprite](docs/getting-started.md) walks through creating, drawing, and saving an image.
+- **From the terminal.** Every tool is one command: `atelier call TOOL '<json>'` or `atelier apply pass.json`. [Your first sprite](docs/getting-started.md) walks through creating, drawing, and saving an image.
 
-- **In Cursor and other MCP clients.** Install as above, then register the path `command -v atelier` prints as a stdio server with no arguments, and run `atelier skills install --for cursor` (or `--dir PATH` for another skills folder) for the drawing guides:
+- **Connect specific MCP clients.** Run `atelier connect [--compact] [claude|codex|cursor|gemini|claude-desktop|windsurf|zed]`, or install only the workflow guides with `atelier skills install --for cursor` (or `--dir PATH`).
 
-  ```json
-  {
-    "mcpServers": {
-      "atelier": {
-        "command": "/full/path/to/atelier"
-      }
-    }
-  }
-  ```
-
-- **In Docker.** A [container image](docs/running.md#container-image) is published for MCP clients that can launch Docker.
+- **Shell tab completions.** Generate live completions with `atelier completions bash`, `atelier completions zsh`, or `atelier completions fish`.
 
 - **As an HTTP server or background service.** See [Running Atelier](docs/running.md).
 
 ### Build from source
 
-On other platforms, or to build it yourself, install [Rust](https://rustup.rs) 1.98 or later, then:
+On Windows or any other platform with [Rust](https://rustup.rs) 1.98 or later:
 
 ```sh
 cargo install --locked --git https://github.com/marmikshah/atelier atelier

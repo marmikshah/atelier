@@ -2,9 +2,9 @@
 
 [README](../README.md) · [Running Atelier](running.md) · [Development](development.md)
 
-Install Atelier using the [README instructions](../README.md#install).
-The first sprite below works with the published v0.2.0 CLI.
-The examples below use a POSIX shell, such as Bash or Zsh.
+Install Atelier using Docker (recommended — see [Container image](running.md#container-image))
+or the native binary in the [README instructions](../README.md#install).
+The CLI walkthrough below uses a POSIX shell, such as Bash or Zsh.
 
 ## Your first sprite
 
@@ -72,7 +72,8 @@ For larger inputs, save the JSON to a file and pass it with
 `atelier call doc_paint_grid --file grid.json`, or pipe JSON to
 `atelier call doc_paint_grid --stdin`. CLI reports go to stdout; logs go to stderr.
 
-For drawing workflows, read the bundled [sprite](../crates/atelier/skills/sprite.md),
-[scene](../crates/atelier/skills/scene.md), and
-[review](../crates/atelier/skills/review.md) guides. See [Running Atelier](running.md)
+For drawing workflows, read the bundled [sprite](../crates/atelier-mcp/skills/sprite.md),
+[scene](../crates/atelier-mcp/skills/scene.md),
+[review](../crates/atelier-mcp/skills/review.md), and
+[font](../crates/atelier-mcp/skills/font.md) guides. See [Running Atelier](running.md)
 to install these as agent skills or connect an MCP client.

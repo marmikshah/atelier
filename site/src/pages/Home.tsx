@@ -13,17 +13,38 @@ const cats = [
   { provider: 'Google', image: googleCat },
 ];
 
-const installCommand =
-  'curl -fsSL https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh';
+const installMethods = [
+  {
+    id: 'docker',
+    label: 'Docker (Recommended)',
+    aria: 'Pull the official Atelier Docker image',
+    command: 'docker pull ghcr.io/marmikshah/atelier:latest',
+  },
+  {
+    id: 'shell',
+    label: 'macOS / Linux',
+    aria: 'Install Atelier native binary on macOS or Linux',
+    command:
+      'curl -fsSL https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh',
+  },
+  {
+    id: 'cargo',
+    label: 'Cargo',
+    aria: 'Install Atelier from source with Cargo',
+    command: 'cargo install --locked --git https://github.com/marmikshah/atelier atelier',
+  },
+] as const;
 
 export default function Home() {
   const [playing, setPlaying] = useState(false);
+  const [methodId, setMethodId] = useState<(typeof installMethods)[number]['id']>('docker');
   const [copied, setCopied] = useState(false);
   const installInput = useRef<HTMLInputElement>(null);
+  const activeInstall = installMethods.find((m) => m.id === methodId) ?? installMethods[0];
 
   async function copyInstall() {
     try {
-      await navigator.clipboard.writeText(installCommand);
+      await navigator.clipboard.writeText(activeInstall.command);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -44,27 +65,48 @@ export default function Home() {
               Atelier is an offline editor for layered sprites and animation. Draw from the command
               line or connect an agent through MCP. Your artwork stays on your machine.
             </p>
-            <div className="install-bar">
-              <input
-                ref={installInput}
-                value={installCommand}
-                readOnly
-                aria-label="Install Atelier on macOS or Linux"
-                onFocus={(event) => event.target.select()}
-              />
-              <button
-                type="button"
-                className="install-copy"
-                onClick={copyInstall}
-                aria-label={copied ? 'Copied install command' : 'Copy install command'}
-              >
-                {copied ? (
-                  <Check size={15} aria-hidden="true" />
-                ) : (
-                  <Copy size={15} aria-hidden="true" />
-                )}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
-              </button>
+            <div className="install-box">
+              <div className="install-tabs" role="tablist" aria-label="Installation method">
+                {installMethods.map((method) => (
+                  <button
+                    key={method.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={method.id === activeInstall.id}
+                    className={
+                      method.id === activeInstall.id ? 'install-tab active' : 'install-tab'
+                    }
+                    onClick={() => {
+                      setMethodId(method.id);
+                      setCopied(false);
+                    }}
+                  >
+                    {method.label}
+                  </button>
+                ))}
+              </div>
+              <div className="install-bar">
+                <input
+                  ref={installInput}
+                  value={activeInstall.command}
+                  readOnly
+                  aria-label={activeInstall.aria}
+                  onFocus={(event) => event.target.select()}
+                />
+                <button
+                  type="button"
+                  className="install-copy"
+                  onClick={copyInstall}
+                  aria-label={copied ? 'Copied install command' : 'Copy install command'}
+                >
+                  {copied ? (
+                    <Check size={15} aria-hidden="true" />
+                  ) : (
+                    <Copy size={15} aria-hidden="true" />
+                  )}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
             </div>
             <div className="intro-actions">
               <a className="action" href={guideURL('getting-started')}>

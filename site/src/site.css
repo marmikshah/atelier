@@ -74,11 +74,36 @@
   font-size: clamp(16px, 1.35vw, 20px);
   line-height: 1.6;
 }
+.install-box {
+  max-width: 560px;
+  margin-top: 22px;
+}
+.install-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.install-tab {
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px/1.2 var(--reading);
+  cursor: pointer;
+}
+.install-tab:hover {
+  color: var(--text);
+  border-color: var(--yellow);
+}
+.install-tab.active {
+  background: var(--raised);
+  color: var(--yellow);
+  border-color: var(--yellow);
+}
 .install-bar {
   display: flex;
   align-items: stretch;
-  max-width: 560px;
-  margin-top: 22px;
   border: 1px solid var(--line);
   background: var(--panel);
 }
