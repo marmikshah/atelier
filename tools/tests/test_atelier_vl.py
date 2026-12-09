@@ -205,6 +205,93 @@ class AtelierVlTests(unittest.TestCase):
             self.assertGreater(summary["rollouts"][0]["total_reward"], 0.5)
             self.assertEqual(summary["rollouts"][1]["total_reward"], 0.0)
 
+            # 4. Replay the A-DSL into a store, then verify native `doc_export op=aseprite`
+            #    (including automatic Linked-Cel deduplication!) and `meta=godot` (.tres) round-trip!
+            adsl_path = root / "crystal.adsl"
+            adsl_path.write_text(dsl, encoding="utf-8")
+            home_dir = root / "home"
+            import subprocess
+
+            rep = subprocess.run(
+                [binary, "replay", str(adsl_path), "--home", str(home_dir)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(rep.returncode, 0)
+            lib = subprocess.run(
+                [binary, "library", "--json", "--home", str(home_dir)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            doc_id = json.loads(lib.stdout)["documents"][0]["doc_id"][:8]
+
+            exported_ase = root / "roundtrip.aseprite"
+            exp_ase = subprocess.run(
+                [
+                    binary,
+                    "call",
+                    "doc_export",
+                    json.dumps(
+                        {
+                            "doc_id": doc_id,
+                            "op": "aseprite",
+                            "out_path": str(exported_ase),
+                        }
+                    ),
+                    "--home",
+                    str(home_dir),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            ase_report = json.loads(exp_ase.stdout)
+            self.assertEqual(ase_report["format"], "aseprite")
+            self.assertGreaterEqual(ase_report["linked_cels"], 2)
+
+            reparsed = atelier_vl.parse_aseprite_bytes(
+                exported_ase.read_bytes(), default_name="rt"
+            )
+            self.assertEqual([l["name"] for l in reparsed["layers"]], ["bg", "gem"])
+            self.assertEqual(
+                reparsed["tags"],
+                [{"name": "gleam", "from": 0, "to": 2, "direction": "pingpong"}],
+            )
+            self.assertEqual(
+                reparsed["layers"][0]["frames_rgba"][0],
+                reparsed["layers"][0]["frames_rgba"][2],
+            )
+
+            sheet_png = root / "godot_sheet.png"
+            exp_godot = subprocess.run(
+                [
+                    binary,
+                    "call",
+                    "doc_export",
+                    json.dumps(
+                        {
+                            "doc_id": doc_id,
+                            "op": "sheet",
+                            "meta": "godot",
+                            "scale": 1,
+                            "out_path": str(sheet_png),
+                        }
+                    ),
+                    "--home",
+                    str(home_dir),
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            godot_report = json.loads(exp_godot.stdout)
+            self.assertEqual(godot_report["meta_format"], "godot")
+            tres_text = (root / "godot_sheet.tres").read_text(encoding="utf-8")
+            self.assertIn('[gd_resource type="SpriteFrames"', tres_text)
+            self.assertIn('&"gleam"', tres_text)
+
 
 if __name__ == "__main__":
     unittest.main()

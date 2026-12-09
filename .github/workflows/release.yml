@@ -142,9 +142,11 @@ jobs:
           set -euo pipefail
           DIST=$RUNNER_TEMP/release-inputs/dist
           [ "$(find "$DIST" -name 'atelier-*.tar.gz' | wc -l)" -eq 4 ] \
-            || { echo "::error::expected four binary archives" >&2; ls -l "$DIST" >&2; exit 1; }
-          cp install.sh "$DIST/"
-          (cd "$DIST" && sha256sum atelier-*.tar.gz install.sh > SHA256SUMS)
+            || { echo "::error::expected four POSIX binary archives" >&2; ls -l "$DIST" >&2; exit 1; }
+          [ -f "$DIST/atelier-x86_64-pc-windows-msvc.zip" ] \
+            || { echo "::error::expected Windows x86_64 zip archive" >&2; ls -l "$DIST" >&2; exit 1; }
+          cp install.sh install.ps1 "$DIST/"
+          (cd "$DIST" && sha256sum atelier-*.tar.gz atelier-*.zip install.sh install.ps1 > SHA256SUMS)
           cat "$DIST/SHA256SUMS"
       - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       - name: Build the linux/amd64 image

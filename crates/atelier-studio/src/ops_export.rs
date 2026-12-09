@@ -69,6 +69,11 @@ impl Studio {
                         scale,
                         color_mode,
                     ),
+                    SheetMeta::Godot => document.export_sheet_godot_with_color_mode(
+                        Path::new(out_path),
+                        scale,
+                        color_mode,
+                    ),
                 }
             }
             ExportOp::Anim => {
@@ -105,6 +110,19 @@ impl Studio {
                 let (_dir, document) = self.open(id)?;
                 ensure_parent(out_path)?;
                 document.export_font(Path::new(out_path))
+            }
+            ExportOp::Aseprite => {
+                if scale.is_some()
+                    || meta.is_some()
+                    || format.is_some()
+                    || tag.is_some()
+                    || color_mode.is_some()
+                {
+                    return Err("doc_export op=aseprite exports native 1x layers, cels, palette, and tags without scale/meta/format/tag/color_mode".into());
+                }
+                let (_dir, document) = self.open(id)?;
+                ensure_parent(out_path)?;
+                document.export_aseprite(Path::new(out_path))
             }
         }
     }

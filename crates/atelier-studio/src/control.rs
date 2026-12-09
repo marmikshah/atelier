@@ -429,7 +429,8 @@ control_enum! {
     pub enum ExportOp {
         Sheet => "sheet",
         Anim => "anim",
-        Font => "font"
+        Font => "font",
+        Aseprite => "aseprite"
     }
 }
 
@@ -444,7 +445,8 @@ control_enum! {
 default_control_enum! {
     pub enum SheetMeta {
         Atelier => "atelier",
-        Standard => "standard"
+        Standard => "standard",
+        Godot => "godot"
     }
 }
 

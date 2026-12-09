@@ -274,14 +274,14 @@ impl JsonSchema for DocFx {
 #[serde(deny_unknown_fields)]
 pub(crate) struct DocExport {
     pub(crate) doc_id: DocumentId,
-    /// sheet | anim | font (static TrueType, using stored doc_font metadata).
+    /// sheet | anim | font | aseprite.
     pub(crate) op: ExportOp,
     pub(crate) out_path: String,
-    /// `sheet`/`anim`: nearest-neighbour upscale (default 4).
+    /// `sheet`/`anim`: upscale 1..=16 (default 4).
     pub(crate) scale: Option<u32>,
-    /// `sheet`: metadata dialect ("atelier" or "standard").
+    /// `sheet`: sidecar dialect ("atelier", "standard", or "godot" `.tres`).
     pub(crate) meta: Option<SheetMeta>,
-    /// `sheet`: rgba (default) or rgb. RGB rejects any rendered pixel with alpha below 255.
+    /// `sheet`: rgba (default) or rgb (requires opaque pixels).
     pub(crate) color_mode: Option<PngColorMode>,
     /// `anim`: gif or apng.
     pub(crate) format: Option<AnimationFormat>,

@@ -1,0 +1,37 @@
+[workspace]
+
+[package]
+name = "atelier-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tempfile = "3.27.0"
+atelier-core = { path = "../crates/atelier-core" }
+atelier-studio = { path = "../crates/atelier-studio" }
+
+[[bin]]
+name = "parse_dsl"
+path = "fuzz_targets/parse_dsl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse_journal"
+path = "fuzz_targets/parse_journal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "unpack_archive"
+path = "fuzz_targets/unpack_archive.rs"
+test = false
+doc = false
+bench = false
