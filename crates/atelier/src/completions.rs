@@ -68,7 +68,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     cmd="${{COMP_WORDS[1]:-}}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "call apply replay library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
         return 0
     fi
 
@@ -119,6 +119,13 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
         completions)
             COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") )
             ;;
+        dsl)
+            if [[ $COMP_CWORD -eq 2 ]]; then
+                COMPREPLY=( $(compgen -W "encode decode score decompile corrupt --help" -- "$cur") )
+            else
+                COMPREPLY=( $(compgen -f -W "--prune --no-id --json --out --stdin --doc-id --ref --width --height --frames --require-palette --tile-seam --tile-w --tile-h --duration-ms --layered-json --flaw --seed --home --help" -- "$cur") )
+            fi
+            ;;
         uninstall)
             COMPREPLY=( $(compgen -W "--documents --yes --help" -- "$cur") )
             ;;
@@ -141,7 +148,8 @@ _atelier() {{
     commands=(
         'call:Run one tool call in-process'
         'apply:Commit a JSON editing pass'
-        'replay:Replay a recipe file or document journal'
+        'replay:Replay a recipe, A-DSL file, or document journal'
+        'dsl:Transpile A-DSL, score RLVR rewards, decompile, or corrupt-and-repair'
         'library:Inspect, verify, archive, reset, or prune documents'
         'init:Stamp a directory-local ./.atelier store'
         'tools:List tools or dump schemas'
@@ -200,6 +208,11 @@ _atelier() {{
         completions)
             compadd bash zsh fish
             ;;
+        dsl)
+            if (( CURRENT == 3 )); then
+                compadd encode decode score decompile corrupt --help
+            fi
+            ;;
     esac
 }}
 
@@ -209,7 +222,7 @@ _atelier "$@"
         "fish" => {
             let mut out = String::from(
                 "complete -c atelier -f\n\
-                 complete -c atelier -n '__fish_use_subcommand' -a 'call apply replay library init tools skills connect install status uninstall completions'\n",
+                 complete -c atelier -n '__fish_use_subcommand' -a 'call apply replay dsl library init tools skills connect install status uninstall completions'\n",
             );
             for tool in ToolName::ALL {
                 out.push_str(&format!(
@@ -219,6 +232,7 @@ _atelier "$@"
             out.push_str(
                 "complete -c atelier -n '__fish_seen_subcommand_from library' -a 'verify pack unpack rm reset'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from dsl' -a 'encode decode score decompile corrupt'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from tools' -l markdown -l json -l schema -l help\n",
             );
             for skill in crate::skills::ALL {

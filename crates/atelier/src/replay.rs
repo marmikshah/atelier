@@ -25,7 +25,7 @@ use atelier_studio::{
 use rmcp::model::CallToolResult;
 
 /// One-line usage banner, shared by the `--help` path and the arg-error paths.
-const USAGE: &str = "usage: atelier replay <file.recipe | doc-id> [--show [--color auto|always|never] | --export FILE.gif [--scale N]] [--home DIR]";
+const USAGE: &str = "usage: atelier replay <file.recipe | file.adsl | doc-id> [--show [--color auto|always|never] | --export FILE.gif [--scale N]] [--home DIR]";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ColorChoice {
@@ -68,7 +68,7 @@ struct GifExport<'a> {
 ///
 /// For a document ID, source and destination use the same selected store.
 /// Pass a journal file to replay into a different store with `--home`.
-fn read_source(path: &Path, label: &str) -> Result<String, String> {
+pub(crate) fn read_source(path: &Path, label: &str) -> Result<String, String> {
     let file =
         std::fs::File::open(path).map_err(|error| format!("cannot read {label}: {error}"))?;
     let metadata = file
@@ -100,7 +100,7 @@ fn read_source(path: &Path, label: &str) -> Result<String, String> {
 /// document id whose own journal is the source. `home` must be the same store
 /// the replay writes into, or a bare id would be read from one store and
 /// rebuilt in another.
-fn resolve_source(path: &str, home: Option<&Path>) -> Result<String, String> {
+pub(crate) fn resolve_source(path: &str, home: Option<&Path>) -> Result<String, String> {
     let as_file = Path::new(path);
     if as_file.is_file() {
         return read_source(as_file, path);
@@ -245,11 +245,24 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let recipe = match parse_journal(&src) {
-        Ok(r) => r,
-        Err(e) => {
-            eprintln!("replay: {e}");
-            return 2;
+    let recipe = if atelier_studio::dsl::is_dsl_source(&src) {
+        match atelier_studio::dsl::parse_dsl(&src, None) {
+            Ok(entries) => ParsedJournal {
+                entries,
+                torn_tail: false,
+            },
+            Err(e) => {
+                eprintln!("replay: {e}");
+                return 2;
+            }
+        }
+    } else {
+        match parse_journal(&src) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("replay: {e}");
+                return 2;
+            }
         }
     };
 
