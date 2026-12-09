@@ -52,6 +52,7 @@ mod args;
 mod call;
 mod completions;
 mod connect;
+mod dsl;
 mod fsutil;
 mod init;
 mod library;
@@ -113,6 +114,9 @@ USAGE:
     atelier skills                the shipped skills; `skills install [--for AGENT|all]`
                                   writes them for your agent (~/.claude/skills by default, --dir DIR
                                   for anywhere else), `skills show <name>` prints one
+    atelier dsl <encode|decode|score|decompile|corrupt>
+                                  bijective A-DSL transpiler, zero-disk RLVR reward scorer,
+                                  inverse-graphics decompiler, and corrupt-and-repair generator
     atelier completions <bash|zsh|fish>
                                   emit shell tab-completion script
     atelier --version             print the version
@@ -238,6 +242,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Emit the shipped skills. `install [--dir DIR]` writes SKILL.md files
         // for supported agents; bare / `show <name>` prints. No network, no key.
         Some("skills") => std::process::exit(skills::run(&args[2..])),
+        Some("dsl") => std::process::exit(dsl::run(&args[2..])),
         Some("completions") => std::process::exit(completions::run(&args[2..])),
         Some("--help") | Some("-h") => {
             println!("{HELP}");

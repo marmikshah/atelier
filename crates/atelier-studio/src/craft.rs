@@ -237,7 +237,12 @@ impl Studio {
 
 /// Pure scorecard over a single image — the guts of `critique`, factored out so
 /// it can be unit-tested without a Studio/disk.
-fn critique_image(id: &str, frame: usize, img: &RgbaImage, palette: &[[u8; 4]]) -> Value {
+pub(crate) fn critique_image(
+    id: &str,
+    frame: usize,
+    img: &RgbaImage,
+    palette: &[[u8; 4]],
+) -> Value {
     let (w, h) = (img.width() as i32, img.height() as i32);
     let op = |x: i32, y: i32| -> Option<[u8; 4]> {
         if x < 0 || y < 0 || x >= w || y >= h {

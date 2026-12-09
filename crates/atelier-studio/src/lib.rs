@@ -29,12 +29,15 @@ mod checkpoint;
 mod cleanup;
 mod control;
 mod craft;
+pub mod decompile;
+pub mod dsl;
 mod integrity;
 mod journal;
 mod ops_export;
 mod ops_region;
 mod recovery;
 mod reference;
+pub mod rlvr;
 mod state;
 mod store;
 #[cfg(test)]
@@ -115,7 +118,7 @@ fn check_source_dims(w: u32, h: u32) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn open_bounded(path: &Path) -> Result<image::RgbaImage, String> {
+pub fn open_bounded(path: &Path) -> Result<image::RgbaImage, String> {
     use std::io::{BufReader, Seek};
 
     let mut file = BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);

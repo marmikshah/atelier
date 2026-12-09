@@ -149,6 +149,12 @@ fn every_cli_subcommand_supports_help_zero_and_structured_tools_and_completions(
         &["skills", "--help"],
         &["skills", "install", "--help"],
         &["skills", "show", "--help"],
+        &["dsl", "--help"],
+        &["dsl", "encode", "--help"],
+        &["dsl", "decode", "--help"],
+        &["dsl", "score", "--help"],
+        &["dsl", "decompile", "--help"],
+        &["dsl", "corrupt", "--help"],
         &["completions", "--help"],
     ];
     for args in help_invocations {
