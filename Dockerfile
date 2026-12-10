@@ -16,7 +16,7 @@
 # Persist documents by mounting a volume at /data (ATELIER_HOME).
 
 # ---- build -------------------------------------------------------------------
-FROM rust:1.98.0-alpine3.22 AS build
+FROM rust:1.100.1-alpine3.22 AS build
 # musl is the default target here, so the binary is fully static — no package
 # installs at all (the default build links no openssl, no C deps).
 WORKDIR /src
@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p atelier
 
 # ---- runtime -----------------------------------------------------------------
-FROM alpine:3.22
+FROM alpine:3.25
 LABEL org.opencontainers.image.title="atelier" \
       org.opencontainers.image.description="Offline, headless pixel-art editor for CLI and MCP workflows" \
       org.opencontainers.image.licenses="MIT" \
