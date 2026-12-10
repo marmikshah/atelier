@@ -231,26 +231,10 @@ fn outline(atlas: &RgbaImage, meta: &FontMeta, glyph: &FontGlyph) -> Result<Glyp
             // Clockwise solid rectangles in TrueType's upward Y coordinates.
             // Combining a row's touching cells removes their internal edges.
             contours.push(Contour::from(vec![
-                CurvePoint {
-                    x: left,
-                    y: top,
-                    on_curve: true,
-                },
-                CurvePoint {
-                    x: right,
-                    y: top,
-                    on_curve: true,
-                },
-                CurvePoint {
-                    x: right,
-                    y: bottom,
-                    on_curve: true,
-                },
-                CurvePoint {
-                    x: left,
-                    y: bottom,
-                    on_curve: true,
-                },
+                CurvePoint::on_curve(left, top),
+                CurvePoint::on_curve(right, top),
+                CurvePoint::on_curve(right, bottom),
+                CurvePoint::on_curve(left, bottom),
             ]));
         }
     }
