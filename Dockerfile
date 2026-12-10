@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked -p atelier
 
 # ---- runtime -----------------------------------------------------------------
-FROM alpine:3.22
+FROM alpine:3.25
 LABEL org.opencontainers.image.title="atelier" \
       org.opencontainers.image.description="Offline, headless pixel-art editor for CLI and MCP workflows" \
       org.opencontainers.image.licenses="MIT" \
