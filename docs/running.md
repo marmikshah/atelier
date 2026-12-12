@@ -167,7 +167,7 @@ replay` rebuilds the document from that file alone.
 {"name":"doc_new","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","height":32,"name":"potion-flask","width":32}}
 {"name":"doc_palette","arguments":{"colors":["#1a1630","#f0b07a","#5ad8f8"],"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","op":"set"}}
 {"name":"doc_layer","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","index":0,"name":"glass back","op":"rename"}}
-{"name":"doc_paint_grid","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","frame":0,"layer":3,"legend":{"C":"#5ad8f8","K":0},"rows":[".KKKKKK.","KCCCCCCK","KCCCCCCK",".KKKKKK."],"x":12,"y":2}}
+{"name":"doc_paint_grid","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","frame":0,"layer":0,"legend":{"C":"#5ad8f8","K":0},"rows":[".KKKKKK.","KCCCCCCK","KCCCCCCK",".KKKKKK."],"x":12,"y":2}}
 ```
 
 - Each line is one MCP `tools/call`: the tool `name` and its `arguments`,
@@ -178,8 +178,7 @@ replay` rebuilds the document from that file alone.
 - Blank lines and lines that start with `#` are ignored, so a recipe can carry
   notes.
 
-A recipe records calls, not pixels, so what it draws depends on how the tools
-behave. When a fix changes what a tool draws, the recipes that depend on it
+Each recipe depends on the behaviour of the tools it calls. When a fix changes what a tool draws, the recipes that depend on it
 are re-recorded rather than edited; the showcase's CI job replays every recipe
 and compares the result with the committed animation, so such a change cannot
 slip through unnoticed.
@@ -195,7 +194,9 @@ atelier replay torch.recipe --export torch.gif --scale 2
 ```
 
 `--scale` accepts integers from 1 to 16. Use `--scale 1` for native pixel
-dimensions or omit the flag for the gallery's 4× default.
+dimensions or omit the flag for the gallery's 4× default. To log every step,
+add `--verbose`. For a machine-readable summary with `doc_id`, `steps` and
+`export`, use `--json`.
 
 To see what a recipe draws without saving anything, add `--show`. Each step is
 printed with its layer name and the pixels it changed, in terminal colour:

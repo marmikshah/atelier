@@ -54,6 +54,10 @@ The installers check the archive checksum, install in `~/.local/bin`, update you
 docker pull ghcr.io/marmikshah/atelier:0.4.0
 ```
 
+### Build from source
+
+With Rust 1.98 or newer, install the current development branch with `cargo install --locked --git https://github.com/marmikshah/atelier atelier`. Run `atelier connect` if you want to register the CLI with your agents.
+
 ## Choose a starting point
 
 | Goal | Start here |

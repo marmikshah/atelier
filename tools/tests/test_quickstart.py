@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -42,6 +43,24 @@ class Quickstart(unittest.TestCase):
 
     def report(self, *args):
         return json.loads(self.cli(*args, "--json").stdout)
+
+    def test_getting_started_commands(self):
+        self.env.pop("ATELIER_HOME")
+        guide = (ROOT / "docs/getting-started.md").read_text()
+        # Exercise the first published command block verbatim, without a shell.
+        example = guide.split("```sh\n", 1)[1].split("```", 1)[0]
+        for line in example.strip().splitlines():
+            command, *args = shlex.split(line)
+            self.assertEqual(command, "atelier")
+            self.cli(*args)
+        self.assertTrue((self.root / ".atelier").is_dir())
+        for output in (
+            "torch.gif",
+            "torch.recipe",
+            "first-frame.png",
+            "torch.aseprite",
+        ):
+            self.assertGreater((self.root / output).stat().st_size, 0)
 
     def test_demos_and_recipes(self):
         for name in ["cat", "torch", "potion", "train"]:
