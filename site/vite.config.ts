@@ -32,7 +32,9 @@ export default defineConfig(() => ({
       },
     },
   ],
-  build: { rolldownOptions: { input: ['index.html', 'gallery.html', ...writeGuidePages()] } },
+  build: {
+    rolldownOptions: { input: ['index.html', 'gallery.html', 'remix.html', ...writeGuidePages()] },
+  },
   base: './',
   server: { host: '127.0.0.1' },
   preview: { host: '127.0.0.1' },

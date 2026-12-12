@@ -152,8 +152,11 @@ fn every_cli_subcommand_supports_help_zero_and_structured_tools_and_completions(
         &["dsl", "--help"],
         &["dsl", "encode", "--help"],
         &["dsl", "decode", "--help"],
+        #[cfg(feature = "research")]
         &["dsl", "score", "--help"],
+        #[cfg(feature = "research")]
         &["dsl", "decompile", "--help"],
+        #[cfg(feature = "research")]
         &["dsl", "corrupt", "--help"],
         &["completions", "--help"],
     ];

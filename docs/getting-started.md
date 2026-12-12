@@ -2,45 +2,60 @@
 
 [README](../README.md) · [Running Atelier](running.md) · [Atelier-VL & A-DSL](atelier-vl.md) · [Development](development.md)
 
-Install Atelier using Docker (recommended — see [Container image](running.md#container-image))
-or the native binary in the [README instructions](../README.md#install).
-The CLI walkthrough below uses a POSIX shell, such as Bash or Zsh.
+[Install the native CLI](../README.md#install) for these examples. With just a browser, [open Remix studio](https://marmikshah.github.io/atelier/remix.html), choose a piece, change its colours or timing and download the GIF and recipe. Save before changing pieces. Browser edits live in the current tab.
+
+[Desktop preview](images/remix-desktop.png) · [Phone preview](images/remix-phone.png)
 
 ## Your first sprite
 
-Create a working directory and opt into a local document store. If you have
-`ATELIER_HOME` set, unset it first to use this directory-local store:
+In an empty directory, run these commands with Atelier 0.4.0 or later.
 
 ```sh
-mkdir atelier-art
-cd atelier-art
 atelier init
-atelier call doc_new '{"name":"spark","width":8,"height":8}'
+atelier demo torch --palette blue-fire
+atelier list
+atelier preview torch --out first-frame.png
+atelier export torch torch.aseprite
+atelier doctor
 ```
 
-`doc_new` prints JSON containing a `doc_id`. Copy that UUID into this variable:
+Open `torch.gif`. The demo also created `torch.recipe` and a layered document named `torch`. The PNG is its first frame at native resolution. The Aseprite file keeps the layers. The CLI refuses to replace an existing file with these shortcuts. Give a second demo a fresh filename with `--out second.gif`.
+
+`atelier init` selects a store in `./.atelier` unless you have set `ATELIER_HOME` or passed `--home DIR`. Skip initialization to use the default store in your home directory. Use an exact name, full document ID or unique ID prefix with `preview` and `export`. If names repeat, choose an ID from `atelier list`.
+
+## Watch an edit
 
 ```sh
-DOC_ID='paste-the-returned-doc_id-here'
+atelier preview torch --watch
 ```
 
-Every document call needs that ID. There is no implicitly selected document.
-A new document has one layer and one frame, both at index `0`.
+Open the printed address on this computer. Keep that link private. The viewer shows one document and provides read-only playback, frame selection, layers, palette and recent edits. Edit the same document from a second terminal or a connected agent. **Previous edit** switches to the previous snapshot the viewer received. Press Ctrl+C in the first terminal to stop. Live previews support up to 256 frames and 4,194,304 pixels across all frames.
 
-Paint a small spark using character rows and a colour legend:
+## Make a variation
+
+Open `torch.recipe` in a text editor. In the last line change `#64E0FF` to `#FF99DD`, save and run the following command. A replay always creates a fresh document.
 
 ```sh
-atelier call doc_paint_grid "{
-  \"doc_id\": \"$DOC_ID\", \"layer\": 0, \"frame\": 0,
-  \"x\": 1, \"y\": 1,
-  \"legend\": {\"y\": [255, 210, 80, 255]},
-  \"rows\": [\"..y..\", \"..y..\", \"yyyyy\", \"..y..\", \"..y..\"]
-}"
-atelier call doc_look "{\"doc_id\":\"$DOC_ID\",\"out_path\":\"spark.png\"}"
+atelier replay torch.recipe --export pink.gif
 ```
 
-Open `spark.png` in an image viewer. Each `y` paints one pixel; `.` leaves a
-pixel untouched. Edits are saved automatically in `./.atelier`.
+The short report includes its new ID. Add `--json` for scripts, `--verbose` for each operation or use `atelier replay torch.recipe --show` for an annotated walkthrough without saving another copy. To open a browser remix, replay the downloaded file in the same way.
+
+## Start from scratch
+
+```sh
+atelier new hero --size 32
+atelier list
+```
+
+Use the returned ID with low-level tools. Here is a small spark for the first frame. Replace `YOUR_ID` with the document ID. The shell quoting below works in Bash and Zsh.
+
+```sh
+atelier call doc_paint_grid '{"doc_id":"YOUR_ID","layer":0,"frame":0,"x":13,"y":13,"legend":{"y":"#ffd250"},"rows":["..y..","..y..","yyyyy","..y..","..y.."]}'
+atelier export hero hero.png
+```
+
+To animate a spark in one pass, use the [four-frame example](running.md#apply-an-editing-pass). To save a whole project, use `atelier export hero hero.atelierpack`. To save the sequence of editing instructions, use `atelier export hero hero.recipe`.
 
 ## How documents fit together
 
@@ -56,24 +71,10 @@ A typical workflow is create → draw → inspect → adjust → export. Use
 `doc_layer` to separate parts, `doc_frame` to animate, and `doc_export` for
 spritesheets (+JSON or Godot `.tres`), GIFs, APNGs, layered `.aseprite` files, or fonts. Use `doc_look` for a PNG preview.
 
-The source checkout adds `atelier apply` for batching edits and saving a contact sheet.
-[Build the checkout and draw a four-frame spark](running.md#apply-an-editing-pass).
-
 ## Find tools and arguments
 
 ```sh
-atelier tools                         # tool names and short descriptions
-atelier tools --markdown              # full reference from the current registry
-atelier tools --schema doc_paint_grid # input schema for one tool
-atelier call doc_info "{\"doc_id\":\"$DOC_ID\"}"
+atelier tools
+atelier tools --markdown
+atelier tools --schema doc_paint_grid
 ```
-
-For larger inputs, save the JSON to a file and pass it with
-`atelier call doc_paint_grid --file grid.json`, or pipe JSON to
-`atelier call doc_paint_grid --stdin`. CLI reports go to stdout; logs go to stderr.
-
-For drawing workflows, read the bundled [sprite](../crates/atelier-mcp/skills/sprite.md),
-[scene](../crates/atelier-mcp/skills/scene.md),
-[review](../crates/atelier-mcp/skills/review.md), and
-[font](../crates/atelier-mcp/skills/font.md) guides. See [Running Atelier](running.md)
-to install these as agent skills or connect an MCP client.

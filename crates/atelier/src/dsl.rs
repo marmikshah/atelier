@@ -5,6 +5,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "research")]
 use atelier_studio::decompile::{
     CorruptFlaw, decompile_document_to_dsl, decompile_layered_manifest, decompile_spritesheet,
     generate_corrupt_and_repair,
@@ -13,10 +14,19 @@ use atelier_studio::dsl::{
     dsl_to_recipe, entries_to_dsl, is_dsl_source, parse_program, prune_dead_ops,
     recipe_to_dsl_with_options,
 };
+#[cfg(feature = "research")]
+use atelier_studio::open_bounded;
+#[cfg(feature = "research")]
 use atelier_studio::rlvr::{MemorySession, RewardConfig, evaluate_program};
-use atelier_studio::{MAX_JOURNAL_BYTES, open_bounded, write_export_bytes};
+use atelier_studio::{MAX_JOURNAL_BYTES, write_export_bytes};
 use serde_json::json;
 
+#[cfg(not(feature = "research"))]
+const USAGE: &str = "usage:
+    atelier dsl encode <recipe|doc-id|--stdin> [--prune] [--no-id] [--json] [--out FILE] [--home DIR]
+    atelier dsl decode <file.adsl|--stdin> [--doc-id UUID] [--out FILE]";
+
+#[cfg(feature = "research")]
 const USAGE: &str = "\
 usage:
     atelier dsl encode <recipe|doc-id|--stdin> [--prune] [--no-id] [--json] [--out FILE] [--home DIR]
@@ -37,9 +47,17 @@ pub(crate) fn run(args: &[String]) -> i32 {
     match args[0].as_str() {
         "encode" => run_encode(&args[1..]),
         "decode" => run_decode(&args[1..]),
+        #[cfg(feature = "research")]
         "score" => run_score(&args[1..]),
+        #[cfg(feature = "research")]
         "decompile" => run_decompile(&args[1..]),
+        #[cfg(feature = "research")]
         "corrupt" => run_corrupt(&args[1..]),
+        #[cfg(not(feature = "research"))]
+        "score" | "decompile" | "corrupt" => {
+            eprintln!("This build omits the research feature. Use the standard Atelier binary.");
+            2
+        }
         other => {
             eprintln!("atelier dsl: unknown subcommand '{other}'\n{USAGE}");
             2
@@ -295,6 +313,7 @@ fn run_decode(args: &[String]) -> i32 {
     0
 }
 
+#[cfg(feature = "research")]
 fn run_score(args: &[String]) -> i32 {
     let mut target: Option<&str> = None;
     let mut stdin = false;
@@ -394,6 +413,7 @@ fn run_score(args: &[String]) -> i32 {
     if report.valid { 0 } else { 1 }
 }
 
+#[cfg(feature = "research")]
 fn run_decompile(args: &[String]) -> i32 {
     let mut target: Option<&str> = None;
     let mut layered_json: Option<&str> = None;
@@ -551,6 +571,7 @@ fn run_decompile(args: &[String]) -> i32 {
     }
 }
 
+#[cfg(feature = "research")]
 fn run_corrupt(args: &[String]) -> i32 {
     let mut target: Option<&str> = None;
     let mut stdin = false;

@@ -29,6 +29,7 @@ mod checkpoint;
 mod cleanup;
 mod control;
 mod craft;
+#[cfg(feature = "research")]
 pub mod decompile;
 pub mod dsl;
 mod integrity;
@@ -37,6 +38,7 @@ mod ops_export;
 mod ops_region;
 mod recovery;
 mod reference;
+#[cfg(feature = "research")]
 pub mod rlvr;
 mod state;
 mod store;

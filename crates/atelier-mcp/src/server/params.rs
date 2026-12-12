@@ -85,6 +85,20 @@ pub(super) struct DocApply {
     pub ops: Vec<Edit>,
     #[serde(default)]
     pub preview: bool,
+    /// Return a pixel grid and optional checks with the edit.
+    pub inspect: Option<PassInspection>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(super) struct PassInspection {
+    pub frame: usize,
+    pub layer: Option<usize>,
+    pub region: Option<[i32; 4]>,
+    pub compare: Option<usize>,
+    #[serde(default)]
+    pub palette: bool,
+    pub audit: Option<AnimAuditMode>,
 }
 
 #[derive(Deserialize, JsonSchema)]

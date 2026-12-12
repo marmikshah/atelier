@@ -11,7 +11,7 @@ use super::{Atelier, alpha_snap, palette_list, palette_list_in_doc, region, res,
 #[tool_router(router = doc_router, vis = "pub(crate)")]
 impl Atelier {
     #[tool(
-        description = "Apply up to 256 edits atomically. Start with doc_new or supply doc_id. Repeat with count and integer step increments. Set preview for one contact sheet."
+        description = "Apply up to 256 edits atomically. Start with doc_new or supply doc_id. Use preview for a contact sheet and inspect for a grid and checks."
     )]
     pub(super) fn doc_apply(&self, Parameters(pass): Parameters<DocApply>) -> CallToolResult {
         self.apply_edits(pass)

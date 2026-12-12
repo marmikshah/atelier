@@ -266,6 +266,14 @@ fn parse_list(args: &[String]) -> Result<ListOptions, String> {
     Ok(ListOptions { json, home })
 }
 
+pub(crate) fn run_list(args: &[String]) -> i32 {
+    if matches!(args, [flag] if flag == "--help" || flag == "-h") {
+        println!("usage: atelier list [--json] [--home DIR]");
+        return 0;
+    }
+    list(args)
+}
+
 fn list(args: &[String]) -> i32 {
     let options = match parse_list(args) {
         Ok(options) => options,

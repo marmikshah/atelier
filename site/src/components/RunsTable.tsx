@@ -1,3 +1,4 @@
+import { remixURL, testedVersion } from '../lib/remix.ts';
 import { ArrowDown, ArrowUp, ArrowUpDown, Download } from 'lucide-react';
 import { asset } from '../data.ts';
 import { canvasSize, number, runKey, title } from '../lib/comparison.ts';
@@ -121,8 +122,9 @@ export function RunsTable({
                   aria-label={`Recipe for ${run.task} by ${model.name} (download)`}
                 >
                   <Download size={13} aria-hidden="true" />
-                  Recipe
+                  Recipe · v{testedVersion(run)}+
                 </a>
+                <a href={remixURL(run)}>Remix</a>
                 <ReplayCommand task={run.task} compact />
               </td>
             </tr>

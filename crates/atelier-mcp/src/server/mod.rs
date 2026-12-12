@@ -964,7 +964,7 @@ impl ServerHandler for Atelier {
              Submit edits in doc_apply as ops of {name, arguments}. Omit doc_id, set_doc and expected_revision \
              inside edits. Start a new document with doc_new as the first edit. For later passes, supply \
              doc_id and optionally expected_revision at the top. Repeat an edit with count and integer step \
-             increments. Set preview to receive one contact sheet.".into()
+             increments. Set preview for a contact sheet and inspect with a frame for a pixel grid, optional compare frame, palette check and audit.".into()
         } else {
             format!(
                 "Atelier is a stateless, offline pixel-art editor. Keep the doc_id returned \
@@ -978,7 +978,7 @@ impl ServerHandler for Atelier {
              doc_checkpoint before destructive edits. Successful document calls return a \
              revision; pass it as expected_revision on a later mutation to reject stale writes. \
              For an editing pass, call doc_apply with ops. Omit doc_id and start with doc_new \
-             to create a document. Use repeat for integer increments and preview for one contact sheet. \
+             to create a document. Use repeat for integer increments and preview for one contact sheet. Use inspect with a frame to return its grid and optional compare frame, palette check and audit. \
              All {} tools are advertised.",
                 ToolName::ALL.len()
             )

@@ -76,9 +76,12 @@ doc_new → lock a palette → silhouette → look → block → look → detail
    rows. Send only the rows and columns that hold pixels and place them with
    `x`/`y`; never pad a grid out to the canvas with `.`. Pass `replace: true`
    when the grid should overwrite what is under it, instead of clearing first.
-5. **`doc_look` after every coherent pass.** It hands the frame back as an image. Look at
-   it and say what is wrong in words before you touch anything. If you cannot
-   name the problem, you are guessing.
+5. **Inspect each coherent pass.** In `doc_apply`, set `"preview":true` and
+   `"inspect":{"frame":0,"palette":true}` to get a contact sheet, symbol grid
+   and palette check together. Crop large grids with `region` (up to 4096
+   pixels). For motion, use `"frame":1,"compare":0,"audit":"spacing"` inside
+   `inspect`. Use `doc_look` or `doc_dump_region` separately only when you
+   need a closer look. Name the problem before making the next edit.
 6. **Detail last**, and only where it earns attention — the focal area (usually
    the head/face for a character, the readable face of an object).
 7. **Audit**: `doc_critique` for the failure modes you cannot see,
@@ -161,4 +164,4 @@ to undo by hand and trivial to roll back.
 - **Redrawing the cel to fix one wrong region.**
 - **Drawing blind** — several ops between `doc_look`s, then guessing which
   broke it.
-- **Fixing what you did not diagnose.** `doc_dump_region` first, then edit.
+- **Fixing what you did not diagnose.** Read the returned grid or request a crop before editing.

@@ -11,7 +11,7 @@
 | MCP over stdio | Have your client launch `atelier` (or Docker) | Clients that manage their own server process |
 | MCP over HTTP | Run `atelier --http` (or `docker compose up -d`), connect to `http://127.0.0.1:8765/mcp` | Clients connecting to a running server |
 
-All three use the same tools and document format. CLI calls run in-process and
+All interfaces use the same tools and document format. CLI calls run in-process and
 need no server. Running bare `atelier` in a terminal waits for MCP input; use
 `atelier --help` for interactive command help.
 
@@ -35,13 +35,11 @@ directory. Client configuration formats vary; many accept this shape:
 
 ## Apply an editing pass
 
-The v0.2.0 installer provides individual tool calls. Build the current checkout to run an editing pass.
 The [example pass](examples/spark.json) creates four frames and paints a spark
 one pixel farther right on each frame. From the repository root, run the following.
 
 ```sh
-cargo build --locked -p atelier
-./target/debug/atelier apply docs/examples/spark.json \
+atelier apply docs/examples/spark.json \
   --home target/spark-store --image-out target/spark-frames.png
 ```
 
@@ -61,21 +59,28 @@ iteration uses the arguments as written. Each following iteration adds
 
 The edits and their recipe entries commit together. An edit failure reports
 the zero-based `op_index` and `iteration` and rolls back the pass. The recipe
-contains the expanded edits and works with regular `atelier replay`. Use
-separate tool calls for inspections, checkpoints, reference files, and export.
+contains the expanded edits and works with regular `atelier replay`. Keep checkpoints, reference files and export in separate calls.
+
+To see the result immediately, add this top-level field next to `ops` in the example pass.
+
+```json
+"inspect": {"frame": 1, "compare": 0, "palette": true, "audit": "spacing"}
+```
+
+The result includes `inspection.grid`, a frame diff, palette counts and a spacing audit. Use `layer` to isolate a layer or `region: [x0, y0, x1, y1]` to crop the grid to at most 4,096 pixels. The other audit modes are `arc`, `timing` and `seam`. A failed inspection rolls back the pass. Combine it with `--image-out sheet.png` or MCP `"preview": true` to get the contact sheet in the same call.
 
 The Saffron Line uses repeats to move a train and its reflection across 48
 frames. Rebuild it from the repository root and compare your contact sheet
 with the [original artwork and editable inputs](../showcase/projects/the-saffron-line/README.md).
 
 ```sh
-./target/debug/atelier apply showcase/projects/the-saffron-line/the-saffron-line.json \
+atelier apply showcase/projects/the-saffron-line/the-saffron-line.json \
   --home target/saffron-store --image-out target/saffron-frames.png
 ```
 
 ### Compact MCP discovery
 
-With the checkout's CLI, run `./target/debug/atelier connect --compact` for Claude Code or Codex. For other clients,
+Run `atelier connect --compact` for Claude Code or Codex. For other clients,
 start stdio with `atelier --compact`, add `"args": ["--compact"]` to a stdio
 client registration, or run `atelier --http --compact`. The client receives
 seven tools for editing, inspecting, and exporting. Call `tool_help` with
@@ -111,7 +116,7 @@ copies. Use `--dir PATH` instead of `--for` to choose a custom destination.
 
 Store selection follows this order:
 
-1. `--home DIR` on commands that support it (`apply`, `call`, `library`, and `replay`).
+1. `--home DIR` on commands that support it (including the getting-started commands, `apply`, `call`, `library` and `replay`).
 2. The `ATELIER_HOME` environment variable.
 3. `./.atelier`, if it exists in the current working directory.
 4. `~/.atelier`.

@@ -2,6 +2,12 @@
 
 Atelier welcomes bug reports, questions, and pull requests through [GitHub Issues](https://github.com/marmikshah/atelier/issues) and Pull Requests. Bug fixes, client integrations, agent skills, documentation improvements, tests, standalone showcase projects, and recorded model runs are ready to submit directly; for larger architectural or document-format changes, open an issue first to align on the design. For a bug, include the commit or installed version, your operating system, the command or recipe, and what you expected to see. Use the [private reporting channel](.github/SECURITY.md) for security issues.
 
+## Share a piece or an idea
+
+Try the **six-colour challenge**. Pick a [gallery animation](https://marmikshah.github.io/atelier/remix.html), give it a different mood using at most six colours and post the GIF in [Show and tell](https://github.com/marmikshah/atelier/discussions/categories/show-and-tell). Link the original piece and include the palette or recipe so others can try it. Share only artwork you have permission to publish. No code changes are required.
+
+Ask a [question](https://github.com/marmikshah/atelier/discussions/categories/q-a) or suggest an [idea](https://github.com/marmikshah/atelier/discussions/categories/ideas). It helps to include the task you wanted to finish and the first step that got in your way.
+
 ## Start with one change
 
 Clone the repository and create a branch from the latest `master`. Pick the setup for the part you plan to change. You can run the editor and reproduce existing artwork locally without an agent account.
@@ -12,6 +18,8 @@ Clone the repository and create a branch from the latest `master`. Pick the setu
 | Website or guides | `npm ci --prefix site` | Run `npm --prefix site run dev`, then `npm --prefix site run check` and `npm --prefix site run build`. |
 | Recorded model runs | `cargo build --locked -p atelier` | Run `python3 tools/showcase.py verify` to compare the exported GIFs with the recorded originals. |
 | Standalone artwork | Open the project under `showcase/projects/` | Follow its README to reproduce the export or open its source artwork. |
+
+Good first changes include adding an example pass under `docs/examples/`, testing a missing CLI error case in `tools/tests/test_quickstart.py` or adding a palette preset to `site/src/pages/Remix.tsx`. If you update the gallery matrix, [regenerate the remix data](docs/development.md#update-the-remix-gallery).
 
 The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml). The website uses Node.js 24 or newer and Python 3. The [development guide](docs/development.md) covers platform prerequisites, Python integration tests, container checks, and the release workflow.
 

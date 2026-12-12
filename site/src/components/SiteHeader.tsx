@@ -6,7 +6,7 @@ export function SiteHeader({
   skip = 'content',
   base = './',
 }: {
-  current: 'home' | 'gallery' | 'guide';
+  current: 'home' | 'gallery' | 'guide' | 'remix';
   skip?: string;
   base?: string;
 }) {
@@ -25,8 +25,11 @@ export function SiteHeader({
           >
             <img src={`${base}wordmark.png`} width={151} height={48} alt="" />
           </a>
+          <a href={`${base}remix.html`} aria-current={current === 'remix' ? 'page' : undefined}>
+            Remix
+          </a>
           <a href={`${base}gallery.html`} aria-current={current === 'gallery' ? 'page' : undefined}>
-            Model gallery
+            Gallery
           </a>
           <a
             href={guideURL('getting-started', base)}

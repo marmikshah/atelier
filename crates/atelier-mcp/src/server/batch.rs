@@ -19,6 +19,36 @@ fn failed(index: usize, iteration: u16, error: String) -> CallToolResult {
     }))
 }
 
+impl super::params::PassInspection {
+    fn read(&self, studio: &Studio, id: &str) -> Result<Value, String> {
+        let area = super::region(self.region);
+        let mut out = json!({"frame":self.frame, "grid":studio.doc_dump_region(id,self.frame,self.layer,area,atelier_studio::DumpMode::Symbol)?});
+        if let Some(other) = self.compare {
+            out["diff"] = studio
+                .doc_frame_diff(
+                    id,
+                    other,
+                    self.frame,
+                    self.layer,
+                    area,
+                    false,
+                    atelier_studio::DiffRender::None,
+                    None,
+                    1,
+                )?
+                .1;
+        }
+        if self.palette {
+            let palette = studio.doc_palette_report(id, Some(self.frame), self.layer, area, 0)?;
+            out["palette"] = json!({"distinct_colors_at_least":palette["distinct_colors_at_least"],"off_palette_count":palette["off_palette_count"],"exact":palette["off_palette_count_exact"]});
+        }
+        if let Some(mode) = self.audit {
+            out["audit"] = studio.doc_anim_audit(id, None, self.layer, mode, area)?;
+        }
+        Ok(out)
+    }
+}
+
 impl Edit {
     fn arguments_at(&self, iteration: u16) -> Result<Map<String, Value>, String> {
         let mut args = self.arguments.clone();
@@ -156,7 +186,13 @@ impl Atelier {
         if let Err(error) = studio.journal_append_entries(&id, entries) {
             return res(Err(error));
         }
-        let report = json!({"doc_id": id, "applied": applied});
+        let mut report = json!({"doc_id": id, "applied": applied});
+        if let Some(check) = pass.inspect {
+            match check.read(studio, &id) {
+                Ok(value) => report["inspection"] = value,
+                Err(e) => return res(Err(format!("inspect: {e}"))),
+            }
+        }
         if pass.preview {
             img_result(
                 studio
@@ -165,6 +201,31 @@ impl Atelier {
             )
         } else {
             res(Ok(report))
+        }
+    }
+
+    // Both passes and replays operate on private generations. Flush before
+    // invoking any tool that reads the document back from disk.
+    pub(super) fn buffered_edit<'a>(
+        &self,
+        studio: &'a Studio,
+        drawing: &mut Option<DrawingEdits<'a>>,
+        tool: ToolName,
+        args: Value,
+    ) -> Result<CallToolResult, String> {
+        match tool {
+            ToolName::DocDraw => {
+                Self::apply_in_memory_draw::<DrawOpName>(studio, drawing, tool, args)
+            }
+            ToolName::DocFx => Self::apply_in_memory_draw::<FxOpName>(studio, drawing, tool, args),
+            ToolName::DocPaintGrid => Self::apply_in_memory_grid(studio, drawing, args),
+            _ => {
+                if let Some(edits) = drawing.take() {
+                    edits.save()?;
+                }
+                self.invoke(tool, args)
+                    .map_err(|error| error.message.into_owned())
+            }
         }
     }
 
@@ -191,22 +252,7 @@ impl Atelier {
         if !is_journaled(tool, &args) {
             return Err(format!("'{tool}' operation is not a recipe edit"));
         }
-        let result = match tool {
-            ToolName::DocDraw => {
-                Self::apply_in_memory_draw::<DrawOpName>(studio, drawing, tool, args.clone())?
-            }
-            ToolName::DocFx => {
-                Self::apply_in_memory_draw::<FxOpName>(studio, drawing, tool, args.clone())?
-            }
-            ToolName::DocPaintGrid => Self::apply_in_memory_grid(studio, drawing, args.clone())?,
-            _ => {
-                if let Some(edits) = drawing.take() {
-                    edits.save()?;
-                }
-                self.invoke(tool, args.clone())
-                    .map_err(|error| error.message.into_owned())?
-            }
-        };
+        let result = self.buffered_edit(studio, drawing, tool, args.clone())?;
         if is_error_result(&result) {
             let report = result_json(&result).unwrap_or_default();
             return Err(report["error"]
@@ -232,27 +278,7 @@ impl Atelier {
     ) -> Result<CallToolResult, String> {
         let p: CelOperation<Op> = tool_params(tool, args).map_err(|e| e.message.into_owned())?;
         let op = p.op.as_ref();
-        match tool {
-            ToolName::DocDraw => {
-                let draw_ops = atelier_core::document::draw_ops();
-                if !draw_ops.contains(&op) {
-                    return Err(format!(
-                        "doc_draw: '{op}' is not a draw op — use one of [{}] (filters and lighting live on their own tools)",
-                        draw_ops.join(", ")
-                    ));
-                }
-            }
-            ToolName::DocFx => {
-                let fx_ops = atelier_core::document::fx_ops();
-                if !fx_ops.contains(&op) {
-                    return Err(format!(
-                        "doc_fx: '{op}' is not an fx op — use one of [{}] (drawing marks → doc_draw)",
-                        fx_ops.join(", ")
-                    ));
-                }
-            }
-            _ => {}
-        }
+        // DrawOpName / FxOpName already checked the operation on deserialize.
         let edits = match drawing {
             Some(edits) => edits,
             slot @ None => slot.insert(studio.drawing_edits(&p.doc_id)?),
