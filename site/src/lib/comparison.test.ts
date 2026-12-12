@@ -19,7 +19,7 @@ const data: Dataset = JSON.parse(
   readFileSync(new URL('../../../showcase/runs.json', import.meta.url), 'utf8'),
 );
 const models = getModels(data);
-const gptModels = ['gpt-6.2-sol-xhigh', 'gpt-6.2-astra-xhigh'];
+const gptModels = ['gpt-6.3-astra-xhigh', 'gpt-6.2-sol-xhigh', 'gpt-6.2-astra-xhigh'];
 const geminiModels = ['gemini-4-carbon-high', 'gemini-4-neon-xhigh'];
 const shown = (patch: object) =>
   selectComparison(data, { ...defaultState(models), ...patch }, models).selectedModels.map(
@@ -69,7 +69,7 @@ test('model line, effort, hidden model, brief, and command filters combine', () 
   );
   assert.deepEqual(
     results.map((run) => `${run.model}/${run.task}`),
-    ['gpt-6.2-astra-xhigh/cat', 'gpt-6.2-sol-xhigh/cat'],
+    ['gpt-6.2-astra-xhigh/cat', 'gpt-6.2-sol-xhigh/cat', 'gpt-6.3-astra-xhigh/cat'],
   );
   assert.deepEqual(
     selectComparison(data, { ...defaultState(models), task: 'cat', query: 'alien' }, models)
