@@ -1,7 +1,7 @@
 {
-  "method": "One fresh agent session per task drives Atelier, loading the atelier-sprite skill and working only through Atelier's tools in its own isolated store. Every model draws the same ten tasks from identical frozen briefs (showcase/tasks/*.txt). The Anthropic models run in headless Claude Code (claude -p) with customizations and MCP servers disabled and only the Bash, Read, Write, Edit, Glob, and Grep tools available; the OpenAI models run in Codex; the Google models run in headless Antigravity CLI (agy --print) with slash commands disabled and no MCP servers or plugins installed. Eleven models run at xhigh reasoning effort; Gemini 4 Carbon runs at high, the highest effort level available for Carbon. For Claude Code, xhigh is the level requested on the command line, and each assistant turn was checked for the requested model. For Codex, each session turn was checked for the requested model and reasoning effort. For Antigravity CLI, reasoning effort is selected via the model identifier and --effort flag, and each session init event was checked for the requested model. A CLI wrapper records every Atelier call, including failed calls and excluding harness export and verification. Tokens are cumulative input plus output from the session’s reported usage, including cached input and, for Claude Code, cache writes. The manifest also records the separate token-usage fields. Durations are omitted: agents ran concurrently, so wall-clock is queueing, not work. Interrupted sessions were resumed with their original stores and artwork. This includes GPT-6.2 Sol’s torch, GPT-6.2 Astra’s slash and torch, and eight Gemini 4 Carbon sessions (alien, ball, beam, car, cat, explosion, person, and potion) paused by a five-hour quota limit; Antigravity CLI preserves cumulative token usage across resumed sessions. Five Claude Code sessions (sonnet-5-xhigh/potion, sonnet-5-xhigh/slash, opus-4.8-xhigh/slash, opus-5-xhigh/person, opus-5-xhigh/potion) were killed by a host restart before reporting usage; their input tokens are summed from per-message usage and their output tokens cover only the resumed invocation, so those totals slightly undercount. The same restart corrupted a few bytes of the sonnet-5-xhigh/potion call log, so its call count may be short by one. The Claude recipes were later re-recorded, first using newer tool features (cropped grids, replace mode, frame ranges, and hex colours) and then as the exact call log, one JSON line per call. Each still rebuilds its GIF byte for byte, but a recipe can hold fewer calls than the count recorded for its run.",
-  "server": "The 20 Gemini 4 Neon and Carbon runs used the same atelier 0.2.0 binary (27-tool surface, built at a3ddd6d6b75ddbad6118f464b77e476430045790) with agy 1.5.22. The 20 GPT-6.2 Sol and Astra runs used that repository build with codex-cli 0.170.0. The 80 Anthropic runs used one binary built from the repository at ac90b5d6f096876776da670e7cd868c40012d354 (reported version 0.1.0, 26-tool surface) with Claude Code 2.1.295 or 2.1.296. Every run used isolated CLI dispatch with one store per task.",
-  "verified": "Every GIF has 10 frames at 100 ms each and a transparent background. The canvas is 32×32 (48×48 for beam) at scale 4, within the requested colour limits. CI replays all 120 committed recipes through the repository build and requires the exported GIFs to match byte for byte.",
+  "method": "One fresh agent session per task drives Atelier, loading the atelier-sprite skill and working only through Atelier's tools in its own isolated store. Every model draws the same ten tasks from identical frozen briefs (showcase/tasks/*.txt). The Anthropic models run in headless Claude Code (claude -p) with customizations and MCP servers disabled and only the Bash, Read, Write, Edit, Glob, and Grep tools available; the OpenAI models run in Codex; the Google models run in headless Antigravity CLI (agy --print) with slash commands disabled and no MCP servers or plugins installed. Twelve models run at xhigh reasoning effort. Gemini 4 Carbon runs at high, the highest effort level available for Carbon. For Claude Code, xhigh is the level requested on the command line, and each assistant turn was checked for the requested model. For Codex, each session turn was checked for the requested model and reasoning effort. For Antigravity CLI, reasoning effort is selected via the model identifier and --effort flag, and each session init event was checked for the requested model. A CLI wrapper records every Atelier call, including failed calls and excluding harness export and verification. Tokens are cumulative input plus output from the session’s reported usage, including cached input and, for Claude Code, cache writes. The manifest also records the separate token-usage fields. Durations are omitted: agents ran concurrently, so wall-clock is queueing, not work. Interrupted sessions were resumed with their original stores and artwork. This includes GPT-6.2 Sol’s torch, GPT-6.2 Astra’s slash and torch, and eight Gemini 4 Carbon sessions (alien, ball, beam, car, cat, explosion, person, and potion) paused by a five-hour quota limit; Antigravity CLI preserves cumulative token usage across resumed sessions. Five Claude Code sessions (sonnet-5-xhigh/potion, sonnet-5-xhigh/slash, opus-4.8-xhigh/slash, opus-5-xhigh/person, opus-5-xhigh/potion) were killed by a host restart before reporting usage; their input tokens are summed from per-message usage and their output tokens cover only the resumed invocation, so those totals slightly undercount. The same restart corrupted a few bytes of the sonnet-5-xhigh/potion call log, so its call count may be short by one. The Claude recipes were later re-recorded, first using newer tool features (cropped grids, replace mode, frame ranges, and hex colours) and then as the exact call log, one JSON line per call. Each still rebuilds its GIF byte for byte, but a recipe can hold fewer calls than the count recorded for its run.",
+  "server": "The 10 GPT-6.3 Astra runs used atelier 0.3.0 built locally at e46f4f369b5818d12f24c60359897f87f421443b with codex-cli 0.177.1. The 20 Gemini 4 Neon and Carbon runs used the same atelier 0.2.0 binary (27-tool surface, built at a3ddd6d6b75ddbad6118f464b77e476430045790) with agy 1.5.22. The 20 GPT-6.2 Sol and Astra runs used that repository build with codex-cli 0.170.0. The 80 Anthropic runs used one binary built from the repository at ac90b5d6f096876776da670e7cd868c40012d354 (reported version 0.1.0, 26-tool surface) with Claude Code 2.1.295 or 2.1.296. Every run used isolated CLI dispatch with one store per task.",
+  "verified": "Every GIF has 10 frames at 100 ms each and a transparent background. The canvas is 32×32 (48×48 for beam) at scale 4, within the requested colour limits. CI replays all 130 committed recipes through the repository build and requires the exported GIFs to match byte for byte.",
   "tasks": [
     "alien",
     "ball",
@@ -26,7 +26,8 @@
     "sonnet-5.5-xhigh",
     "haiku-5.5-xhigh",
     "gemini-4-neon-xhigh",
-    "gemini-4-carbon-high"
+    "gemini-4-carbon-high",
+    "gpt-6.3-astra-xhigh"
   ],
   "runs": [
     {
@@ -2548,6 +2549,216 @@
       },
       "model_id": "gemini-4-carbon-high",
       "reasoning_effort": "high"
+    },
+    {
+      "task": "alien",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/alien.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/alien.recipe",
+      "frames": 10,
+      "tool_calls": 67,
+      "looks": 19,
+      "tokens": 1496849,
+      "token_usage": {
+        "input_tokens": 1482387,
+        "cached_input_tokens": 1399168,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 14462,
+        "reasoning_output_tokens": 9146,
+        "total_tokens": 1496849
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "ball",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/ball.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/ball.recipe",
+      "frames": 10,
+      "tool_calls": 55,
+      "looks": 18,
+      "tokens": 913573,
+      "token_usage": {
+        "input_tokens": 904423,
+        "cached_input_tokens": 865280,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 9150,
+        "reasoning_output_tokens": 3973,
+        "total_tokens": 913573
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "beam",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/beam.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/beam.recipe",
+      "frames": 10,
+      "tool_calls": 246,
+      "looks": 83,
+      "tokens": 4313939,
+      "token_usage": {
+        "input_tokens": 4289078,
+        "cached_input_tokens": 4201984,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 24861,
+        "reasoning_output_tokens": 7405,
+        "total_tokens": 4313939
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "car",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/car.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/car.recipe",
+      "frames": 10,
+      "tool_calls": 88,
+      "looks": 24,
+      "tokens": 1405816,
+      "token_usage": {
+        "input_tokens": 1390856,
+        "cached_input_tokens": 1349632,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 14960,
+        "reasoning_output_tokens": 8786,
+        "total_tokens": 1405816
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "cat",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/cat.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/cat.recipe",
+      "frames": 10,
+      "tool_calls": 180,
+      "looks": 47,
+      "tokens": 3973622,
+      "token_usage": {
+        "input_tokens": 3952832,
+        "cached_input_tokens": 3888128,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 20790,
+        "reasoning_output_tokens": 9808,
+        "total_tokens": 3973622
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "explosion",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/explosion.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/explosion.recipe",
+      "frames": 10,
+      "tool_calls": 237,
+      "looks": 53,
+      "tokens": 2313846,
+      "token_usage": {
+        "input_tokens": 2292609,
+        "cached_input_tokens": 2226816,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 21237,
+        "reasoning_output_tokens": 6335,
+        "total_tokens": 2313846
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "person",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/person.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/person.recipe",
+      "frames": 10,
+      "tool_calls": 348,
+      "looks": 92,
+      "tokens": 3726739,
+      "token_usage": {
+        "input_tokens": 3705238,
+        "cached_input_tokens": 3632000,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 21501,
+        "reasoning_output_tokens": 10080,
+        "total_tokens": 3726739
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "potion",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/potion.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/potion.recipe",
+      "frames": 10,
+      "tool_calls": 203,
+      "looks": 58,
+      "tokens": 3488006,
+      "token_usage": {
+        "input_tokens": 3467796,
+        "cached_input_tokens": 3403136,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 20210,
+        "reasoning_output_tokens": 9846,
+        "total_tokens": 3488006
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "slash",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/slash.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/slash.recipe",
+      "frames": 10,
+      "tool_calls": 158,
+      "looks": 51,
+      "tokens": 2696775,
+      "token_usage": {
+        "input_tokens": 2679185,
+        "cached_input_tokens": 2621568,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 17590,
+        "reasoning_output_tokens": 7543,
+        "total_tokens": 2696775
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
+    },
+    {
+      "task": "torch",
+      "model": "gpt-6.3-astra-xhigh",
+      "vendor": "OpenAI",
+      "gif": "gifs/gpt-6.3-astra-xhigh/torch.gif",
+      "replay": "replays/gpt-6.3-astra-xhigh/torch.recipe",
+      "frames": 10,
+      "tool_calls": 145,
+      "looks": 29,
+      "tokens": 2606184,
+      "token_usage": {
+        "input_tokens": 2586675,
+        "cached_input_tokens": 2482560,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 19509,
+        "reasoning_output_tokens": 9171,
+        "total_tokens": 2606184
+      },
+      "model_id": "gpt-6.3-astra",
+      "reasoning_effort": "xhigh"
     }
   ]
 }
