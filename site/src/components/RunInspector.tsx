@@ -1,3 +1,4 @@
+import { remixURL, testedVersion } from '../lib/remix.ts';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { asset, briefs, data, models } from '../data.ts';
 import { canvasSize, number, title } from '../lib/comparison.ts';
@@ -60,7 +61,7 @@ export function RunInspector({
             <Placard model={model} />
             <p className="medium">
               Pixels on transparent ground · {canvasSize(run.task)} × {canvasSize(run.task)} px ·{' '}
-              {run.frames} frames at 10 fps
+              {run.frames} frames at 10 fps · Replay tested from v{testedVersion(run)}
             </p>
             <blockquote>{briefs[run.task]}</blockquote>
             <dl className="run-metrics">
@@ -105,12 +106,14 @@ export function RunInspector({
                 </button>
               </div>
             )}
-            <code>{model.id}</code>
+            <a className="button button-primary" href={remixURL(run)}>
+              Remix
+            </a>
             <a className="button" href={asset(run.gif)} download>
               <Download size={14} aria-hidden="true" />
               GIF
             </a>
-            <a className="button button-primary" href={asset(run.replay)} download>
+            <a className="button" href={asset(run.replay)} download>
               <Download size={14} aria-hidden="true" />
               Recipe
             </a>

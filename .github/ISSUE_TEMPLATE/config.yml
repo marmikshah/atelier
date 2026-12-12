@@ -3,3 +3,12 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/marmikshah/atelier/security/advisories/new
     about: Please report security issues privately, not as a public issue.
+  - name: Show and tell
+    url: https://github.com/marmikshah/atelier/discussions/categories/show-and-tell
+    about: Share a sprite, animation or recipe with the community.
+  - name: Questions and setup help
+    url: https://github.com/marmikshah/atelier/discussions/categories/q-a
+    about: Ask about installing Atelier or editing your artwork.
+  - name: Suggest an improvement
+    url: https://github.com/marmikshah/atelier/discussions/categories/ideas
+    about: Describe what you tried and what could be easier.

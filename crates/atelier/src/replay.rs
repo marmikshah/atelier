@@ -25,7 +25,7 @@ use atelier_studio::{
 use rmcp::model::CallToolResult;
 
 /// One-line usage banner, shared by the `--help` path and the arg-error paths.
-const USAGE: &str = "usage: atelier replay <file.recipe | file.adsl | doc-id> [--show [--color auto|always|never] | --export FILE.gif [--scale N]] [--home DIR]";
+const USAGE: &str = "usage: atelier replay <file.recipe | file.adsl | doc-id> [--show [--color auto|always|never] | --export FILE.gif [--scale N]] [--verbose | --json] [--home DIR]";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ColorChoice {
@@ -55,6 +55,7 @@ impl ColorChoice {
     }
 }
 
+#[derive(Clone, Copy)]
 struct GifExport<'a> {
     path: &'a str,
     scale: Option<u32>,
@@ -136,6 +137,8 @@ pub fn run(args: &[String]) -> i32 {
     let mut path: Option<&str> = None;
     let mut home = None;
     let mut show = false;
+    let mut verbose = false;
+    let mut as_json = false;
     let mut color = ColorChoice::Auto;
     let mut export_path = None;
     let mut scale = None;
@@ -147,6 +150,15 @@ pub fn run(args: &[String]) -> i32 {
                     eprintln!("replay: {error}");
                     return 2;
                 }
+                i += 1;
+            }
+            "--json" | "--verbose" => {
+                if as_json || verbose {
+                    eprintln!("replay: choose --verbose or --json once");
+                    return 2;
+                }
+                as_json = args[i] == "--json";
+                verbose = !as_json;
                 i += 1;
             }
             "--export" => {
@@ -224,6 +236,10 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("replay: --scale requires --export");
         return 2;
     }
+    if show && (verbose || as_json) {
+        eprintln!("replay: --show already selects annotated output");
+        return 2;
+    }
     if show && export_path.is_some() {
         eprintln!("replay: choose --show or --export");
         return 2;
@@ -274,7 +290,15 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("replay: ignored an incomplete final journal line");
     }
     let export = export_path.map(|path| GifExport { path, scale });
-    match drive_with_color(recipe, home.as_deref(), show, color.use_ansi(), export) {
+    match drive_with_color(
+        recipe,
+        home.as_deref(),
+        show,
+        color.use_ansi(),
+        export,
+        verbose,
+        as_json,
+    ) {
         Ok(()) => 0,
         Err(e) => {
             eprintln!("replay: {e}");
@@ -291,7 +315,7 @@ fn drive(
     show: bool,
     export: Option<GifExport<'_>>,
 ) -> Result<(), String> {
-    drive_with_color(recipe, home, show, true, export)
+    drive_with_color(recipe, home, show, true, export, false, false)
 }
 
 fn drive_with_color(
@@ -300,6 +324,8 @@ fn drive_with_color(
     show: bool,
     ansi: bool,
     export: Option<GifExport<'_>>,
+    verbose: bool,
+    as_json: bool,
 ) -> Result<(), String> {
     if show {
         return show_session(&recipe, ansi);
@@ -310,7 +336,19 @@ fn drive_with_color(
         Some(dir) => Studio::with_home(dir.into()),
         None => Studio::new(),
     };
-    run_atomic_session(&recipe, &studio, export).map(|_| ())
+    let id = publish(&recipe, &studio, export, verbose)?;
+    if as_json {
+        println!(
+            "{}",
+            json!({"doc_id":id,"steps":recipe.entries.len(),"export":export.map(|e|e.path)})
+        );
+    } else {
+        eprintln!("Replayed {} steps · {id}", recipe.entries.len());
+        if let Some(file) = export {
+            eprintln!("Exported {}", file.path);
+        }
+    }
+    Ok(())
 }
 
 /// `--show`: replay in a private generation that is never published, printing
@@ -322,7 +360,7 @@ fn show_session(recipe: &ParsedJournal, ansi: bool) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let studio = Studio::with_home(temporary.path().to_owned());
     let transaction = studio.begin_transaction(None)?;
-    match run_session(recipe, &transaction, Some(ansi)) {
+    match run_session(recipe, &transaction, Some(ansi), false) {
         // The reader closed the pager or pipe: stop without complaint.
         Err(error) if error == OUTPUT_CLOSED => return Ok(()),
         other => other?,
@@ -338,15 +376,29 @@ fn show_session(recipe: &ParsedJournal, ansi: bool) -> Result<(), String> {
 ///
 /// The outer store lock protects transaction cleanup and the final publication
 /// from other processes, including export of the newly minted document.
+pub(crate) fn restore(recipe: &ParsedJournal, studio: &Studio) -> Result<String, String> {
+    publish(recipe, studio, None, false)
+}
+
+#[cfg(test)]
 fn run_atomic_session(
     recipe: &ParsedJournal,
     studio: &Studio,
     export: Option<GifExport<'_>>,
 ) -> Result<String, String> {
+    publish(recipe, studio, export, false)
+}
+
+fn publish(
+    recipe: &ParsedJournal,
+    studio: &Studio,
+    export: Option<GifExport<'_>>,
+    verbose: bool,
+) -> Result<String, String> {
     let _store_lock = studio.lock_store_exclusive()?;
     studio.cleanup_stale_transactions()?;
     let transaction = studio.begin_transaction(None)?;
-    let minted = run_session(recipe, &transaction, None)
+    let minted = run_session(recipe, &transaction, None, verbose)
         .map_err(|error| format!("{error}; no replayed document was published"))?;
 
     let commit = transaction
@@ -358,10 +410,7 @@ fn run_atomic_session(
             eprintln!("replay: warning: {warning}");
         }
     }
-    eprintln!(
-        "replay: {} step(s) committed atomically",
-        recipe.entries.len()
-    );
+
     if let Some(GifExport { path, scale }) = export {
         studio
             .doc_export(
@@ -377,7 +426,6 @@ fn run_atomic_session(
             .map_err(|error| {
                 format!("document {minted} was saved, GIF export to '{path}' failed: {error}")
             })?;
-        eprintln!("replay: exported {path}");
     }
     Ok(minted)
 }
@@ -392,8 +440,9 @@ fn run_session(
     recipe: &ParsedJournal,
     stage: &StoreTransaction,
     show_ansi: Option<bool>,
+    verbose: bool,
 ) -> Result<String, String> {
-    if show_ansi.is_none() {
+    if verbose {
         eprintln!("== replaying journal");
     }
 
@@ -422,27 +471,28 @@ fn run_session(
             // unknown tools. A recipe is a narrative, so the first failed step
             // ends the run.
             Err(e) => {
-                print_step(idx, step, &format!("ERROR {e}"));
+                if verbose {
+                    print_step(idx, step, &format!("ERROR {e}"));
+                }
                 return Err(format!("step {} ({}) failed: {e}", idx + 1, step.tool));
             }
         };
         // atelier tools surface their own errors as a {"error": ...} text
         // payload with isError set; treat that as a failed step too.
         let is_error = server::is_error_result(&result);
-        let summary = summarize(&result);
         if let Some(ansi) = show_ansi
             && !is_error
         {
             if !emit(&shown_step_colored(&session, idx, step, &result, ansi)) {
                 return Err(OUTPUT_CLOSED.into());
             }
-        } else {
-            print_step(idx, step, &summary);
+        } else if verbose {
+            print_step(idx, step, &summarize(&result));
         }
         if is_error {
             let detail = server::result_json(&result)
                 .and_then(|payload| payload["error"].as_str().map(str::to_owned))
-                .unwrap_or(summary);
+                .unwrap_or_else(|| summarize(&result));
             return Err(format!("step {} ({}) failed: {detail}", idx + 1, step.tool));
         }
 
@@ -455,7 +505,7 @@ fn run_session(
                     idx + 1
                 ));
             };
-            if recorded != minted && show_ansi.is_none() {
+            if recorded != minted && verbose {
                 eprintln!("replay: '{recorded}' rebuilds as '{minted}'");
             }
             identity = Some((recorded, minted));

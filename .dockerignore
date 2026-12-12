@@ -6,3 +6,6 @@
 !LICENSE
 !crates/
 !crates/**
+
+!showcase/replays/opus-5.5-xhigh/*.recipe
+!showcase/projects/the-saffron-line/the-saffron-line.json

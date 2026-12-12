@@ -68,7 +68,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     cmd="${{COMP_WORDS[1]:-}}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "demo new list preview export doctor call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
         return 0
     fi
 
@@ -87,7 +87,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             if [[ "$prev" == "--color" ]]; then
                 COMPREPLY=( $(compgen -W "auto always never" -- "$cur") )
             else
-                COMPREPLY=( $(compgen -f -W "--show --export --scale --home --color --help" -- "$cur") )
+                COMPREPLY=( $(compgen -f -W "--show --export --scale --home --color --verbose --json --help" -- "$cur") )
             fi
             ;;
         library)
@@ -146,6 +146,12 @@ complete -F _atelier atelier
 _atelier() {{
     local -a commands tools agents skills
     commands=(
+        'demo:Make a bundled animation'
+        'new:Create a document'
+        'list:List documents'
+        'preview:Save a frame or watch live edits'
+        'export:Save a new copy'
+        'doctor:Check the selected store'
         'call:Run one tool call in-process'
         'apply:Commit a JSON editing pass'
         'replay:Replay a recipe, A-DSL file, or document journal'
@@ -222,7 +228,7 @@ _atelier "$@"
         "fish" => {
             let mut out = String::from(
                 "complete -c atelier -f\n\
-                 complete -c atelier -n '__fish_use_subcommand' -a 'call apply replay dsl library init tools skills connect install status uninstall completions'\n",
+                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor call apply replay dsl library init tools skills connect install status uninstall completions'\n",
             );
             for tool in ToolName::ALL {
                 out.push_str(&format!(

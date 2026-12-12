@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Atelier · Live preview</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 1100px;
+      padding: 5vw;
+      background: #15181b;
+      color: #f7f5e8;
+      font:
+        16px/1.55 system-ui,
+        sans-serif;
+    }
+    header,
+    nav {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+    }
+    strong {
+      font:
+        700 15px ui-monospace,
+        monospace;
+      letter-spacing: 0.1em;
+      color: #ffd987;
+    }
+    h1 {
+      font-size: clamp(24px, 5vw, 44px);
+      margin: 18px 0 0;
+      letter-spacing: -0.04em;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 1.5em 0 0.5em;
+    }
+    h2:first-of-type {
+      margin-top: 0;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(200px, 28%);
+      gap: 32px;
+      margin-top: 24px;
+    }
+    figure {
+      margin: 0;
+      display: grid;
+      place-items: center;
+      height: min(60vh, 550px);
+      background: repeating-conic-gradient(#262b30 0 25%, #2d333a 0 50%) 0/24px
+        24px;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    img {
+      height: 100%;
+      width: 100%;
+      object-fit: contain;
+      image-rendering: pixelated;
+      min-height: 0;
+      padding: 6%;
+    }
+    nav {
+      margin: 18px 0;
+    }
+    input {
+      flex: 1;
+      min-width: 72px;
+      accent-color: #ffd987;
+    }
+    button {
+      cursor: pointer;
+      border: 1px solid #666b75;
+      border-radius: 7px;
+      font: inherit;
+      color: inherit;
+      background: #24282d;
+      padding: 6px 14px;
+    }
+    button[aria-pressed="true"] {
+      background: #ffd987;
+      color: #171b1e;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    small,
+    ul,
+    ol {
+      font:
+        14px/1.7 ui-monospace,
+        monospace;
+      color: #c8ccd0;
+      overflow-wrap: anywhere;
+    }
+    ul,
+    ol {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    #colors {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    i {
+      display: block;
+      width: 24px;
+      height: 24px;
+      border-radius: 4px;
+      box-shadow: inset 0 0 0 1px #ffffff35;
+    }
+    @media (max-width: 660px) {
+      main {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+      figure {
+        height: 66vw;
+      }
+    }
+  </style>
+  <header>
+    <strong>ATELIER / LIVE PREVIEW</strong
+    ><small id="status" role="status">Connecting…</small>
+  </header>
+  <h1 id="title">Artwork</h1>
+  <small id="size"></small>
+  <main>
+    <section>
+      <figure><img id="art" alt="Current animation frame" /></figure>
+      <nav>
+        <button id="play">Pause</button
+        ><input
+          aria-label="Frame"
+          type="range"
+          min="0"
+          value="0"
+          id="frame"
+        /><output id="count"></output
+        ><button id="compare" disabled aria-pressed="false">
+          Previous edit
+        </button>
+      </nav>
+    </section>
+    <aside>
+      <h2>Layers</h2>
+      <ul id="layers"></ul>
+      <h2>Palette</h2>
+      <div id="colors"></div>
+      <h2>Recent edits</h2>
+      <ol id="edits"></ol>
+    </aside>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id);
+    let current,
+      previous,
+      tag,
+      index = 0,
+      timer,
+      before = false,
+      playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function draw() {
+      clearTimeout(timer);
+      const d = before ? previous : current;
+      if (!d) return;
+      index %= d.frames.length;
+      el("art").src = "data:image/png;base64," + d.images[index];
+      el("frame").value = index;
+      el("count").textContent = index + 1 + " / " + d.frames.length;
+      el("play").textContent = playing ? "Pause" : "Play";
+      if (playing && d.frames.length > 1)
+        timer = setTimeout(
+          () => {
+            index++;
+            draw();
+          },
+          Math.max(16, d.frames[index].duration_ms),
+        );
+    }
+    function list(id, values) {
+      el(id).replaceChildren(
+        ...values.map((s) => {
+          const node = document.createElement("li");
+          node.textContent = s;
+          return node;
+        }),
+      );
+    }
+    function show() {
+      const d = before ? previous : current;
+      el("title").textContent = d.name;
+      el("size").textContent =
+        d.w + " × " + d.h + " px · revision " + d.revision;
+      el("frame").max = d.frames.length - 1;
+      el("compare").disabled = !previous;
+      el("compare").setAttribute("aria-pressed", String(before));
+      el("compare").textContent = before ? "Latest edit" : "Previous edit";
+      list(
+        "layers",
+        d.layers
+          .slice()
+          .reverse()
+          .map((l) => (l.visible ? "● " : "○ ") + l.name),
+      );
+      list("edits", d.history);
+      el("colors").replaceChildren(
+        ...d.palette.map((c) => {
+          const b = document.createElement("i");
+          b.title =
+            "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+          b.style.background = b.title;
+          return b;
+        }),
+      );
+      draw();
+    }
+    el("play").onclick = () => {
+      playing = !playing;
+      draw();
+    };
+    el("frame").oninput = (e) => {
+      index = Number(e.target.value);
+      playing = false;
+      draw();
+    };
+    el("compare").onclick = () => {
+      before = !before;
+      show();
+    };
+    async function poll() {
+      try {
+        const res = await fetch("state", {
+          headers: tag ? { "If-None-Match": tag } : {},
+        });
+        if (res.status !== 304) {
+          if (!res.ok) throw Error((await res.text()) || "Waiting for viewer");
+          const next = await res.json();
+          previous = current;
+          current = next;
+          before = false;
+          tag = res.headers.get("etag");
+          show();
+        }
+        el("status").textContent = "● Connected · read only";
+      } catch (e) {
+        el("status").textContent = e.message;
+      }
+      setTimeout(poll, document.hidden ? 5000 : 900);
+    }
+    poll();
+  </script>
+</html>

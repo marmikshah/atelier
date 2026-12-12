@@ -13,7 +13,13 @@ publish.workspace = true
 name = "atelier"
 path = "src/main.rs"
 
+[features]
+default = ["research"]
+research = ["atelier-studio/research"]
+
 [dependencies]
+axum.workspace = true
+uuid.workspace = true
 tempfile.workspace = true
 atelier-mcp.workspace = true
 atelier-studio.workspace = true

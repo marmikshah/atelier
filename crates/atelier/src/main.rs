@@ -56,12 +56,23 @@ mod dsl;
 mod fsutil;
 mod init;
 mod library;
+mod quick;
 mod replay;
 mod service;
 mod skills;
 mod uninstall;
+mod watch;
 
 const HELP: &str = "atelier — offline, headless pixel-art editing through a CLI and MCP server.
+
+START HERE:
+    atelier demo [cat|torch|potion|train] [--palette blue-fire|autumn]
+    atelier new NAME [--size 32]       create a square document
+    atelier list                       show documents, names and IDs
+    atelier preview [NAME] [--watch]   save a PNG or follow live edits in a browser
+    atelier export NAME FILE           .gif, .png, .apng, .aseprite, .recipe or .atelierpack
+    atelier doctor                     check the selected store and bundled examples
+    These commands also accept --home DIR and --json (except live watch).
 
 USAGE:
     atelier                       run the MCP server over stdio (for clients that spawn it)
@@ -94,7 +105,7 @@ USAGE:
             [--show [--color auto|always|never]]
                                   save nothing; print each step with its layer name
                                   and the pixels it changed
-            [--export FILE.gif [--scale N]]
+            [--export FILE.gif [--scale N]] [--verbose|--json]
                                   save the rebuilt animation at 1–16× scale (default 4×)
             [--home DIR]          run against an isolated ATELIER_HOME
     atelier apply <pass.json> | --stdin
@@ -191,6 +202,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Remove the registrations, daemon, installed skills, and this binary.
         Some("uninstall") => std::process::exit(uninstall::run(&args[2..])),
         // Inspect / prune the document store.
+        Some(cmd @ ("demo" | "new" | "preview" | "export" | "doctor")) => {
+            std::process::exit(quick::run(cmd, &args[2..]).await)
+        }
+        Some("list") => std::process::exit(library::run_list(&args[2..])),
         Some("library") => std::process::exit(library::run(&args[2..]).await),
         // The CLI front door: one tool call, in-process, through dispatch.
         Some("call") => std::process::exit(call::run(&args[2..], false).await),

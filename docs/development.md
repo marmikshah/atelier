@@ -64,6 +64,10 @@ cargo install --locked --path crates/atelier
 cargo doc --locked --no-deps --open
 ```
 
+### Optional research tools
+
+The standard CLI includes the full [Atelier-VL workflow](atelier-vl.md). Run `cargo build --locked -p atelier --no-default-features` for the editor without the research-only decompiler, scoring and corruption commands. A-DSL encoding, decoding and replay remain available. Rust library users opt into `atelier-studio/research` explicitly.
+
 ## Work on the website
 
 The website uses Node.js 24 or newer. Its build uses Python 3 to check the gallery data.
@@ -74,7 +78,7 @@ npm --prefix site run dev
 ```
 
 The dev command prepares the artwork and starts Vite with hot reload. Open
-`/` for the editor homepage, `/gallery.html` for comparisons, and `/guide.html` for the
+`/` for the editor homepage, `/gallery.html` for comparisons, `/remix.html` for layered editing, and `/guide.html` for the
 first guide. Run these checks before submitting site changes.
 
 ```sh
@@ -94,6 +98,18 @@ GitHub and the site. The [guide layout](../site/scripts/guide-pages.tsx) generat
 `site/guide.html` and the pages under `site/guides/`, including `guides/development.html`.
 Each guide works with JavaScript disabled. Project assets open their original
 files, and code links open on GitHub.
+
+### Update the remix gallery
+
+When gallery recipes change, rebuild the static, indexed layers from the repository root. Only this regeneration step needs Pillow. The site checks the source hashes on every build check.
+
+```sh
+cargo build --locked --release -p atelier
+uv run --with 'pillow>=12.1' tools/remix.py
+npm --prefix site run check
+```
+
+Commit the updated files in `site/public/remix/` with the recipes. The gallery format supports six opaque colours plus transparency and normal, visible layers. Browser recipes preserve layers, pixels and timing as editable grids. The original recipes and their full operation history remain available in the gallery.
 
 ## Understand and reproduce the showcase
 
@@ -158,13 +174,13 @@ Actions page on `master`. The run:
 3. Builds the native binaries for macOS and Linux on x86-64 and arm64
    ([binaries.yml](../.github/workflows/binaries.yml)), installing,
    using, and uninstalling each through [install.sh](../install.sh) on its
-   own platform and on fresh Ubuntu images.
-4. Builds and smoke-tests the linux/amd64 image. The prepare job saves its OCI
+   own platform and on fresh Ubuntu images. It also tests the Windows x64 ZIP with [install.ps1](../install.ps1).
+4. Runs the quick start and full gallery against the packaged Linux x64 binary. Builds and smoke-tests the linux/amd64 image. The prepare job saves its OCI
    archive, binary distributions, installer and checksums as one Actions artifact.
 5. Publishes the versioned image, verifies the downloadable assets in a draft
    GitHub Release, publishes the release and then updates the container's
    `latest` tag to the same digest.
-6. Publishes `server.json` to the MCP Registry.
+6. Downloads the public installers and archives and checks them against the frozen manifest. In parallel, publishes `server.json` to the MCP Registry.
 
 If publication stops partway, use **Re-run failed jobs** on the original run
 while its commit is still the head of `master`. The publisher reuses the

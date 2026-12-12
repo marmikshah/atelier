@@ -22,6 +22,8 @@ FROM rust:1.100.1-alpine3.22 AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml LICENSE ./
 COPY crates/ crates/
+COPY showcase/replays/opus-5.5-xhigh/ showcase/replays/opus-5.5-xhigh/
+COPY showcase/projects/the-saffron-line/the-saffron-line.json showcase/projects/the-saffron-line/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     cargo build --release --locked -p atelier

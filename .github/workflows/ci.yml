@@ -40,6 +40,9 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
       - run: tools/check.sh
+      - name: Check the editor without research tools
+        if: matrix.os == 'ubuntu-24.04'
+        run: cargo check --locked -p atelier --no-default-features
       - name: Build the release binary
         run: cargo build --release --locked -p atelier
       - name: Test showcase tooling against the built editor

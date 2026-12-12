@@ -1,3 +1,4 @@
+#![cfg(feature = "research")]
 //! End-to-end CLI tests for `atelier dsl` (`encode`, `decode`, `score`,
 //! `decompile`, `corrupt`) and `atelier replay <file.adsl>`.
 

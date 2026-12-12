@@ -16,7 +16,7 @@ const cats = [
 const installMethods = [
   {
     id: 'docker',
-    label: 'Docker (Recommended)',
+    label: 'Docker',
     aria: 'Pull the official Atelier Docker image',
     command: 'docker pull ghcr.io/marmikshah/atelier:latest',
   },
@@ -28,6 +28,12 @@ const installMethods = [
       'curl -fsSL https://github.com/marmikshah/atelier/releases/latest/download/install.sh | sh',
   },
   {
+    id: 'windows',
+    label: 'Windows',
+    aria: 'Install Atelier in PowerShell',
+    command: 'irm https://github.com/marmikshah/atelier/releases/latest/download/install.ps1 | iex',
+  },
+  {
     id: 'cargo',
     label: 'Cargo',
     aria: 'Install Atelier from source with Cargo',
@@ -37,7 +43,7 @@ const installMethods = [
 
 export default function Home() {
   const [playing, setPlaying] = useState(false);
-  const [methodId, setMethodId] = useState<(typeof installMethods)[number]['id']>('docker');
+  const [methodId, setMethodId] = useState<(typeof installMethods)[number]['id']>('shell');
   const [copied, setCopied] = useState(false);
   const installInput = useRef<HTMLInputElement>(null);
   const activeInstall = installMethods.find((m) => m.id === methodId) ?? installMethods[0];
@@ -109,11 +115,11 @@ export default function Home() {
               </div>
             </div>
             <div className="intro-actions">
-              <a className="action" href={guideURL('getting-started')}>
-                Draw your first sprite <ArrowRight size={18} aria-hidden="true" />
+              <a className="action" href="./remix.html">
+                Remix a sprite <ArrowRight size={18} aria-hidden="true" />
               </a>
-              <a className="quiet-link" href="./gallery.html">
-                Explore the gallery <ArrowUpRight size={16} aria-hidden="true" />
+              <a className="quiet-link" href={guideURL('getting-started')}>
+                Try atelier demo <ArrowUpRight size={16} aria-hidden="true" />
               </a>
             </div>
           </div>
@@ -192,8 +198,24 @@ export default function Home() {
         </section>
 
         <section className="contributor-section" aria-labelledby="contributor-title">
-          <h2 id="contributor-title">Work on Atelier</h2>
+          <h2 id="contributor-title">Join the community</h2>
           <div className="resource-list">
+            <a href="https://github.com/marmikshah/atelier/discussions/categories/show-and-tell">
+              <BookOpen aria-hidden="true" />
+              <div>
+                <strong>Show and tell</strong>
+                <span>Share a remix or try the six-colour challenge.</span>
+              </div>
+              <ArrowUpRight aria-hidden="true" />
+            </a>
+            <a href={guideURL('running')}>
+              <Code2 aria-hidden="true" />
+              <div>
+                <strong>Connect an agent</strong>
+                <span>Set up MCP or use the CLI from a coding agent.</span>
+              </div>
+              <ArrowRight aria-hidden="true" />
+            </a>
             <a href={guideURL('contributing')}>
               <BookOpen aria-hidden="true" />
               <div>

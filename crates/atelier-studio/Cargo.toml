@@ -9,6 +9,10 @@ repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+research = []
+
 [dependencies]
 atelier-core.workspace = true
 crc32fast.workspace = true

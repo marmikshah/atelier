@@ -1,3 +1,4 @@
 *.gif binary
 *.png binary
 showcase/** linguist-documentation
+site/public/remix/** linguist-generated

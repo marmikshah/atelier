@@ -11,7 +11,7 @@
 | MCP over stdio | Have your client launch `atelier` (or Docker) | Clients that manage their own server process |
 | MCP over HTTP | Run `atelier --http` (or `docker compose up -d`), connect to `http://127.0.0.1:8765/mcp` | Clients connecting to a running server |
 
-All three use the same tools and document format. CLI calls run in-process and
+All interfaces use the same tools and document format. CLI calls run in-process and
 need no server. Running bare `atelier` in a terminal waits for MCP input; use
 `atelier --help` for interactive command help.
 
@@ -35,13 +35,11 @@ directory. Client configuration formats vary; many accept this shape:
 
 ## Apply an editing pass
 
-The v0.2.0 installer provides individual tool calls. Build the current checkout to run an editing pass.
 The [example pass](examples/spark.json) creates four frames and paints a spark
 one pixel farther right on each frame. From the repository root, run the following.
 
 ```sh
-cargo build --locked -p atelier
-./target/debug/atelier apply docs/examples/spark.json \
+atelier apply docs/examples/spark.json \
   --home target/spark-store --image-out target/spark-frames.png
 ```
 
@@ -61,21 +59,28 @@ iteration uses the arguments as written. Each following iteration adds
 
 The edits and their recipe entries commit together. An edit failure reports
 the zero-based `op_index` and `iteration` and rolls back the pass. The recipe
-contains the expanded edits and works with regular `atelier replay`. Use
-separate tool calls for inspections, checkpoints, reference files, and export.
+contains the expanded edits and works with regular `atelier replay`. Keep checkpoints, reference files and export in separate calls.
+
+To see the result immediately, add this top-level field next to `ops` in the example pass.
+
+```json
+"inspect": {"frame": 1, "compare": 0, "palette": true, "audit": "spacing"}
+```
+
+The result includes `inspection.grid`, a frame diff, palette counts and a spacing audit. Use `layer` to isolate a layer or `region: [x0, y0, x1, y1]` to crop the grid to at most 4,096 pixels. The other audit modes are `arc`, `timing` and `seam`. A failed inspection rolls back the pass. Combine it with `--image-out sheet.png` or MCP `"preview": true` to get the contact sheet in the same call.
 
 The Saffron Line uses repeats to move a train and its reflection across 48
 frames. Rebuild it from the repository root and compare your contact sheet
 with the [original artwork and editable inputs](../showcase/projects/the-saffron-line/README.md).
 
 ```sh
-./target/debug/atelier apply showcase/projects/the-saffron-line/the-saffron-line.json \
+atelier apply showcase/projects/the-saffron-line/the-saffron-line.json \
   --home target/saffron-store --image-out target/saffron-frames.png
 ```
 
 ### Compact MCP discovery
 
-With the checkout's CLI, run `./target/debug/atelier connect --compact` for Claude Code or Codex. For other clients,
+Run `atelier connect --compact` for Claude Code or Codex. For other clients,
 start stdio with `atelier --compact`, add `"args": ["--compact"]` to a stdio
 client registration, or run `atelier --http --compact`. The client receives
 seven tools for editing, inspecting, and exporting. Call `tool_help` with
@@ -111,7 +116,7 @@ copies. Use `--dir PATH` instead of `--for` to choose a custom destination.
 
 Store selection follows this order:
 
-1. `--home DIR` on commands that support it (`apply`, `call`, `library`, and `replay`).
+1. `--home DIR` on commands that support it (including the getting-started commands, `apply`, `call`, `library` and `replay`).
 2. The `ATELIER_HOME` environment variable.
 3. `./.atelier`, if it exists in the current working directory.
 4. `~/.atelier`.
@@ -162,7 +167,7 @@ replay` rebuilds the document from that file alone.
 {"name":"doc_new","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","height":32,"name":"potion-flask","width":32}}
 {"name":"doc_palette","arguments":{"colors":["#1a1630","#f0b07a","#5ad8f8"],"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","op":"set"}}
 {"name":"doc_layer","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","index":0,"name":"glass back","op":"rename"}}
-{"name":"doc_paint_grid","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","frame":0,"layer":3,"legend":{"C":"#5ad8f8","K":0},"rows":[".KKKKKK.","KCCCCCCK","KCCCCCCK",".KKKKKK."],"x":12,"y":2}}
+{"name":"doc_paint_grid","arguments":{"doc_id":"48080aae-72aa-4f03-94ec-70b69e2791b0","frame":0,"layer":0,"legend":{"C":"#5ad8f8","K":0},"rows":[".KKKKKK.","KCCCCCCK","KCCCCCCK",".KKKKKK."],"x":12,"y":2}}
 ```
 
 - Each line is one MCP `tools/call`: the tool `name` and its `arguments`,
@@ -173,8 +178,7 @@ replay` rebuilds the document from that file alone.
 - Blank lines and lines that start with `#` are ignored, so a recipe can carry
   notes.
 
-A recipe records calls, not pixels, so what it draws depends on how the tools
-behave. When a fix changes what a tool draws, the recipes that depend on it
+Each recipe depends on the behaviour of the tools it calls. When a fix changes what a tool draws, the recipes that depend on it
 are re-recorded rather than edited; the showcase's CI job replays every recipe
 and compares the result with the committed animation, so such a change cannot
 slip through unnoticed.
@@ -190,7 +194,9 @@ atelier replay torch.recipe --export torch.gif --scale 2
 ```
 
 `--scale` accepts integers from 1 to 16. Use `--scale 1` for native pixel
-dimensions or omit the flag for the gallery's 4× default.
+dimensions or omit the flag for the gallery's 4× default. To log every step,
+add `--verbose`. For a machine-readable summary with `doc_id`, `steps` and
+`export`, use `--json`.
 
 To see what a recipe draws without saving anything, add `--show`. Each step is
 printed with its layer name and the pixels it changed, in terminal colour:

@@ -239,6 +239,20 @@ fn matte(img: &RgbaImage, bg: LookBackground, scale: u32) -> RgbaImage {
 }
 
 impl Studio {
+    /// Flatten a bounded live preview. The caller holds the shared store lock.
+    pub fn preview_frames(&self, id: &str) -> Result<Vec<Vec<u8>>, String> {
+        let info = self.doc_info(id)?;
+        let count = info["frames"].as_array().ok_or("missing timeline")?.len();
+        let area = info["w"].as_u64().unwrap_or_default() * info["h"].as_u64().unwrap_or_default();
+        if count > 256 || area.saturating_mul(count as u64) > 4_194_304 {
+            return Err("live preview supports up to 256 frames and 4M pixels in total. Use preview without --watch to inspect the first frame.".into());
+        }
+        let (_, doc) = self.open(id)?;
+        (0..count)
+            .map(|f| encode_png(&doc.analysis_image(None, f)?))
+            .collect()
+    }
+
     // -- doc_look: the single SEE call -------------------------------------
 
     /// Flatten a frame (or an analysis-space view of it) to inline PNG bytes

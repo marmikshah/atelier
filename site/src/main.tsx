@@ -10,9 +10,11 @@ if (redirect) {
   window.location.replace(redirect);
 } else {
   const Page =
-    page === 'gallery'
-      ? lazy(() => import('./pages/Gallery.tsx'))
-      : lazy(() => import('./pages/Home.tsx'));
+    page === 'remix'
+      ? lazy(() => import('./pages/Remix.tsx'))
+      : page === 'gallery'
+        ? lazy(() => import('./pages/Gallery.tsx'))
+        : lazy(() => import('./pages/Home.tsx'));
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <Suspense

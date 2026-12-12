@@ -478,3 +478,20 @@
     display: none;
   }
 }
+@media (max-width: 420px) {
+  .site-nav {
+    gap: 0;
+    justify-content: space-between;
+    width: calc(100% - 22px);
+    font-size: 12px;
+  }
+  .site-brand {
+    margin-right: 0;
+  }
+  .site-brand img {
+    width: 65px;
+  }
+  .site-nav a:last-child svg {
+    display: none;
+  }
+}

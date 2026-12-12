@@ -15,7 +15,10 @@ timeline.
 - atelier runs **headless and without outbound services or telemetry**. It
   reads and writes image documents under `ATELIER_HOME` and can expose an MCP
   HTTP listener when requested.
-- The HTTP transport binds **loopback by default**. A non-loopback bind refuses
+- `atelier preview --watch` starts a separate, read-only viewer on a random
+  loopback port. Anyone with access to this machine and the printed URL can see
+  the selected artwork until the viewer stops. Keep that URL private.
+- The MCP HTTP transport binds **loopback by default**. A non-loopback bind refuses
   to start without `ATELIER_HTTP_TOKEN`; whenever the token is configured,
   every request must send `Authorization: Bearer <token>`. Use TLS at a reverse
   proxy before sending the bearer token across an untrusted network.
