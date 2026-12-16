@@ -1,0 +1,13 @@
+{
+  "name": "Atelier A-DSL",
+  "scopeName": "source.adsl",
+  "patterns": [
+    { "name": "comment.line.number-sign.adsl", "match": "^\\s*#.*$" },
+    { "name": "keyword.control.adsl", "match": "^\\s*(?:@id|[a-z_]+)\\b" },
+    { "name": "constant.other.color.adsl", "match": "#[0-9A-Fa-f]{6}(?:[0-9A-Fa-f]{2})?\\b" },
+    { "name": "variable.language.adsl", "match": "\\b[LF]\\d+\\b|@-?\\d+,-?\\d+" },
+    { "name": "variable.parameter.adsl", "match": "\\b[a-z_]+(?==)" },
+    { "name": "constant.numeric.adsl", "match": "\\b\\d+\\b" },
+    { "name": "string.quoted.double.adsl", "begin": "\"", "end": "\"", "patterns": [{"match":"\\\\.","name":"constant.character.escape.adsl"}] }
+  ]
+}

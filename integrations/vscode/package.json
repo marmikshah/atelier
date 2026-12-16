@@ -1,0 +1,46 @@
+{
+  "name": "atelier-preview",
+  "displayName": "Atelier Sprite Preview",
+  "description": "Highlight A-DSL and preview unsaved sprites with the local Atelier CLI.",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "atelier-local",
+  "engines": { "vscode": "^1.95.0" },
+  "main": "./extension.js",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Syntax highlighting stays available. Preview requires a trusted workspace.",
+      "restrictedConfigurations": ["atelier.executable"]
+    }
+  },
+  "contributes": {
+    "languages": [{
+      "id": "adsl", "aliases": ["A-DSL"], "extensions": [".adsl"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "adsl", "scopeName": "source.adsl",
+      "path": "./syntaxes/adsl.tmLanguage.json"
+    }],
+    "commands": [{
+      "command": "atelier.preview", "title": "Atelier: Open Preview",
+      "enablement": "isWorkspaceTrusted && (editorLangId == adsl || resourceExtname == .recipe)"
+    }],
+    "menus": {
+      "editor/title": [{
+        "command": "atelier.preview", "when": "editorLangId == adsl || resourceExtname == .recipe"
+      }]
+    },
+    "configuration": {
+      "title": "Atelier",
+      "properties": {
+        "atelier.executable": {
+          "type": "string", "default": "atelier", "scope": "machine",
+          "description": "Absolute path to the Atelier executable, or atelier on PATH."
+        }
+      }
+    }
+  }
+}

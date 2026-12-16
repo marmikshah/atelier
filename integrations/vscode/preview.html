@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'nonce-__NONCE__'; script-src 'nonce-__NONCE__'">
+  <title>Atelier Preview</title>
+  <style nonce="__NONCE__">
+    body { padding: 16px; color: var(--vscode-foreground, #eee); background: var(--vscode-editor-background, #202125); font: 13px system-ui; }
+    header, nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    header { justify-content: space-between; margin-bottom: 14px; }
+    button, select { font: inherit; color: inherit; background: var(--vscode-button-secondaryBackground, #41434b); border: 1px solid transparent; border-radius: 3px; padding: 5px 9px; }
+    button:enabled { cursor: pointer; }
+    button:disabled { opacity: .45; }
+    button:hover:enabled { background: var(--vscode-button-secondaryHoverBackground, #50535e); }
+    #failure { text-align: left; color: var(--vscode-errorForeground, #ffa49c); overflow-wrap: anywhere; margin-bottom: 14px; }
+    main { overflow: auto; border-radius: 5px; }
+    section { min-width: 100%; width: max-content; min-height: 260px; display: grid; place-items: center;
+      background: repeating-conic-gradient(#30323b 0 25%, #393c46 0 50%) 0 0 / 20px 20px; }
+    img { image-rendering: pixelated; }
+    footer { margin-top: 12px; opacity: .85; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav aria-label="Animation frames">
+      <button id="prev" aria-label="Previous frame" disabled>←</button>
+      <span id="count">Rendering…</span>
+      <button id="next" aria-label="Next frame" disabled>→</button>
+    </nav>
+    <label>Zoom <select id="zoom"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>24</option></select> ×</label>
+  </header>
+  <button id="failure" hidden></button>
+  <main><section><img hidden alt="Rendered sprite"></section></main>
+  <footer aria-live="polite"></footer>
+  <script nonce="__NONCE__">
+    const api = acquireVsCodeApi()
+    const find = id => document.getElementById(id)
+    const image = document.querySelector('img')
+    const status = document.querySelector('footer')
+    const failure = find('failure')
+    const zoom = find('zoom')
+    let last
+    function resize() {
+      if (last) {
+        image.width = last.width * Number(zoom.value)
+        image.height = last.height * Number(zoom.value)
+      }
+    }
+    zoom.onchange = resize
+    find('prev').onclick = () => api.postMessage({action: 'frame', delta: -1})
+    find('next').onclick = () => api.postMessage({action: 'frame', delta: 1})
+    failure.onclick = () => api.postMessage({action: 'line'})
+    window.addEventListener('message', ({data}) => {
+      failure.hidden = !data.error
+      if (data.error) {
+        failure.textContent = 'Go to line ' + data.line + ' · ' + data.error
+        status.textContent = last ? 'Showing the last valid render' : 'No render available'
+        if (!last) find('count').textContent = 'Preview unavailable'
+        return
+      }
+      last = data
+      image.src = 'data:image/png;base64,' + data.image
+      image.hidden = false
+      resize()
+      find('count').textContent = 'Frame ' + data.frame + ' of ' + data.frames
+      find('next').disabled = find('prev').disabled = data.frames < 2
+      status.textContent = data.width + ' × ' + data.height + ' px · ' + data.duration + ' ms'
+    })
+    api.postMessage({action: 'ready'})
+  </script>
+</body>
+</html>
