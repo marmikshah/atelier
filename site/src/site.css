@@ -36,10 +36,6 @@
 .site-brand {
   margin-right: auto;
 }
-.site-brand img {
-  width: 110px;
-  height: auto;
-}
 .home {
   padding-bottom: 64px;
 }
@@ -429,9 +425,6 @@
     gap: 15px;
     font-size: 13px;
   }
-  .site-brand img {
-    width: 84px;
-  }
   .intro {
     grid-template-columns: 1fr;
     gap: 28px;
@@ -467,17 +460,6 @@
     font-size: 13px;
   }
 }
-@media (max-width: 360px) {
-  .site-nav {
-    gap: 11px;
-  }
-  .site-brand img {
-    width: 64px;
-  }
-  .site-nav a:last-child svg {
-    display: none;
-  }
-}
 @media (max-width: 420px) {
   .site-nav {
     gap: 0;
@@ -487,9 +469,6 @@
   }
   .site-brand {
     margin-right: 0;
-  }
-  .site-brand img {
-    width: 65px;
   }
   .site-nav a:last-child svg {
     display: none;

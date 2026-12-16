@@ -1,0 +1,114 @@
+{
+  "ops": [
+    {"name":"doc_new","arguments":{"name":"Atelier","width":100,"height":32}},
+    {"name":"doc_palette","arguments":{"op":"set","colors":["#211931","#822e40","#c3473d","#fa7046","#ff9d55","#ffcd48","#fff7b1","#ff946e","#ffbc79","#103451","#0c777d","#25cdc2","#fff0d2"]}},
+    {"name":"doc_layer","arguments":{"op":"rename","index":0,"name":"Easel"}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 0, "frame": 0, "x": 0, "y": 0,
+        "legend": {"K":0,"Q":1,"R":2,"O":3,"H":4,"Y":5,"W":6},
+        "rows": [
+          "...........KKKKK...........",
+          "..........KYYYORK..........",
+          "..........KYOOORK..........",
+          "...KKKKKKKKOOOORKKKKKKKK...",
+          "..KYYYYHOOOOOOOOOOOOOOOHK..",
+          "..KYRRRRRRRRRRRRRRRRRRROK..",
+          "..KHQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          "..KOQ.................ROK..",
+          ".KKOQ.................ROKK.",
+          "KYWWYYYYYYYYYYYHHHHHHHHHHHK",
+          "KOOOOOOOOOOOOOOOOOOOOOOOORK",
+          ".KRRRRRRRRRRRRRRRRRRRRRRRK.",
+          ".....KQQQKKKQQQKKKQQQK.....",
+          ".....KRORK.KQQQK.KRORK.....",
+          "....KHOORK.KRRRK.KROORK....",
+          "....KOOOK..KRRRK..KROOK....",
+          "...KHOORK..KRRRK..KROORK...",
+          "...KOOOK...KRRRK...KROOK...",
+          "..KYOORK...KRRRK...KROORK..",
+          "..KOOOK....KRRRK....KROOK..",
+          "..KOORK.....KKK.....KROOK..",
+          "..KKKKK.............KKKKK.."
+        ]
+      }
+    },
+    {"name":"doc_layer","arguments":{"op":"add","name":"Sunset"}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 1, "frame": 0, "x": 5, "y": 6,
+        "legend": {"S":7,"P":8,"Y":5,"W":6,"D":9,"B":10,"T":11},
+        "rows": [
+          "SSSSSSSSSSSSSSSSS",
+          "SSSSSSSSSSSSYYYSS",
+          "SSSSSSSSSSSYYYYYS",
+          "PPPSSSSDDSSYWWWYS",
+          "PPPPPPDDDDPWWWWWP",
+          "PPPPPDDDDDDPWWWPP",
+          "PPBBPDDTTDDPPPBBP",
+          "PBBBDDTBBTDDPBBBB",
+          "BBBDDTBBBBTDDBBDD",
+          "DDDDTTTTTTTTDDDDD",
+          "DDDBBBBTTBBBBBDDD",
+          "BBBTTTTTTTTTYYTTB",
+          "DDDBBBBBTTBBBYBDD"
+        ]
+      }
+    },
+    {"name":"doc_layer","arguments":{"op":"add","name":"Lettering"}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 2, "frame": 0, "x": 30, "y": 8,
+        "legend": {"#":12},
+        "rows": [
+          "...............###..................###...............................",
+          "...............###..................###...............................",
+          "...............###..................###...............................",
+          "...............###..................###...............................",
+          "..#######....########....#######....###....###....#######....###..####",
+          ".#########...########...#########...###....###...#########...###.#####",
+          ".##########..########..###########..###....###..###########..#########",
+          "........###....###.....###.....###..###....###..###.....###..#####....",
+          "........###....###.....###.....###..###....###..###.....###..####.....",
+          "..#########....###.....###########..###....###..###########..###......",
+          ".##########....###.....###########..###....###..###########..###......",
+          "###.....###....###.....###..........###....###..###..........###......",
+          "###.....###....###.....###..........###....###..###..........###......",
+          "####...####....######..##########...#####..###..##########...###......",
+          ".##########.....#####...##########...####..###...##########..###......",
+          "..####..###......####....########.....###..###....########...###......"
+        ]
+      }
+    },
+    {"name":"doc_layer","arguments":{"op":"add","name":"Glint"}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 3, "frame": 0, "x": 71, "y": 4,
+        "legend": {"H":4,"Y":5,"W":6},
+        "rows": [
+          "...H...",
+          "...Y...",
+          "..HYH..",
+          "HYYWYYH",
+          "..HYH..",
+          "...Y...",
+          "...H..."
+        ]
+      }
+    }
+  ]
+}
