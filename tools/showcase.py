@@ -144,6 +144,65 @@ def showcase_matrix(root):
     return data
 
 
+def report_failure(args, run, actual, mismatch):
+    """Keep the first failure only. Never copy arbitrary replay logs to GitHub."""
+    out = args.report_dir
+    out.mkdir(parents=True, exist_ok=False)
+    expected = args.showcase / run["gif"]
+    report = dict(
+        version=1,
+        model=run["model"],
+        task=run["task"],
+        kind="replay failed",
+        first_difference=None,
+        omitted=[],
+    )
+    budget = 32 * 1024 * 1024
+    if mismatch:
+        report["kind"] = "comparison failed"
+        frames = actual.parent / "frames"
+        result = subprocess.run(
+            [args.binary, "diff", expected, actual, "--out", frames, "--json"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        diff = json.loads(result.stdout)
+        report["comparison"] = diff
+        if result.returncode in (0, 1) and diff["ok"]:
+            report["first_difference"] = diff["first_difference"]
+            if diff["equal"]:
+                report["kind"] = "encoding only"
+            elif diff["changed_pixels"]:
+                report["kind"] = (
+                    "pixels and timing" if diff["timing_changed"] else "pixels"
+                )
+            elif (
+                diff["dimensions_changed"]
+                or diff["before"]["frames"] != diff["after"]["frames"]
+            ):
+                report["kind"] = "layout"
+            else:
+                report["kind"] = "timing"
+        files = [(expected, "expected.gif"), (actual, "actual.gif")]
+        files.extend((path, path.name) for path in sorted(frames.glob("*.png")))
+        for source, name in files:
+            size = source.stat().st_size
+            if size <= budget:
+                shutil.copyfile(source, out / name)
+                budget -= size
+            else:
+                report["omitted"].append(name)
+    write_json(out / "report.json", report)
+    message = f"`{run['model']}/{run['task']}` — {report['kind']}"
+    if report["first_difference"] is not None:
+        message += f", first difference at frame {report['first_difference']}"
+    print(message, file=sys.stderr)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as step:
+            print("### Showcase failure\n\n" + message, file=step)
+
+
 def verify(args):
     data = showcase_matrix(args.showcase)
     with tempfile.TemporaryDirectory(prefix="atelier-showcase-") as temporary:
@@ -154,6 +213,7 @@ def verify(args):
             directory.mkdir(parents=True)
             log = directory / "replay.log"
             actual = directory / "replayed.gif"
+            mismatch = False
             try:
                 replay_gif(
                     args.binary,
@@ -163,6 +223,7 @@ def verify(args):
                     log,
                 )
                 if actual.read_bytes() != (args.showcase / run["gif"]).read_bytes():
+                    mismatch = True
                     raise RuntimeError(
                         "replayed GIF differs from the committed artwork"
                     )
@@ -172,8 +233,15 @@ def verify(args):
                 subprocess.CalledProcessError,
                 RuntimeError,
             ) as error:
+                if getattr(args, "report_dir", None):
+                    try:
+                        report_failure(args, run, actual, mismatch)
+                    except Exception as report_error:
+                        print(
+                            f"Could not write report: {report_error}", file=sys.stderr
+                        )
                 if log.exists():
-                    print(log.read_text(), file=sys.stderr)
+                    print(log.read_text(errors="replace"), file=sys.stderr)
                 raise RuntimeError(f"{stem}: {error}") from error
             print(f"verify: {index}/{len(data['runs'])} {stem} matches", flush=True)
     print(f"verify: all {len(data['runs'])} replays match their committed GIFs")
@@ -620,6 +688,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     verification = commands.add_parser(
         "verify", help="Replay the matrix and compare GIF bytes"
+    )
+    verification.add_argument(
+        "--report-dir", type=Path, help="New directory for the first failed replay"
     )
     validation = commands.add_parser(
         "validate", help="Check the recorded matrix, providers and files"

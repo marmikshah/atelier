@@ -55,7 +55,17 @@ jobs:
         run: cargo build --release --locked -p atelier
 
       - name: Replay the showcase matrix
-        run: python3 tools/showcase.py verify --binary target/release/atelier
+        run: python3 tools/showcase.py verify --binary target/release/atelier --report-dir "$RUNNER_TEMP/showcase-diff"
+
+      - name: Attach first visual regression
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: showcase-diff
+          path: ${{ runner.temp }}/showcase-diff
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Replay the Physics Fight duel
         env:

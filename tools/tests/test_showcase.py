@@ -24,7 +24,62 @@ class ShowcaseTests(unittest.TestCase):
         self.matrix = self.root / 'art with spaces and "quotes"'
         shutil.copytree(Path(__file__).parent / "fixtures/showcase", self.matrix)
 
-    def verify(self):
+    def test_visual_report(self):
+        path = next(self.matrix.glob("replays/*/*.recipe"))
+        gif = next(self.matrix.glob("gifs/*/*.gif"))
+        recipe, original = path.read_text(), gif.read_bytes()
+        self.assertEqual(self.verify("--report-dir", "match").returncode, 0)
+        self.assertFalse((self.root / "match").exists())
+        # Overpaint one source pixel before the second frame copies it.
+        lines = recipe.splitlines()
+        pixel = json.loads(lines[1])
+        pixel["arguments"].update(x1=0, y1=0, color=[255, 0, 0])
+        lines.insert(2, json.dumps(pixel))
+        for kind, edit, frame in [
+            ("encoding only", recipe, None),
+            ("timing", recipe.replace("140", "200"), 1),
+            (
+                "pixels",
+                "\n".join(lines) + "\n",
+                0,
+            ),
+            ("replay failed", "bad recipe", None),
+        ]:
+            with self.subTest(kind=kind):
+                path.write_text(edit)
+                gif.write_bytes(
+                    original[:-1] + b"\x21\xfe\x02hi\x00;"
+                    if kind == "encoding only"
+                    else original
+                )
+                out = self.root / kind
+                with patch.dict(
+                    os.environ, GITHUB_STEP_SUMMARY=str(self.root / "summary")
+                ):
+                    result = self.verify("--report-dir", str(out))
+                self.assertNotEqual(result.returncode, 0)
+                report = json.loads((out / "report.json").read_text())
+                self.assertEqual(
+                    (report["kind"], report["first_difference"]), (kind, frame)
+                )
+                self.assertEqual((report["model"], report["task"]), ("fixture", "tiny"))
+                self.assertIn(kind, (self.root / "summary").read_text())
+                if kind != "replay failed":
+                    self.assertEqual(
+                        (out / "expected.gif").read_bytes(), gif.read_bytes()
+                    )
+                    self.assertTrue((out / "actual.gif").exists())
+                if frame is not None:
+                    self.assertTrue((out / f"{frame:04}-diff.png").exists())
+
+    def test_reporting_failure_keeps_the_original_error(self):
+        next(self.matrix.glob("gifs/*/*.gif")).write_bytes(b"changed")
+        result = self.verify("--report-dir", str(self.matrix))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not write report", result.stderr)
+        self.assertIn("replayed GIF differs", result.stderr)
+
+    def verify(self, *options):
         return subprocess.run(
             [
                 "python3",
@@ -34,6 +89,7 @@ class ShowcaseTests(unittest.TestCase):
                 str(self.matrix),
                 "--binary",
                 str(BINARY),
+                *options,
             ],
             cwd=self.root,
             capture_output=True,

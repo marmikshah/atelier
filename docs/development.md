@@ -216,3 +216,14 @@ The [scheduled workflow](../.github/workflows/fuzz.yml) explores inputs on night
 | `import_aseprite` | `atelier-core/src/document/aseprite.rs` |
 
 For example, the December A-DSL failure reduces to `new a=true b=false c=true`. Its three flags must survive re-encoding without becoming dimensions. Run `cargo test --locked -p atelier-studio flags_do_not_become_positional_dimensions` to exercise it.
+
+## Inspect a showcase regression
+
+```sh
+cargo build --locked -p atelier
+python3 tools/showcase.py verify --report-dir target/showcase-diff
+```
+
+Verification still requires byte-identical GIFs. On the first failure a fresh report directory records the model, task, failure category and first differing frame in `report.json`. For a mismatch, compare `expected.gif`, `actual.gif` and the numbered PNGs. Pink marks changed pixels. A timing change can leave an empty mask. An encoding-only difference still fails. The report lists files omitted by the 32 MiB media limit. CI keeps the artifact for seven days.
+
+For a game's CI, render into scratch space and run `atelier diff tests/golden/hero.gif target/hero.gif --json --out target/hero-diff > target/hero.json`. Keep the exit status and upload the JSON and any images on failure. Review and update golden artwork separately.
