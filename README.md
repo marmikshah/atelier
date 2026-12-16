@@ -91,6 +91,19 @@ The project build creates a Godot animation, an editable Aseprite file, a sprite
 
 [Build from a manifest](docs/assets.md#build-a-project) · [Pack texture atlases](docs/assets.md#pack-texture-atlases) · [Import existing art](docs/assets.md#import-existing-art)
 
+### Review a change before saving
+
+```sh
+./target/debug/atelier apply docs/examples/spark.json --dry-run --image-out target/proposed.png
+./target/debug/atelier replay docs/examples/coin.adsl --debug
+./target/debug/atelier build --manifest-path docs/examples/variants.toml
+./target/debug/atelier diff docs/examples/generated/variants/gold.gif docs/examples/generated/variants/silver.gif --out target/coin-diff
+```
+
+The [dry run](docs/running.md#preview-a-pass-before-saving) leaves your library unchanged. Use `n`, `b`, `j 5` and `q` in the [debugger](docs/running.md#debug-one-operation). The [comparison](docs/assets.md#compare-two-renders) intentionally exits with status 1 because the two coins differ.
+
+Preview unsaved edits in [VS Code](integrations/vscode/README.md) or run the same two-page animation in [Godot](integrations/godot/README.md), [Unity](integrations/unity/README.md) and [Bevy](integrations/bevy/README.md).
+
 ## Choose a starting point
 
 | Goal | Start here |
