@@ -3,9 +3,8 @@
 //! stack to the shipped dependency graph.
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use atelier_mcp::server::Atelier;
@@ -13,11 +12,11 @@ use serde_json::{Value, json};
 
 const PROTOCOL_VERSION: &str = "2025-06-18";
 const HTTP_REQUEST_LIMIT: usize = 1024 * 1024;
-static SERVER_ID: AtomicUsize = AtomicUsize::new(0);
 
 struct Server {
     child: Child,
     addr: SocketAddr,
+    _home: tempfile::TempDir,
 }
 
 impl Server {
@@ -26,40 +25,58 @@ impl Server {
     }
 
     fn spawn_with_env(extra_env: &[(&str, &str)]) -> Self {
-        // Reserve an ephemeral loopback port, then hand it to the real binary.
-        let listener = TcpListener::bind("127.0.0.1:0").expect("reserve HTTP port");
-        let addr = listener.local_addr().expect("reserved address");
-        drop(listener);
-
-        let id = SERVER_ID.fetch_add(1, Ordering::Relaxed);
-        let home =
-            std::env::temp_dir().join(format!("atelier-http-smoke-{}-{id}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
+        // Let the child own the port from the moment it is assigned. Releasing
+        // a reservation before spawn let parallel tests reach a sibling server.
+        let addr = SocketAddr::from(([127, 0, 0, 1], 0));
+        let home = tempfile::tempdir().expect("create HTTP test home");
+        let log = home.path().join("server.log");
         let mut command = Command::new(env!("CARGO_BIN_EXE_atelier"));
         command
             .args(["--http", &addr.to_string()])
-            .env("ATELIER_HOME", home)
-            .env("ATELIER_LOG", "off")
+            .env("ATELIER_HOME", home.path())
+            .env("ATELIER_LOG", "info,rmcp=warn")
             .env_remove("ATELIER_HTTP_TOKEN")
             .env_remove("ATELIER_IMPORT_ROOT")
             .env_remove("ATELIER_EXPORT_ROOT")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(std::fs::File::create(&log).expect("create HTTP server log"));
         for (name, value) in extra_env {
             command.env(name, value);
         }
-        let child = command.spawn().expect("spawn atelier HTTP server");
+        let mut server = Self {
+            child: command.spawn().expect("spawn atelier HTTP server"),
+            addr,
+            _home: home,
+        };
 
+        // Only this child's startup line can establish readiness. Keep the
+        // timeout and include its diagnostics if startup fails.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while TcpStream::connect_timeout(&addr, Duration::from_millis(100)).is_err() {
+        loop {
+            let status = server.child.try_wait().expect("check HTTP server status");
+            let stderr = std::fs::read_to_string(&log).expect("read HTTP server log");
+            if let Some(status) = status {
+                panic!("HTTP server exited during startup ({status}): {stderr}");
+            }
+            if let Some(bound) = stderr.split_whitespace().find_map(|field| {
+                field
+                    .strip_prefix("endpoint=http://")?
+                    .strip_suffix("/mcp")?
+                    .parse::<SocketAddr>()
+                    .ok()
+            }) {
+                assert_eq!(bound.ip(), addr.ip());
+                assert_ne!(bound.port(), 0);
+                server.addr = bound;
+                return server;
+            }
             assert!(
                 Instant::now() < deadline,
-                "HTTP server did not listen within 10s"
+                "HTTP startup timed out: {stderr}"
             );
-            std::thread::sleep(Duration::from_millis(25));
+            std::thread::sleep(Duration::from_millis(10));
         }
-        Self { child, addr }
     }
 
     fn post(&self, message: &Value) -> HttpResponse {
@@ -338,7 +355,11 @@ fn http_server_handshakes_lists_and_calls_the_same_registry() {
 
 #[test]
 fn configured_http_token_is_required_on_every_request() {
+    // Exercise simultaneous startup even when the test runner is single-threaded.
+    let other = std::thread::spawn(Server::spawn);
     let server = Server::spawn_with_env(&[("ATELIER_HTTP_TOKEN", "smoke-secret")]);
+    let other = other.join().expect("start server without a token");
+    assert_ne!(other.addr, server.addr);
     let initialize = json!({
         "jsonrpc": "2.0",
         "id": 1,
@@ -350,6 +371,7 @@ fn configured_http_token_is_required_on_every_request() {
         }
     });
 
+    assert_eq!(other.post(&initialize).status, 200);
     assert_eq!(server.post(&initialize).status, 401);
     assert_eq!(
         server
@@ -396,9 +418,8 @@ fn http_request_bodies_are_bounded_for_fixed_and_chunked_encoding() {
 
 #[test]
 fn http_external_paths_are_relative_and_rooted() {
-    let root = std::env::temp_dir().join(format!("atelier-http-files-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let files = tempfile::tempdir().expect("create HTTP export root");
+    let root = files.path();
     let root_text = root.to_string_lossy().into_owned();
     let server = Server::spawn_with_env(&[
         ("ATELIER_IMPORT_ROOT", &root_text),
@@ -480,5 +501,4 @@ fn http_external_paths_are_relative_and_rooted() {
     );
     let blocked = server.raw_request(cross_origin.as_bytes());
     assert_eq!(blocked.status, 403, "cross-origin POST was not rejected");
-    let _ = std::fs::remove_dir_all(root);
 }
