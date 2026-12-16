@@ -5,16 +5,34 @@
   </picture>
 </p>
 
-**Make pixel art from a terminal or an AI agent.** Atelier is an offline editor for layered sprites, animation and bitmap fonts. A plain-text recipe records how you made each piece. Replay it, change a colour or hand it to someone else.
-
 <p align="center">
-  <img src="showcase/gifs/opus-5.5-xhigh/cat.gif" width="128" height="128" alt="Animated pixel-art cat">
-  <img src="showcase/gifs/opus-5.5-xhigh/torch.gif" width="128" height="128" alt="Animated pixel-art torch">
-  <img src="showcase/gifs/opus-5.5-xhigh/potion.gif" width="128" height="128" alt="Animated pixel-art potion">
-  <img src="showcase/gifs/opus-5.5-xhigh/explosion.gif" width="128" height="128" alt="Animated pixel-art explosion">
+  <strong>Draw pixel art from your terminal or with an AI agent.</strong><br>
+  Make layered sprites, animation and bitmap fonts offline. Replay your edits from a plain-text recipe.
 </p>
 
-[**Remix a sprite in your browser**](https://marmikshah.github.io/atelier/remix.html) · [Compare 130 animations](https://marmikshah.github.io/atelier/gallery.html) · [Share your work](https://github.com/marmikshah/atelier/discussions/categories/show-and-tell)
+<p align="center">
+  <a href="https://github.com/marmikshah/atelier/actions/workflows/ci.yml"><img src="https://github.com/marmikshah/atelier/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI on master"></a>
+  <a href="https://github.com/marmikshah/atelier/actions/workflows/showcase.yml"><img src="https://github.com/marmikshah/atelier/actions/workflows/showcase.yml/badge.svg?branch=master" alt="Showcase replay checks"></a>
+</p>
+
+<p align="center">
+  <a href="https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&amp;task=cat"><img src="showcase/gifs/opus-5.5-xhigh/cat.gif" width="96" alt="Remix the wizard cat"></a>
+  <a href="https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&amp;task=torch"><img src="showcase/gifs/opus-5.5-xhigh/torch.gif" width="96" alt="Remix the torch"></a>
+  <a href="https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&amp;task=potion"><img src="showcase/gifs/opus-5.5-xhigh/potion.gif" width="96" alt="Remix the potion"></a>
+  <a href="https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&amp;task=alien"><img src="showcase/gifs/opus-5.5-xhigh/alien.gif" width="96" alt="Remix the alien"></a>
+  <a href="https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&amp;task=car"><img src="showcase/gifs/opus-5.5-xhigh/car.gif" width="96" alt="Remix the car"></a>
+  <a href="https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&amp;task=explosion"><img src="showcase/gifs/opus-5.5-xhigh/explosion.gif" width="96" alt="Remix the explosion"></a>
+</p>
+
+<p align="center">
+  <strong><a href="https://marmikshah.github.io/atelier/remix.html">Remix a sprite in your browser</a></strong>
+  · <a href="#install">Install</a>
+  · <a href="docs/getting-started.md">First sprite</a>
+  · <a href="docs/assets.md">Game assets</a>
+  · <a href="https://marmikshah.github.io/atelier/gallery.html">130 animations</a>
+</p>
+
+Click any sprite above to change its colours, layers or timing. Download the GIF and recipe, then replay it locally or commit the recipe alongside your game.
 
 ## Try it
 
@@ -58,6 +76,21 @@ docker pull ghcr.io/marmikshah/atelier:0.4.0
 
 With Rust 1.98 or newer, install the current development branch with `cargo install --locked --git https://github.com/marmikshah/atelier atelier`. Run `atelier connect` if you want to register the CLI with your agents.
 
+## Build assets for a game
+
+**Unreleased · Available from this checkout.** Build the editor locally and try the [coin and spark project](docs/examples/atelier.toml) from the repository root.
+
+```sh
+cargo build --locked -p atelier
+./target/debug/atelier build --manifest-path docs/examples/atelier.toml
+./target/debug/atelier pack docs/examples/coin.adsl docs/examples/spark.json --out target/game/items --padding 2
+./target/debug/atelier import docs/examples/generated/coin.aseprite --home target/game/store
+```
+
+The project build creates a Godot animation, an editable Aseprite file, a sprite sheet and animated previews. Run it again to see both assets come from the cache. Add `--watch` to rebuild on save.
+
+[Build from a manifest](docs/assets.md#build-a-project) · [Pack texture atlases](docs/assets.md#pack-texture-atlases) · [Import existing art](docs/assets.md#import-existing-art)
+
 ## Choose a starting point
 
 | Goal | Start here |
@@ -71,6 +104,13 @@ With Rust 1.98 or newer, install the current development branch with `cargo inst
 For a new agent session, try asking it to draw a 32×32 torch, check the loop and export a GIF. Use `atelier tools --markdown` for the full editing reference. Research tools have a [separate guide](docs/atelier-vl.md).
 
 ## Showcase
+
+<p align="center">
+  <a href="showcase/projects/the-saffron-line/"><img src="showcase/projects/the-saffron-line/the-saffron-line.gif" width="576" alt="A train crosses a stone viaduct at sunset, reflected in the lake below"></a>
+  <br>
+  <strong>The Saffron Line</strong> · 144 × 88 pixels · 9 layers · 48 frames<br>
+  <a href="showcase/projects/the-saffron-line/the-saffron-line.json">Read the editing pass</a> · <a href="showcase/projects/the-saffron-line/">Rebuild the scene</a>
+</p>
 
 [Remix a cat](https://marmikshah.github.io/atelier/remix.html?model=opus-5.5-xhigh&task=cat) or browse [community artwork](https://github.com/marmikshah/atelier/discussions/categories/show-and-tell). Other projects include [Frayed](https://apps.apple.com/app/id6806894761) and [Orbital Dodge](https://apps.apple.com/app/id6740900205).
 
