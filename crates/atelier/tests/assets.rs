@@ -455,3 +455,68 @@ fn project_accepts_unicode_names_and_rejects_reserved_device_names() {
     call(dir, &["build"], false);
     assert!(dir.join("generated/金貨.png").is_file());
 }
+
+#[test]
+fn diff_is_exact_and_never_overwrites_art() {
+    let tmp = example();
+    let d = tmp.path();
+    let compare = |a: &str, b: &str, status| {
+        let result = cli(d)
+            .args(["diff", a, b, "--out", "report", "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(status), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let mut im = RgbaImage::new(5, 4);
+    im.save(d.join("a.png")).unwrap();
+    im.put_pixel(4, 1, Rgba([1, 2, 3, 0]));
+    im.save(d.join("b.png")).unwrap();
+    assert_eq!(compare("a.png", "b.png", 0)["equal"], true);
+    assert!(!d.join("report").exists());
+    im.put_pixel(4, 1, Rgba([1, 2, 3, 1]));
+    im.save(d.join("b.png")).unwrap();
+    let report = compare("a.png", "b.png", 1);
+    assert_eq!(report["version"], 1);
+    assert_eq!(report["first_difference"], 0);
+    assert_eq!(report["changed_pixels"], 1);
+    assert_eq!(report["changes"][0]["bounds"], json!([4, 1, 1, 1]));
+    let mask = image::open(d.join("report/0000-diff.png"))
+        .unwrap()
+        .into_rgba8();
+    assert_eq!(mask.pixels().filter(|p| p[3] > 0).count(), 1);
+    assert_eq!(compare("a.png", "b.png", 2)["ok"], false);
+    fs::write(d.join("bad.gif"), b"bad").unwrap();
+    assert_eq!(compare("bad.gif", "a.png", 2)["ok"], false);
+    assert!(!d.join("library").exists());
+}
+
+#[test]
+fn diff_separates_timing_missing_frames_and_canvas_size() {
+    let tmp = example();
+    let d = tmp.path();
+    run(d, &["build"]);
+    for (src, dest) in [
+        ("spark.json", "generated/spark.apng"),
+        ("coin.adsl", "generated/coin.gif"),
+    ] {
+        assert_eq!(run(d, &["diff", src, dest])["equal"], true);
+    }
+    let change = |program: &str| {
+        fs::write(d.join("other.adsl"), program).unwrap();
+        call(d, &["diff", "coin.adsl", "other.adsl"], false)
+    };
+    let time = change(&COIN.replace("duration_ms=100", "duration_ms=230"));
+    assert_eq!(time["first_difference"], 1);
+    assert_eq!(time["changes"][0]["duration_ms"], json!([100, 230]));
+    assert_eq!(time["changed_pixels"], 0);
+    assert_eq!(time["timing_changed"], true);
+    let extra = change(&COIN.replace("count=3", "count=4"));
+    assert_eq!(extra["changes"][0]["missing"], "before");
+    assert_eq!(extra["first_difference"], 4);
+    assert_eq!(extra["timing_changed"], false);
+    let size = change(&COIN.replace("12 12", "15 12"));
+    assert_eq!(size["dimensions_changed"], true);
+    assert_eq!(size["changed_pixels"], 0);
+    assert!(!d.join("library").exists());
+}

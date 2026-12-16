@@ -130,3 +130,16 @@ To remove a flat background, pass `--transparent '#ff00ff'`. This clears **every
 - **Portable recipes** contain the operations and pixel data needed to replay the import without the original file. Keep the original if you need format-specific features.
 
 Inputs are limited to 64 MiB, 4096 frames, 4096 pixels per frame dimension and the editor's aggregate decoded pixel budget. An import that would exceed the 64 MiB or 100,000-operation recipe limit fails before committing a document.
+
+## Compare two renders
+
+```sh
+atelier diff before.gif after.gif --out target/diff --json
+atelier diff old/coin.adsl new/coin.adsl
+```
+
+Mix PNG, GIF, APNG, Aseprite, recipes, A-DSL and standalone JSON editing passes. Source programs run in temporary libraries. Frames are composited at native size and aligned at the top left. A different canvas or frame count counts as a change even if the extra area is empty. Each differing RGBA pixel counts once. RGB under two fully transparent pixels is ignored. Missing pixels are transparent.
+
+Exit **0** means equivalent renders, **1** means different and **2** means invalid input or a comparison error. The version 1 JSON report includes `before` and `after` dimensions and frame counts, total `changed_pixels`, `first_difference` and a `changes` list. Each entry records the zero-based frame, pixel count, `bounds` as `[x,y,width,height]` or null, both durations in milliseconds and which side is missing, if any. A duration change alone has no bounds.
+
+Use a new directory for `--out`. Only differences create files. Up to eight affected frames get before, after and pink difference masks within the output pixel budget. Check `omitted_images` for the rest. Neither input is updated.

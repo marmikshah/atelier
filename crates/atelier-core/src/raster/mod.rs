@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 mod colour;
+mod compare;
 mod noise;
 mod transform;
 
@@ -19,6 +20,7 @@ pub use colour::{
     median_cut, median_cut_weighted, oklab_delta, oklab_to_oklch, oklab_to_srgb, oklch_to_oklab,
     rgb_to_hsl, saturation, shade_hsl, shade_ramp, srgb_to_oklab,
 };
+pub use compare::{PixelDelta, compare_pixels};
 pub use noise::{
     dither_threshold, fbm, hash2, perlin, ramp_dither_threshold, sample_gradient, voronoi,
 };

@@ -3,11 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use atelier_core::atlas::{Atlas, Layout};
-use atelier_core::document::{Document, MAX_DOCUMENT_CELS};
+use atelier_core::document::MAX_DOCUMENT_CELS;
 use atelier_core::raster::MAX_OUTPUT_PIXELS;
 use serde_json::{Value, json};
 
-use super::{Render, check_name, extension, path_string, publish::Outputs, read_text};
+use super::{check_name, extension, path_string, publish::Outputs, read_document};
 
 #[derive(clap::Args)]
 pub(super) struct Options {
@@ -94,13 +94,6 @@ fn inputs(
         return Err("no sprite files found".into());
     }
     Ok(sources)
-}
-
-async fn read_document(path: &Path) -> Result<Document, String> {
-    match extension(path).as_str() {
-        "recipe" | "adsl" | "json" => Render::new(path, &read_text(path)?).await?.document(),
-        _ => super::import::read_sprite(path),
-    }
 }
 
 pub(super) async fn run(opts: Options) -> Result<(String, Value), String> {
