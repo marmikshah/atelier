@@ -1298,7 +1298,10 @@ fn decode_entry(line: &str, doc_id: &str) -> Result<JournalEntry, String> {
 
     match tool {
         ToolName::DocNew => {
+            // Named booleans canonicalize to +key/-key. They can sort
+            // before the dimensions and must not select positional syntax.
             if rest.len() >= 3
+                && compact_flag(rest[0]).is_none()
                 && !is_kv_token(rest[0])
                 && !is_kv_token(rest[1])
                 && !is_kv_token(rest[2])
@@ -1536,17 +1539,8 @@ fn decode_tokens_into(tokens: &[&str], args: &mut Map<String, Value>) -> Result<
                         i += 1;
                         continue;
                     }
-                    if let Some(flag) = tok.strip_prefix('+')
-                        && is_bare_key(flag)
-                    {
-                        args.insert(flag.to_owned(), Value::Bool(true));
-                        i += 1;
-                        continue;
-                    }
-                    if let Some(flag) = tok.strip_prefix('-')
-                        && is_bare_key(flag)
-                    {
-                        args.insert(flag.to_owned(), Value::Bool(false));
+                    if let Some((key, value)) = compact_flag(tok) {
+                        args.insert(key.to_owned(), Value::Bool(value));
                         i += 1;
                         continue;
                     }
@@ -1591,6 +1585,11 @@ fn parse_i64_quad(s: &str) -> Result<(i64, i64, i64, i64), String> {
             .parse()
             .map_err(|_| format!("invalid integer '{}' in '{s}'", parts[3]))?,
     ))
+}
+
+fn compact_flag(tok: &str) -> Option<(&str, bool)> {
+    let key = tok.strip_prefix(['+', '-'])?;
+    is_bare_key(key).then(|| (key, tok.starts_with('+')))
 }
 
 fn is_kv_token(tok: &str) -> bool {
@@ -1752,6 +1751,31 @@ fn split_top_level_commas(s: &str) -> Result<Vec<&str>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_do_not_become_positional_dimensions() {
+        // Canonical ordering can put three compact flags before any key=value.
+        for source in [
+            "new a=true b=false c=true",
+            "new +a -b +c width=4 height=5 name=coin",
+            "new +4 5 coin +visible",
+            "new 4 5 \"+flag\"",
+        ] {
+            let entries = parse_dsl(source, None).unwrap();
+            let canonical = entries_to_dsl(&entries, true).unwrap();
+            let recipe = dsl_to_recipe(&canonical, None).unwrap();
+            let replay = parse_journal(&recipe).unwrap();
+            assert_eq!(replay.entries.len(), 1);
+            assert_eq!(entries[0].tool, replay.entries[0].tool);
+            assert_eq!(entries[0].args, replay.entries[0].args);
+        }
+        assert!(
+            parse_dsl("new bad 4 coin", None)
+                .unwrap_err()
+                .contains("invalid width")
+        );
+        assert!(parse_dsl("new +x -y malformed", None).is_err());
+    }
 
     #[test]
     fn round_trips_all_shorthands_floats_and_edge_cases_losslessly() {
