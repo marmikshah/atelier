@@ -41,7 +41,7 @@ pub(super) struct Options {
     pub json: bool,
 }
 
-fn parse_rgb(s: &str) -> Result<[u8; 3], String> {
+pub(super) fn parse_rgb(s: &str) -> Result<[u8; 3], String> {
     let hex = s.strip_prefix('#').unwrap_or(s);
     if hex.len() != 6 || !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err("use a six-digit RGB color".into());

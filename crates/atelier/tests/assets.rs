@@ -191,6 +191,11 @@ fn watch_recovers_from_a_broken_source_without_an_output_loop() {
         rx.recv_timeout(Duration::from_millis(800)),
         Err(mpsc::RecvTimeoutError::Timeout)
     ));
+    let config = dir.join("atelier.toml");
+    fs::write(&config, VARIANTS).unwrap();
+    assert_eq!(next()["built"], json!(["gold", "silver"]));
+    fs::write(&config, VARIANTS.replace("#bfcee5", "#309922")).unwrap();
+    assert_eq!(next()["built"], json!(["silver"]));
     drop(child);
     reader.join().unwrap();
 }
@@ -519,4 +524,72 @@ fn diff_separates_timing_missing_frames_and_canvas_size() {
     assert_eq!(size["dimensions_changed"], true);
     assert_eq!(size["changed_pixels"], 0);
     assert!(!d.join("library").exists());
+}
+
+const VARIANTS: &str = include_str!("../../../docs/examples/variants.toml");
+
+#[test]
+fn named_palettes_only_rebuild_their_dependents() {
+    let temp = example();
+    let dir = temp.path();
+    let config = dir.join("atelier.toml");
+    fs::write(&config, VARIANTS).unwrap();
+    let out = dir.join("generated/variants");
+    let gold = || fs::read(out.join("gold.gif")).unwrap();
+    let silver = || fs::read(out.join("silver.gif")).unwrap();
+    let names = json!(["gold", "silver"]);
+    assert_eq!(run(dir, &["build"])["built"], names);
+    let before = (gold(), silver());
+    assert_ne!(before.0, before.1);
+    assert_eq!(run(dir, &["build"])["skipped"], names);
+    let compare = run(
+        dir,
+        &[
+            "diff",
+            "generated/variants/silver.gif",
+            "generated/variants/silver.aseprite",
+        ],
+    );
+    assert_eq!(compare["equal"], true);
+    let sheet = |name: &str| {
+        fs::read_to_string(out.join(format!("{name}.json")))
+            .unwrap()
+            .replace(name, "coin")
+    };
+    assert_eq!(sheet("gold"), sheet("silver"));
+    for invalid in [
+        VARIANTS.replace("#bfcee5", "blue"),
+        VARIANTS.replace("palette = \"silver\"", "palette = \"missing\""),
+        VARIANTS.replace("name = \"silver\"", "name = \"Gold\""),
+        VARIANTS.replace("#9c482b", "#FFDD63"),
+        format!("{VARIANTS}\n[palettes.Silver]\n\"#ffffff\"=\"#010203\""),
+    ] {
+        fs::write(&config, invalid).unwrap();
+        assert_eq!(call(dir, &["build"], false)["ok"], false);
+        assert_eq!((gold(), silver()), before);
+    }
+    let changed = VARIANTS.replace("#bfcee5", "#00ff69");
+    fs::write(&config, &changed).unwrap();
+    let report = run(dir, &["build"]);
+    assert_eq!(report["built"], json!(["silver"]));
+    assert_eq!(report["skipped"], json!(["gold"]));
+    assert_eq!(gold(), before.0);
+    assert_ne!(silver(), before.1);
+    assert_eq!(fs::read_to_string(dir.join("coin.adsl")).unwrap(), COIN);
+    fs::write(dir.join("coin.adsl"), COIN.replace("#482238", "#110055")).unwrap();
+    assert_eq!(run(dir, &["build"])["built"], names);
+    fs::write(
+        &config,
+        changed
+            .split("name = \"silver\"")
+            .next()
+            .unwrap()
+            .trim_end()
+            .trim_end_matches("[[assets]]"),
+    )
+    .unwrap();
+    run(dir, &["build"]);
+    assert!(!out.join("silver.gif").exists());
+    assert!(out.join("gold.gif").exists());
+    assert!(!dir.join("library").exists());
 }
