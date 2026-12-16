@@ -1,0 +1,1 @@
+{"name":"Atelier.Tests","includePlatforms":["Editor"],"references":["Atelier.Runtime","Atelier.Editor"],"optionalUnityReferences":["TestAssemblies"]}
