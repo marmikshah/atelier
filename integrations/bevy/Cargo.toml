@@ -1,0 +1,23 @@
+[package]
+name = "atelier-bevy"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+bevy = { version = "=0.19.1", default-features = false, features = ["std", "bevy_asset", "bevy_sprite", "bevy_image", "png"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+viewer = ["bevy/bevy_winit", "bevy/bevy_render", "bevy/bevy_core_pipeline", "bevy/bevy_sprite_render", "bevy/x11"]
+
+[[example]]
+name = "finch"
+required-features = ["viewer"]
+
+[dev-dependencies]
+tempfile = "3"
