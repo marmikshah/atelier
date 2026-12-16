@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-wordmark-dark.png">
-    <img src="assets/logo-wordmark.png" width="384" alt="Atelier">
+    <img src="assets/logo-wordmark.png" width="400" alt="Atelier">
   </picture>
 </p>
 

@@ -23,7 +23,7 @@ export function SiteHeader({
             aria-label="Atelier home"
             aria-current={current === 'home' ? 'page' : undefined}
           >
-            <img src={`${base}wordmark.png`} width={151} height={48} alt="" />
+            <img src={`${base}wordmark.png`} width={100} height={32} alt="" />
           </a>
           <a href={`${base}remix.html`} aria-current={current === 'remix' ? 'page' : undefined}>
             Remix

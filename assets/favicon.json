@@ -1,0 +1,31 @@
+{
+  "ops": [
+    {"name":"doc_new","arguments":{"name":"Atelier icon","width":16,"height":16}},
+    {"name":"doc_palette","arguments":{"op":"set","colors":["#211931","#822e40","#c3473d","#fa7046","#ff9d55","#ffcd48","#fff7b1","#ff946e","#ffbc79","#103451","#0c777d","#25cdc2"]}},
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 0, "frame": 0, "x": 0, "y": 0,
+        "legend": {"K":0,"Q":1,"R":2,"O":3,"H":4,"Y":5,"W":6,"S":7,"P":8,"D":9,"B":10,"T":11},
+        "rows": [
+          "......KKKK......",
+          "..KKKKOYYOKKKK..",
+          ".KYYOOOOOOOOORK.",
+          ".KOSSSSSSSYYSOK.",
+          ".KOSSSDDSSWWSOK.",
+          ".KOPPDDDDPPPPOK.",
+          ".KOBDDTTDDBBBRK.",
+          ".KODDTBBTDDDDRK.",
+          ".KOBTTTTTTBYBRK.",
+          "KYYYYYYYYHHHHHHK",
+          "KOOOOOOOOOOOOORK",
+          ".KKKRRKKKKRRKKK.",
+          "...KORK..KORK...",
+          "..KORK....KORK..",
+          "..KORK....KORK..",
+          "..KKK......KKK.."
+        ]
+      }
+    }
+  ]
+}
