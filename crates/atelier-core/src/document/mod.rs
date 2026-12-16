@@ -22,11 +22,13 @@ use serde_json::{Value, json};
 
 use crate::raster;
 
+mod aseprite;
 mod budget;
 mod draw;
 mod export;
 mod font;
 mod fx;
+mod import;
 mod motion;
 mod operation;
 mod palette;
@@ -44,6 +46,7 @@ pub use font::{
     FontGlyph, FontMeta, MAX_FONT_GLYPHS, MAX_FONT_MAPPINGS, MAX_FONT_PIXELS, MAX_FONT_POINTS,
 };
 pub use fx::{DitherAxis, DitherPattern};
+pub use import::{ImportOptions, Imported, MAX_IMPORT_BYTES};
 pub use motion::{ParticleParams, RotSpriteParams, VerletParams, eval_motion_curve};
 pub use operation::{
     OpSide, color_array, color_or_index, draw_ops, fx_ops, operation_schema, validate_op,
@@ -1271,7 +1274,6 @@ impl Document {
     }
 
     /// Place (or replace) the cel image for (layer, frame) at offset (x, y).
-    #[cfg(test)]
     pub(crate) fn set_cel(
         &mut self,
         layer: usize,

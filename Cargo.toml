@@ -23,6 +23,7 @@ publish = false
 base64 = "0.23.1"
 blake3 = { version = "1.8.6", features = ["pure"] }
 clap = { version = "4.6", default-features = false, features = ["derive", "std", "help", "usage", "error-context"] }
+flate2 = "1.1.9"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 crc32fast = "1.5.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "gif"] }

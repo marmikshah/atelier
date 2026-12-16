@@ -1,7 +1,7 @@
 name: Fuzz
 
 # Scheduled and manual libFuzzer runs against untrusted input boundaries
-# (`A-DSL`, `.recipe` JSONL journals, and `.atelierpack` binary archives).
+# (`A-DSL`, `.recipe` JSONL journals, `.atelierpack` archives and Aseprite files).
 on:
   schedule:
     - cron: "0 4 * * 0"
@@ -27,6 +27,7 @@ jobs:
           - parse_dsl
           - parse_journal
           - unpack_archive
+          - import_aseprite
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

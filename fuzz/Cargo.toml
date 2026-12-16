@@ -35,3 +35,10 @@ path = "fuzz_targets/unpack_archive.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "import_aseprite"
+path = "fuzz_targets/import_aseprite.rs"
+test = false
+doc = false
+bench = false
