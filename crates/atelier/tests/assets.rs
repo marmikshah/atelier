@@ -195,6 +195,91 @@ fn watch_recovers_from_a_broken_source_without_an_output_loop() {
     reader.join().unwrap();
 }
 
+#[test]
+fn pack_keeps_durations_tags_and_blank_frames_across_pages() {
+    let temp = example();
+    let dir = temp.path();
+    let source = "new 4 4 test\nframe add count=3 duration_ms=75\ngrid L0 F0 @1,1 R:#ff0000 | R\ngrid L0 F1 @2,3 R:#ff0000 | R\ngrid L0 F3 @0,0 B:#0000ff | BB/BB\ntag 0..3 walk\n";
+    fs::create_dir(dir.join("art")).unwrap();
+    fs::write(dir.join("art/test.adsl"), source).unwrap();
+    fs::write(dir.join("art/coin.adsl"), COIN).unwrap();
+    let args = [
+        "pack",
+        "art",
+        "--out",
+        "textures/page",
+        "--max-size",
+        "16",
+        "--power-of-two",
+        "--padding",
+        "1",
+        "--extrude",
+        "1",
+        "--trim",
+        "--deduplicate",
+    ];
+    let r = run(dir, &args);
+    let pages = r["pages"].as_array().unwrap();
+    assert!(pages.len() > 1);
+    let index = dir.join("textures/page.json");
+    let bytes = fs::read(&index).unwrap();
+    let data: Value = serde_json::from_slice(&bytes).unwrap();
+    let test = &data["sprites"]["test"];
+    assert_eq!(test["tags"][0]["name"], "walk");
+    assert_eq!(test["frames"][0]["rect"], test["frames"][1]["rect"]);
+    assert_eq!(test["frames"][0]["page"], test["frames"][1]["page"]);
+    assert_eq!(test["frames"][1]["offset"], json!([2, 3]));
+    assert_eq!(test["frames"][0]["duration_ms"], 100);
+    assert_eq!(test["frames"][1]["duration_ms"], 75);
+    assert_eq!(test["frames"].as_array().unwrap().len(), 4);
+    let before = pages
+        .iter()
+        .map(|p| fs::read(dir.join("textures").join(p["file"].as_str().unwrap())).unwrap())
+        .collect::<Vec<_>>();
+    let q = run(dir, &args);
+    assert_eq!(r, q);
+    assert_eq!(bytes, fs::read(&index).unwrap());
+    for (p, b) in pages.iter().zip(before) {
+        assert_eq!(
+            fs::read(dir.join("textures").join(p["file"].as_str().unwrap())).unwrap(),
+            b
+        );
+    }
+    let failure = call(
+        dir,
+        &["pack", "art", "--out", "textures/page", "--max-size", "4"],
+        false,
+    );
+    assert!(failure["error"].as_str().unwrap().contains("coin frame 0"));
+    assert_eq!(bytes, fs::read(&index).unwrap());
+    run(dir, &["pack", "art", "--out", "textures/page"]);
+    assert!(!dir.join("textures/page-1.png").exists());
+}
+
+#[test]
+fn train_fits_a_single_bounded_page() {
+    let dir = tempdir().unwrap();
+    let r = run(
+        dir.path(),
+        &[
+            "pack",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../showcase/projects/the-saffron-line/the-saffron-line.json"
+            ),
+            "--out",
+            "train",
+            "--padding",
+            "2",
+        ],
+    );
+    assert_eq!(r["frames"], 48);
+    assert_eq!(
+        r["pages"],
+        json!([{"file":"train-0.png","width":1924,"height":368}])
+    );
+}
+
 fn stored(dir: &Path, id: &Value) -> Document {
     Document::load(&dir.join("library/documents").join(id.as_str().unwrap())).unwrap()
 }
@@ -298,6 +383,18 @@ fn grid_preview_is_read_only_and_color_key_is_opt_in() {
     let cleaned = stored(dir, &cleared["doc_id"]);
     assert_eq!(cleaned.flatten(0).get_pixel(1, 1)[3], 0);
     assert_eq!(fs::read(&path).unwrap(), before);
+}
+
+#[test]
+fn an_atlas_beside_its_sources_never_packs_its_own_pages() {
+    let temp = example();
+    let dir = temp.path();
+    let first = run(dir, &["pack", ".", "--out", "items"]);
+    assert_eq!(first["sprites"], 1);
+    assert_eq!(run(dir, &["pack", ".", "--out", "items"]), first);
+    let before = fs::read(dir.join("items-0.png")).unwrap();
+    call(dir, &["pack", "items-0.png", "--out", "items"], false);
+    assert_eq!(fs::read(dir.join("items-0.png")).unwrap(), before);
 }
 
 #[test]

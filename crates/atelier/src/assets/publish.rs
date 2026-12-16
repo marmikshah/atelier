@@ -85,10 +85,19 @@ impl Outputs {
                 for (name, digest) in &item.files {
                     check_name(name)?;
                     let suffix = name.strip_prefix(key).unwrap_or_default();
-                    let valid = matches!(
-                        suffix,
-                        ".gif" | ".apng" | ".aseprite" | ".png" | ".tres" | ".json" | ".ttf"
-                    );
+                    let valid = if owner == "build" {
+                        matches!(
+                            suffix,
+                            ".gif" | ".apng" | ".aseprite" | ".png" | ".tres" | ".json" | ".ttf"
+                        )
+                    } else {
+                        owner.strip_prefix("pack-") == Some(key.as_str())
+                            && (suffix == ".json"
+                                || suffix
+                                    .strip_prefix('-')
+                                    .and_then(|s| s.strip_suffix(".png"))
+                                    .is_some_and(|n| n.parse::<u32>().is_ok()))
+                    };
                     if !valid || blake3::Hash::from_hex(digest).is_err() {
                         return Err(format!("invalid output record for {name}"));
                     }
@@ -114,6 +123,17 @@ impl Outputs {
             },
             publish: BTreeSet::new(),
         })
+    }
+
+    pub fn owned_paths(&self) -> Result<BTreeSet<PathBuf>, String> {
+        let mut result = BTreeSet::new();
+        for file in self.old.items.values().flat_map(|item| item.files.keys()) {
+            let path = self.dir.join(file);
+            if regular(&path)? {
+                result.insert(path.canonicalize().map_err(|e| e.to_string())?);
+            }
+        }
+        Ok(result)
     }
 
     pub fn stage(&self) -> &Path {
@@ -189,7 +209,7 @@ impl Outputs {
                 backup.insert(name.clone());
             }
         }
-        // Retire obsolete generated files only if their contents still match.
+        // Retire obsolete generated pages only if their contents still match.
         for (name, hash) in previous {
             let path = self.dir.join(name);
             if !current.contains(name) && regular(&path)? && digest(&path)? == *hash {
@@ -254,12 +274,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builders_serialize_writes_to_the_same_directory() {
+    fn builders_and_packers_serialize_writes_to_the_same_directory() {
         let dir = tempfile::tempdir().unwrap();
         let building = Outputs::open(dir.path(), "build").unwrap();
-        assert!(Outputs::open(dir.path(), "build").is_err());
+        assert!(Outputs::open(dir.path(), "pack-ui").is_err());
         drop(building);
-        assert!(Outputs::open(dir.path(), "build").is_ok());
+        assert!(Outputs::open(dir.path(), "pack-ui").is_ok());
     }
 
     #[test]

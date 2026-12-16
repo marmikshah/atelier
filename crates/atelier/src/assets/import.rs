@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use atelier_core::document::{ImportOptions, Imported, MAX_IMPORT_BYTES};
+use atelier_core::document::{Document, ImportOptions, Imported, MAX_IMPORT_BYTES};
 use atelier_studio::{Studio, import_recipe};
 use serde_json::{Value, json};
 
@@ -69,6 +69,14 @@ fn decode(file: &Path, name: Option<&str>, opts: &ImportOptions) -> Result<Impor
         return Err("empty document name".into());
     }
     Imported::decode(name, &extension(file), &bytes, opts)
+}
+
+pub(super) fn read_sprite(path: &Path) -> Result<Document, String> {
+    let input = decode(path, None, &ImportOptions::default())?;
+    for warn in input.warnings {
+        eprintln!("{}: {warn}", path.display());
+    }
+    Ok(input.document)
 }
 
 fn preview(input: &Imported, path: &Path) -> Result<(), String> {

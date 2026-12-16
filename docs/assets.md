@@ -1,4 +1,4 @@
-# Build and import game assets
+# Build, pack and import game assets
 
 [Getting started](getting-started.md) · [Running Atelier](running.md) · [Development](development.md)
 
@@ -57,6 +57,46 @@ Here `--release` forces a fresh render of every asset. The command only writes l
 Normal builds compare the source, settings, renderer version and output hashes. Editing or deleting a generated file causes it to be recreated on the next build. Watch mode monitors the manifest and declared sources. Fix a syntax error and save again to resume. A failed render leaves the last working files available.
 
 Use a dedicated output directory on a filesystem with hard links and ignore it in Git. Atelier keeps a hidden inventory and lock there. It stages the requested files together, refuses to overwrite untracked files and rolls back ordinary publication failures. A successful build retires obsolete outputs only when their hashes still match. Keep the inventory alongside the files or rebuild into an empty directory.
+
+## Pack texture atlases
+
+Pack the two example animations into a texture for your renderer.
+
+```sh
+atelier pack docs/examples/coin.adsl docs/examples/spark.json --out target/game/items --max-size 2048 --padding 2 --extrude 1 --trim --deduplicate
+```
+
+This writes `items.json` and numbered pages starting with `items-0.png`. Give `--out` a filename stem. Pass multiple input files or a directory. Directory scans include immediate `.recipe`, `.adsl`, PNG, GIF, APNG and Aseprite files. List JSON passes explicitly. Each input needs a unique file stem. A static PNG is one frame. To split a PNG grid, import it and export the resulting recipe first.
+
+| Option | Behavior |
+| --- | --- |
+| `--max-size N` | Bound both page dimensions, including borders. Defaults to 2048 and accepts 1 through 8192. |
+| `--padding N` | Leave N transparent pixels on each side of a frame. |
+| `--extrude N` | Repeat the edge pixels N times between the content and the padding. |
+| `--trim` | Crop transparent margins and retain the original drawing offset. A fully transparent frame occupies a single transparent pixel. |
+| `--deduplicate` | Reuse identical pixel rectangles. Each frame keeps its own offset and duration. |
+| `--power-of-two` | Round each page dimension up to a power of two within the size limit. |
+| `--json` | Print the index path, sprite and frame counts, and page sizes. |
+
+Padding and extrusion default to zero. The other layout options are opt-in. Placement uses a stable sprite name and frame order. The packer starts another page if a frame fits on an empty page but no longer fits on the current one. A frame too large for an empty page fails the run.
+
+### Draw a packed frame
+
+The version 1 index maps a name to `source_size`, `frames` and `tags`. Page numbers and frame indices start at zero. Coordinates begin at the top left. Load each page's `file` relative to the JSON index. With the decoded page images in `images`, draw a frame on an HTML canvas like this.
+
+```js
+function drawFrame(ctx, atlas, images, name, frame, x, y) {
+  const sprite = atlas.sprites[name]
+  const { page, rect, offset, duration_ms } = sprite.frames[frame]
+  const [sx, sy, width, height] = rect
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(images[page], sx, sy, width, height,
+    x + offset[0], y + offset[1], width, height)
+  return duration_ms
+}
+```
+
+The rectangle excludes the border. Adding the offset keeps the sprite anchored during playback. Tag ranges include both endpoints.
 
 ## Import existing art
 
