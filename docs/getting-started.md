@@ -73,7 +73,7 @@ spritesheets (+JSON or Godot `.tres`), GIFs, APNGs, layered `.aseprite` files, o
 
 ## Use artwork in a game
 
-The [game asset guide](assets.md) covers the development build's project manifest and build command. The example includes a spinning coin and a spark, with Godot and JSON outputs.
+The [game asset guide](assets.md) covers the development build's project manifest and import command. The example includes a spinning coin and a spark, with Godot and JSON outputs.
 
 ## Find tools and arguments
 

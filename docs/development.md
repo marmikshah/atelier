@@ -70,9 +70,9 @@ The standard CLI includes the full [Atelier-VL workflow](atelier-vl.md). Run `ca
 
 ## Test game assets
 
-The [asset workflows](assets.md) run against the built CLI in temporary projects. Run `cargo test --locked -p atelier --test assets`. Add `--no-default-features` to cover the smaller editor build. The integration tests include a watch process, cache invalidation and failed builds.
+The [asset workflows](assets.md) run against the built CLI in temporary projects. Run `cargo test --locked -p atelier --test assets`. Add `--no-default-features` to cover the smaller editor build. The integration tests include a watch process, failed builds and importing into a fresh library.
 
-CLI orchestration lives under `crates/atelier/src/assets/`. When renderer behavior changes within one package version, bump the render cache revision in `assets/build.rs` and check a clean build against an incremental one.
+CLI orchestration lives under `crates/atelier/src/assets/`. The core owns [image decoding](../crates/atelier-core/src/document/import.rs). Studio [encodes imported artwork as a recipe](../crates/atelier-studio/src/import.rs). When renderer behavior changes within one package version, bump the render cache revision in `assets/build.rs` and check a clean build against an incremental one.
 
 ## Work on the website
 

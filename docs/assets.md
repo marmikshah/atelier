@@ -1,8 +1,8 @@
-# Build game assets
+# Build and import game assets
 
 [Getting started](getting-started.md) · [Running Atelier](running.md) · [Development](development.md)
 
-The build command is available in the development checkout. From the repository root, run `cargo build --locked -p atelier` and use `./target/debug/atelier` in place of `atelier` below. It also works with `--no-default-features`.
+These commands are available in the development checkout. From the repository root, run `cargo build --locked -p atelier` and use `./target/debug/atelier` in place of `atelier` below. They also work with `--no-default-features`.
 
 ## Build a project
 
@@ -57,3 +57,36 @@ Here `--release` forces a fresh render of every asset. The command only writes l
 Normal builds compare the source, settings, renderer version and output hashes. Editing or deleting a generated file causes it to be recreated on the next build. Watch mode monitors the manifest and declared sources. Fix a syntax error and save again to resume. A failed render leaves the last working files available.
 
 Use a dedicated output directory on a filesystem with hard links and ignore it in Git. Atelier keeps a hidden inventory and lock there. It stages the requested files together, refuses to overwrite untracked files and rolls back ordinary publication failures. A successful build retires obsolete outputs only when their hashes still match. Keep the inventory alongside the files or rebuild into an empty directory.
+
+## Import existing art
+
+```sh
+atelier import docs/examples/generated/coin.aseprite --name coin
+atelier import docs/examples/generated/coin.gif --name coin-gif
+atelier import docs/examples/generated/spark.apng --name spark-animation
+atelier library verify
+```
+
+Each import creates a new document and prints its ID. Use `--json` for dimensions, frame and layer counts, palette size, warnings and the ID. The source file stays untouched. Use `--home DIR` to select a store.
+
+### Slice a PNG sheet
+
+By default a static PNG becomes one frame. Preview the grid before storing a sheet. Give each preview a new filename.
+
+```sh
+atelier import docs/examples/generated/spark.png --auto --preview target/spark-grid.png
+atelier import docs/examples/generated/spark.png --tile-w 8 --tile-h 8 --duration-ms 100 --name spark-grid
+atelier export spark-grid target/spark-grid.recipe
+```
+
+`--auto` looks for regular transparent gutters or a strip of square frames. The preview keeps the original grid layout with gray lines between frames. Add `--json` to read `grid.columns` and `grid.rows`. Check the result because a transparent area inside a sprite can resemble a gutter. For ambiguous layouts, specify both dimensions. Cells must divide the image evenly and are read left to right, then top to bottom.
+
+To remove a flat background, pass `--transparent '#ff00ff'`. This clears **every** exact RGB match, including matching pixels inside the subject. The default preserves the original colours. An image with up to 256 distinct visible colours gets a palette when it has none. Images with more colours keep their pixels without palette reduction.
+
+### What survives conversion
+
+- **Aseprite** imports RGB, grayscale and indexed image layers with supported blends, visibility, opacity, timing, palette and tags. Linked cels become independently editable pixels. Groups are flattened into layer order. Check warnings for unsupported blending, clipped pixels or skipped metadata. Tilemap layers are unsupported.
+- **GIF and APNG** import the displayed animation as one layer after compositing partial frames. Frame delays are rounded to milliseconds.
+- **Portable recipes** contain the operations and pixel data needed to replay the import without the original file. Keep the original if you need format-specific features.
+
+Inputs are limited to 64 MiB, 4096 frames, 4096 pixels per frame dimension and the editor's aggregate decoded pixel budget. An import that would exceed the 64 MiB or 100,000-operation recipe limit fails before committing a document.

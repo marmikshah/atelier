@@ -6,12 +6,15 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use atelier_core::document::Document;
+use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
 use tempfile::{TempDir, tempdir};
 
 const COIN: &str = include_str!("../../../docs/examples/coin.adsl");
 const SPARK: &str = include_str!("../../../docs/examples/spark.json");
 const PROJECT: &str = include_str!("../../../docs/examples/atelier.toml");
+const TORCH: &str = include_str!("../../../showcase/replays/opus-5.5-xhigh/torch.recipe");
 
 fn example() -> TempDir {
     let temp = tempdir().unwrap();
@@ -192,6 +195,111 @@ fn watch_recovers_from_a_broken_source_without_an_output_loop() {
     reader.join().unwrap();
 }
 
+fn stored(dir: &Path, id: &Value) -> Document {
+    Document::load(&dir.join("library/documents").join(id.as_str().unwrap())).unwrap()
+}
+
+#[test]
+fn imports_replay_identically_without_source_files() {
+    let temp = example();
+    let dir = temp.path();
+    fs::write(dir.join("torch.recipe"), TORCH).unwrap();
+    fs::write(
+        dir.join("atelier.toml"),
+        PROJECT
+            .replace("coin.adsl", "torch.recipe")
+            .replace("\"godot\"", "\"godot\", \"apng\""),
+    )
+    .unwrap();
+    run(dir, &["build"]);
+    let origin = run(dir, &["replay", "torch.recipe"]);
+    let original = stored(dir, &origin["doc_id"]);
+    for ext in ["aseprite", "apng", "gif"] {
+        let file = format!("generated/coin.{ext}");
+        let imported = run(dir, &["import", &file]);
+        let id = &imported["doc_id"];
+        let a = stored(dir, id);
+        assert_eq!(a.meta().frames.len(), 10);
+        if ext == "aseprite" {
+            assert_eq!(json!(original.meta().tags), json!(a.meta().tags));
+            assert_eq!(json!(original.meta().layers), json!(a.meta().layers));
+            assert_eq!(original.meta().palette, a.meta().palette);
+        }
+        fs::remove_file(dir.join(&file)).unwrap();
+        let journal = dir
+            .join("library/documents")
+            .join(id.as_str().unwrap())
+            .join("doc.recipe");
+        let dest = tempdir().unwrap();
+        let replay = run(dest.path(), &["replay", journal.to_str().unwrap()]);
+        let b = stored(dest.path(), &replay["doc_id"]);
+        assert_eq!(json!(a.meta().frames), json!(b.meta().frames));
+        assert_eq!(json!(a.meta().layers), json!(b.meta().layers));
+        assert_eq!(json!(a.meta().tags), json!(b.meta().tags));
+        assert_eq!(a.meta().palette, b.meta().palette);
+        for i in 0..10 {
+            assert_eq!(a.flatten(i), b.flatten(i));
+            assert_eq!(a.flatten(i), original.flatten(i), "{ext} frame {i}");
+        }
+        assert_eq!(run(dest.path(), &["library", "verify"])["ok"], true);
+    }
+}
+
+#[test]
+fn grid_preview_is_read_only_and_color_key_is_opt_in() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let mut sheet = RgbaImage::new(8, 8);
+    for (x, y, r) in [(1, 1, 10), (5, 1, 20), (1, 5, 30), (5, 5, 40)] {
+        sheet.put_pixel(x, y, Rgba([r, 100, 200, 255]));
+    }
+    let path = dir.join("grid.png");
+    sheet.save(&path).unwrap();
+    let before = fs::read(&path).unwrap();
+    let preview = run(
+        dir,
+        &["import", "grid.png", "--auto", "--preview", "plan.png"],
+    );
+    assert_eq!(preview["frames"], 4);
+    assert_eq!(preview["width"], 4);
+    assert!(preview.get("doc_id").is_none());
+    assert!(!dir.join("library").exists());
+    call(
+        dir,
+        &["import", "grid.png", "--tile-w", "3", "--tile-h", "4"],
+        false,
+    );
+    call(dir, &["import", "grid.png", "--preview", "grid.png"], false);
+    fs::write(dir.join("bad.ase"), b"no header").unwrap();
+    call(dir, &["import", "bad.ase"], false);
+    assert!(!dir.join("library").exists());
+    let raw = run(
+        dir,
+        &[
+            "import",
+            "grid.png",
+            "--tile-w",
+            "4",
+            "--tile-h",
+            "4",
+            "--duration-ms",
+            "88",
+        ],
+    );
+    let ordinary = stored(dir, &raw["doc_id"]);
+    assert_eq!(ordinary.meta().frames[2].duration_ms, 88);
+    for i in 0..4 {
+        assert_eq!(ordinary.flatten(i).get_pixel(1, 1)[0], (i as u8 + 1) * 10);
+    }
+    let cleared = run(
+        dir,
+        &["import", "grid.png", "--auto", "--transparent", "#0a64c8"],
+    );
+    let cleaned = stored(dir, &cleared["doc_id"]);
+    assert_eq!(cleaned.flatten(0).get_pixel(1, 1)[3], 0);
+    assert_eq!(fs::read(&path).unwrap(), before);
+}
+
 #[test]
 fn corrupted_inventory_does_not_remove_arbitrary_files() {
     let temp = example();
@@ -206,6 +314,29 @@ fn corrupted_inventory_does_not_remove_arbitrary_files() {
     fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
     call(dir, &["build"], false);
     assert_eq!(fs::read(out.join("notes.txt")).unwrap(), bytes);
+}
+
+#[test]
+fn opaque_strip_preview_preserves_grid_shape_and_high_color_import_keeps_rgba() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let strip = RgbaImage::from_pixel(32, 8, Rgba([11, 22, 33, 255]));
+    strip.save(dir.join("strip.png")).unwrap();
+    let p = run(
+        dir,
+        &["import", "strip.png", "--auto", "--preview", "view.png"],
+    );
+    assert_eq!(p["grid"], json!({"columns":4,"rows":1}));
+    assert_eq!(
+        image::image_dimensions(dir.join("view.png")).unwrap(),
+        (37, 10)
+    );
+    let gradient = RgbaImage::from_fn(32, 32, |x, y| Rgba([x as u8, y as u8, 42, 137]));
+    gradient.save(dir.join("many.png")).unwrap();
+    let imported = run(dir, &["import", "many.png"]);
+    assert_eq!(imported["palette"], 0);
+    assert!(!imported["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(stored(dir, &imported["doc_id"]).cel_full(0, 0), gradient);
 }
 
 #[test]

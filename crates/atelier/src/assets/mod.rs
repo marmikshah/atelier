@@ -8,6 +8,7 @@ use clap::Parser;
 use serde_json::{Value, json};
 
 mod build;
+mod import;
 mod publish;
 
 #[derive(Parser)]
@@ -15,6 +16,8 @@ mod publish;
 enum Command {
     /// Rebuild game assets from a versioned atelier.toml.
     Build(build::Options),
+    /// Create an editable, replayable document from existing artwork.
+    Import(import::Options),
 }
 
 pub(super) async fn run(args: &[String]) -> i32 {
@@ -27,6 +30,7 @@ pub(super) async fn run(args: &[String]) -> i32 {
     };
     match command {
         Command::Build(opts) => build::run(opts).await,
+        Command::Import(opts) => report("import", opts.json, import::run(opts)),
     }
 }
 
@@ -137,4 +141,9 @@ fn path_string(path: &Path) -> Result<&str, String> {
 
 fn read_text(path: &Path) -> Result<String, String> {
     crate::replay::read_source(path, &path.display().to_string())
+}
+
+fn quantity(count: usize, noun: &str) -> String {
+    let suffix = if count == 1 { "" } else { "s" };
+    format!("{count} {noun}{suffix}")
 }
