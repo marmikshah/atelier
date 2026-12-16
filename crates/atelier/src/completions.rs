@@ -68,7 +68,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     cmd="${{COMP_WORDS[1]:-}}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "demo new list preview export doctor call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "demo new list preview export doctor build call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
         return 0
     fi
 
@@ -79,6 +79,9 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             else
                 COMPREPLY=( $(compgen -W "--file --stdin --home --image-out --help" -- "$cur") )
             fi
+            ;;
+        build)
+            COMPREPLY=( $(compgen -f -W "--manifest-path --watch --release --json --help" -- "$cur") )
             ;;
         apply)
             COMPREPLY=( $(compgen -f -W "--stdin --home --image-out --help" -- "$cur") )
@@ -146,6 +149,7 @@ complete -F _atelier atelier
 _atelier() {{
     local -a commands tools agents skills
     commands=(
+        'build:Build assets from atelier.toml'
         'demo:Make a bundled animation'
         'new:Create a document'
         'list:List documents'
@@ -182,6 +186,9 @@ _atelier() {{
             else
                 _arguments '--file[Read JSON args from file]:file:_files' '--stdin[Read JSON args from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save inline PNG]:file:_files' '--help[Show help]'
             fi
+            ;;
+        build)
+            _arguments '*:source:_files' '--manifest-path:manifest-path:_files' '--watch' '--release' '--json' '--help'
             ;;
         apply)
             _arguments '1:pass:_files' '--stdin[Read pass from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save contact sheet]:file:_files' '--help[Show help]'
@@ -228,7 +235,7 @@ _atelier "$@"
         "fish" => {
             let mut out = String::from(
                 "complete -c atelier -f\n\
-                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor call apply replay dsl library init tools skills connect install status uninstall completions'\n",
+                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor build call apply replay dsl library init tools skills connect install status uninstall completions'\n",
             );
             for tool in ToolName::ALL {
                 out.push_str(&format!(
@@ -239,6 +246,7 @@ _atelier "$@"
                 "complete -c atelier -n '__fish_seen_subcommand_from library' -a 'verify pack unpack rm reset'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from dsl' -a 'encode decode score decompile corrupt'\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from build' -F -l manifest-path -l watch -l release -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from tools' -l markdown -l json -l schema -l help\n",
             );
             for skill in crate::skills::ALL {
@@ -263,6 +271,10 @@ mod tests {
             let script = generate(shell).expect(shell);
             assert!(script.contains("doc_paint_grid"), "{shell} missing tools");
             assert!(script.contains("doc_apply"), "{shell} missing doc_apply");
+            assert!(
+                script.contains("manifest-path"),
+                "{shell} missing manifest-path"
+            );
             assert!(script.contains("completions"), "{shell} missing subcommand");
         }
         assert!(generate("powershell").is_none());

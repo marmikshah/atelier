@@ -1,0 +1,9 @@
+new 12 12 coin
+pal set #482238 #9c482b #ee9b31 #ffdd63 #fff3b0
+layer rename index=0 name=coin
+frame add count=3 duration_ms=100
+grid L0 F0 @1,1 K:0 B:1 G:2 Y:3 W:4 | ...KKKK.../..KYYYYK../.KYWYYYGK./KWYGGGGYGK/KWYGYYGYGK/KYYGYYGYGK/KYYGGGGYGK/.KGYYYYBK./..KGBBBK../...KKKK...
+grid L0 F1 @3,1 K:0 B:1 G:2 Y:3 W:4 | ..KK../.KYYK./KYWWGK/KWYGBK/KYYGBK/KYYGBK/KYYGBK/KYGBBK/.KGBK./..KK..
+grid L0 F2 @4,1 K:0 B:1 G:2 Y:3 W:4 | .KK./KYBK/KWGK/KYGK/KYGK/KYGK/KYGK/KGBK/KGBK/.KK.
+grid L0 F3 @3,1 K:0 B:1 G:2 Y:3 W:4 | ..KK../.KYYK./KGWWYK/KBGYWK/KBGYYK/KBGYYK/KBGYYK/KBBGYK/.KBGK./..KK..
+tag 0..3 spin
