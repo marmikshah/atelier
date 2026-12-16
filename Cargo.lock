@@ -83,6 +83,7 @@ name = "atelier-core"
 version = "0.4.0"
 dependencies = [
  "ab_glyph",
+ "flate2",
  "image",
  "png",
  "schemars",
