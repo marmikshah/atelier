@@ -32,6 +32,7 @@ mod craft;
 #[cfg(feature = "research")]
 pub mod decompile;
 pub mod dsl;
+mod import;
 mod integrity;
 mod journal;
 mod ops_export;
@@ -52,6 +53,7 @@ pub use control::{
     DocumentId, DumpMode, ExportOp, FontOp, FrameOp, LayerOp, LookBackground, LookMode, PaletteOp,
     PaletteScheme, ReferenceOp, RegionOp, RescaleMethod, RescaleOp, SeamAxis, SheetMeta, ToolName,
 };
+pub use import::import_recipe;
 pub use integrity::{IntegrityIssue, IntegritySeverity, StoreIntegrityReport};
 pub use journal::{
     JournalEntry, MAX_JOURNAL_BYTES, MAX_JOURNAL_ENTRIES, ParsedJournal, parse_journal,

@@ -68,7 +68,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     cmd="${{COMP_WORDS[1]:-}}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "demo new list preview export doctor build call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "demo new list preview export doctor build import call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
         return 0
     fi
 
@@ -82,6 +82,9 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             ;;
         build)
             COMPREPLY=( $(compgen -f -W "--manifest-path --watch --release --json --help" -- "$cur") )
+            ;;
+        import)
+            COMPREPLY=( $(compgen -f -W "--name --tile-w --tile-h --auto --duration-ms --transparent --preview --home --json --help" -- "$cur") )
             ;;
         apply)
             COMPREPLY=( $(compgen -f -W "--stdin --home --image-out --help" -- "$cur") )
@@ -150,6 +153,7 @@ _atelier() {{
     local -a commands tools agents skills
     commands=(
         'build:Build assets from atelier.toml'
+        'import:Import an editable sprite'
         'demo:Make a bundled animation'
         'new:Create a document'
         'list:List documents'
@@ -189,6 +193,9 @@ _atelier() {{
             ;;
         build)
             _arguments '*:source:_files' '--manifest-path:manifest-path:_files' '--watch' '--release' '--json' '--help'
+            ;;
+        import)
+            _arguments '*:source:_files' '--name' '--tile-w' '--tile-h' '--auto' '--duration-ms' '--transparent' '--preview:preview:_files' '--home:home:_files' '--json' '--help'
             ;;
         apply)
             _arguments '1:pass:_files' '--stdin[Read pass from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save contact sheet]:file:_files' '--help[Show help]'
@@ -235,7 +242,7 @@ _atelier "$@"
         "fish" => {
             let mut out = String::from(
                 "complete -c atelier -f\n\
-                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor build call apply replay dsl library init tools skills connect install status uninstall completions'\n",
+                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor build import call apply replay dsl library init tools skills connect install status uninstall completions'\n",
             );
             for tool in ToolName::ALL {
                 out.push_str(&format!(
@@ -247,6 +254,7 @@ _atelier "$@"
                  complete -c atelier -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from dsl' -a 'encode decode score decompile corrupt'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from build' -F -l manifest-path -l watch -l release -l json -l help\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from import' -F -l name -l tile-w -l tile-h -l auto -l duration-ms -l transparent -l preview -l home -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from tools' -l markdown -l json -l schema -l help\n",
             );
             for skill in crate::skills::ALL {
@@ -271,10 +279,9 @@ mod tests {
             let script = generate(shell).expect(shell);
             assert!(script.contains("doc_paint_grid"), "{shell} missing tools");
             assert!(script.contains("doc_apply"), "{shell} missing doc_apply");
-            assert!(
-                script.contains("manifest-path"),
-                "{shell} missing manifest-path"
-            );
+            for word in ["manifest-path", "tile-w"] {
+                assert!(script.contains(word), "{shell} missing {word}");
+            }
             assert!(script.contains("completions"), "{shell} missing subcommand");
         }
         assert!(generate("powershell").is_none());
