@@ -1,0 +1,21 @@
+version = 1
+
+[project]
+output = "generated/variants"
+
+[palettes.silver]
+"#9c482b" = "#454961"
+"#ee9b31" = "#848da6"
+"#ffdd63" = "#bfcee5"
+"#fff3b0" = "#f1f9ff"
+
+[[assets]]
+name = "gold"
+source = "coin.adsl"
+export = ["gif", "aseprite", "spritesheet"]
+
+[[assets]]
+name = "silver"
+source = "coin.adsl"
+palette = "silver"
+export = ["gif", "aseprite", "spritesheet"]

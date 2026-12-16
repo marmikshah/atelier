@@ -21,6 +21,29 @@ impl Document {
         Ok(())
     }
 
+    /// Substitute RGB values once across every cel and stored swatch.
+    /// Preserve the original alpha, including partially transparent pixels.
+    pub fn recolor_rgb(&mut self, colors: &std::collections::BTreeMap<[u8; 3], [u8; 3]>) {
+        let replace = |p: &mut [u8; 4]| {
+            let [r, g, b, _] = *p;
+            if let Some(to) = colors.get(&[r, g, b]) {
+                p[..3].copy_from_slice(to);
+                return true;
+            }
+            false
+        };
+        for (key, (_, _, image)) in &mut self.cels {
+            for pixel in image.pixels_mut() {
+                if replace(&mut pixel.0) {
+                    self.dirty.insert(*key);
+                }
+            }
+        }
+        for swatch in &mut self.meta.palette {
+            replace(swatch);
+        }
+    }
+
     /// Swap a set of colours across the whole document in one pass — the
     /// recolour-variant workflow (one sprite, many palettes). For every cel
     /// (filtered by optional `layer`/`frame`), every pixel matching a `from`
@@ -163,4 +186,18 @@ impl Document {
         }
         Ok(())
     }
+}
+
+#[test]
+fn rgb_variants_swap_simultaneously_and_retain_partial_alpha() {
+    let mut doc = Document::new("pair", 1, 1);
+    doc.set_palette(vec![[1, 2, 3, 0], [4, 5, 6, 255], [7, 8, 9, 100]])
+        .unwrap();
+    doc.fill_cel(0, 0, [1, 2, 3, 77]).unwrap();
+    doc.recolor_rgb(&[([1, 2, 3], [4, 5, 6]), ([4, 5, 6], [1, 2, 3])].into());
+    assert_eq!(doc.get_pixel(0, 0, 0, 0).unwrap(), [4, 5, 6, 77]);
+    assert_eq!(
+        doc.meta().palette,
+        [[4, 5, 6, 0], [1, 2, 3, 255], [7, 8, 9, 100]]
+    );
 }

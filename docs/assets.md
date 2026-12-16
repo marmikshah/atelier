@@ -46,6 +46,26 @@ Scale defaults to 1 and accepts integers through 16. It applies to image exports
 
 Use relative paths within the project, without symlinks or `..`. Keep source files outside the output directory. Use a unique name containing letters, digits, dots, underscores or hyphens. Atelier checks filenames case-insensitively and rejects collisions before rendering.
 
+### Named palette variants
+
+Try `atelier build --manifest-path docs/examples/variants.toml --json`. The [variant manifest](examples/variants.toml) builds gold and silver from a single [coin animation](examples/coin.adsl). Both keep their animation timing and layered Aseprite output.
+
+```toml
+[palettes.silver]
+"#ffdd63" = "#bfcee5"
+"#fff3b0" = "#f1f9ff"
+
+[[assets]]
+name = "silver"
+source = "coin.adsl"
+palette = "silver"
+export = ["gif", "aseprite"]
+```
+
+Add these tables to a version 1 manifest. The asset name gives the file stem, here `silver.gif` and `silver.aseprite`. Omit `palette` to render the original. Each named table maps 1 to 256 exact `#rrggbb` values. Substitutions run simultaneously across layers and stored swatches so colours can trade places. Alpha is preserved. Unknown names, duplicate source colours and malformed entries fail before rendering.
+
+Change one silver swatch with `--watch` running. Only assets using that map rebuild. Editing `coin.adsl` invalidates both variants.
+
 ### Builds in CI
 
 ```sh

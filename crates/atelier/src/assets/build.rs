@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -30,6 +30,8 @@ struct Manifest {
     version: u32,
     project: Project,
     assets: Vec<Asset>,
+    #[serde(default)]
+    palettes: BTreeMap<String, Palette>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +48,37 @@ struct Asset {
     export: Vec<Format>,
     #[serde(default = "native")]
     scale: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    palette: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(try_from = "BTreeMap<String,String>")]
+struct Palette(BTreeMap<[u8; 3], [u8; 3]>);
+
+impl TryFrom<BTreeMap<String, String>> for Palette {
+    type Error = String;
+    fn try_from(raw: BTreeMap<String, String>) -> Result<Self, String> {
+        if raw.is_empty() || raw.len() > atelier_core::document::MAX_PALETTE_COLORS {
+            return Err(format!(
+                "expected 1 to {} palette substitutions",
+                atelier_core::document::MAX_PALETTE_COLORS
+            ));
+        }
+        let color = |value: &str| {
+            if !value.starts_with('#') {
+                return Err(format!("expected #rrggbb, got '{value}'"));
+            }
+            super::import::parse_rgb(value).map_err(|_| format!("expected #rrggbb, got '{value}'"))
+        };
+        let mut entries = BTreeMap::new();
+        for (from, to) in raw {
+            if entries.insert(color(&from)?, color(&to)?).is_some() {
+                return Err(format!("duplicate palette source '{from}'"));
+            }
+        }
+        Ok(Self(entries))
+    }
 }
 
 fn native() -> u32 {
@@ -139,12 +172,26 @@ impl Asset {
             .collect()
     }
 
-    async fn build(&self, root: &Path, outputs: &mut Outputs, force: bool) -> Result<bool, String> {
+    async fn build(
+        &self,
+        root: &Path,
+        outputs: &mut Outputs,
+        force: bool,
+        palette: Option<&Palette>,
+    ) -> Result<bool, String> {
         let text = read_text(&root.join(&self.source))?;
         let mut hash = blake3::Hasher::new();
         // Bump the cache revision for rendering changes between package releases.
         hash.update(concat!("atelier-render-v1/", env!("CARGO_PKG_VERSION")).as_bytes());
         hash.update(&serde_json::to_vec(self).map_err(|e| e.to_string())?);
+        if let Some(map) = palette {
+            hash.update(b"palette-v1");
+            hash.update(&(map.0.len() as u64).to_le_bytes());
+            for (from, to) in &map.0 {
+                hash.update(from);
+                hash.update(to);
+            }
+        }
         hash.update(text.as_bytes());
         let fingerprint = hash.finalize().to_hex().to_string();
         let files = self.files();
@@ -152,6 +199,11 @@ impl Asset {
             return Ok(false);
         }
         let rendered = Render::new(&self.source, &text).await?;
+        if let Some(map) = palette {
+            let mut doc = rendered.document()?;
+            doc.recolor_rgb(&map.0);
+            doc.save(&rendered.studio.documents_dir().join(&rendered.id))?;
+        }
         for f in &self.export {
             let path = outputs
                 .stage()
@@ -226,7 +278,19 @@ impl Manifest {
         let output_prefix = normalized(output);
         let mut names = BTreeSet::new();
         let mut paths = BTreeSet::new();
+        let mut palettes = BTreeSet::new();
+        for name in manifest.palettes.keys() {
+            check_name(name)?;
+            if !palettes.insert(name.to_lowercase()) {
+                return Err(format!("duplicate palette '{name}'"));
+            }
+        }
         for a in &manifest.assets {
+            if let Some(name) = &a.palette
+                && !manifest.palettes.contains_key(name)
+            {
+                return Err(format!("{}: unknown palette '{name}'", a.name));
+            }
             check_name(&a.name)?;
             relative(root, &a.source)?;
             if normalized(&a.source).starts_with(&output_prefix)
@@ -262,7 +326,15 @@ impl Manifest {
         let mut skipped = Vec::new();
         for asset in &self.assets {
             let changed = asset
-                .build(root, &mut outputs, force)
+                .build(
+                    root,
+                    &mut outputs,
+                    force,
+                    asset
+                        .palette
+                        .as_ref()
+                        .and_then(|name| self.palettes.get(name)),
+                )
                 .await
                 .map_err(|e| format!("{} ({}): {e}", asset.name, asset.source.display()))?;
             if changed {
