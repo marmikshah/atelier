@@ -198,3 +198,21 @@ protection rules such as required reviewers can be added. The registry reads
 the image's labels anonymously, so the GHCR package must stay public; a
 package pushed by this public repository's workflow is public from its first
 release.
+
+## Keep a fuzz regression
+
+The [scheduled workflow](../.github/workflows/fuzz.yml) explores inputs on nightly. Keep each confirmed regression in the regular stable Rust tests so every PR exercises it after the artifact expires.
+
+1. Read the failed job summary for the revision and target. In a disposable checkout at that revision, download the named artifact with the printed `gh run download` command. If the summary says no input was captured, investigate the first failing step before looking for a test case.
+2. Install `cargo-fuzz` with `cargo install cargo-fuzz --locked` and a nightly toolchain. Replay one file with `cargo +nightly fuzz run parse_dsl PATH`. Substitute the failing target and file. Use `cargo +nightly fuzz tmin parse_dsl PATH` to reduce it, then remove irrelevant details by hand.
+3. Review the minimal case. Keep raw artifacts private and follow the [security policy](../.github/SECURITY.md) for security reports. Write a test of the expected production behavior. Check it fails before the fix, passes after it and leaves the fuzz assertion intact.
+4. Run `cargo test --locked` on the pinned stable toolchain and replay the original file on nightly. Saved regression tests use inline data or checked-in fixtures and require no artifact downloads.
+
+| Target | Production code and test location |
+| --- | --- |
+| `parse_dsl` | `atelier-studio/src/dsl.rs` |
+| `parse_journal` | `atelier-studio/src/journal.rs` |
+| `unpack_archive` | `atelier-studio/src/archive.rs` |
+| `import_aseprite` | `atelier-core/src/document/aseprite.rs` |
+
+For example, the December A-DSL failure reduces to `new a=true b=false c=true`. Its three flags must survive re-encoding without becoming dimensions. Run `cargo test --locked -p atelier-studio flags_do_not_become_positional_dimensions` to exercise it.
