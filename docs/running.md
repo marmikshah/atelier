@@ -205,6 +205,20 @@ printed with its layer name and the pixels it changed, in terminal colour:
 atelier replay sprite.recipe --show | less -R
 ```
 
+### Debug one operation
+
+```sh
+atelier replay docs/examples/coin.adsl --debug
+atelier replay docs/examples/coin.adsl --step 5 --image-out target/step.png --json
+atelier replay docs/examples/coin.adsl --step last --frame 2 --json
+```
+
+Both A-DSL and recipe files use **one-based operations** and **zero-based animation frames**. Blank lines, comments and the A-DSL ID header count toward the original line number only. The full file must parse. Each selection runs through the chosen operation in a temporary library, keeping only the previous and current document. Going back or jumping rebuilds that prefix. Nothing is published.
+
+Use `n`, `b`, `j 5` and `q` to advance, go back, jump and quit. Shaded blocks and crosses mark the changed area. Large canvases are sampled to fit the terminal. The PNG always uses native size and needs a new path.
+
+Version 1 JSON includes `step`, `steps`, `line`, `tool`, `op`, layer, frame, all frame durations, layers, palette and tags. The selected frame defaults to the operation's target or frame zero. `bounds` gives the visible difference from the same frame before that operation as `[x,y,width,height]`. Metadata edits can leave it null. Source errors return `ok: false`, `error` and the line or step when available.
+
 ## HTTP server and Linux daemon
 
 Run a foreground server:
