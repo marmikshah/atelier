@@ -50,6 +50,12 @@ jobs:
           ATELIER_BIN: ${{ github.workspace }}/target/release/atelier
         run: python3 -m unittest discover -s tools/tests
 
+      - name: Test VS Code preview with the built editor
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          ATELIER_BIN: ${{ github.workspace }}/target/release/atelier
+        run: node --test integrations/vscode/test/preview.test.js
+
   windows:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Rust (Windows)
