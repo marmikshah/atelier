@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "com.atelier.atlas": "file:../../Package",
+    "com.unity.test-framework": "1.4.5",
+    "com.unity.modules.animation": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0"
+  },
+  "testables": ["com.atelier.atlas"]
+}
