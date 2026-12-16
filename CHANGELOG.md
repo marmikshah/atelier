@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - [Project builds](docs/assets.md#build-a-project) with a versioned `atelier.toml`, incremental rendering, watch mode and JSON build reports.
+- [Texture atlas packing](docs/assets.md#pack-texture-atlases) with bounded pages, transparent trimming, edge extrusion and duplicate-frame reuse.
 - [Native import](docs/assets.md#import-existing-art) for Aseprite files, PNG grids, GIFs and APNGs. Imports produce editable documents and portable recipes in both editor builds.
 
 ## [0.4.0] - 2026-12-12

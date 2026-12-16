@@ -13,5 +13,6 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::too_many_arguments)]
 
+pub mod atlas;
 pub mod document;
 pub mod raster;

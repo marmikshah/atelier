@@ -1,4 +1,4 @@
-//! File-based asset workflows. Project builds never open the user's library.
+//! File-based asset workflows. Build and pack never open the user's library.
 use std::path::Path;
 
 use atelier_core::document::Document;
@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 mod build;
 mod import;
+mod pack;
 mod publish;
 
 #[derive(Parser)]
@@ -16,6 +17,8 @@ mod publish;
 enum Command {
     /// Rebuild game assets from a versioned atelier.toml.
     Build(build::Options),
+    /// Pack selected sprites into size-limited texture pages and a JSON index.
+    Pack(pack::Options),
     /// Create an editable, replayable document from existing artwork.
     Import(import::Options),
 }
@@ -28,10 +31,12 @@ pub(super) async fn run(args: &[String]) -> i32 {
             return e.exit_code();
         }
     };
-    match command {
-        Command::Build(opts) => build::run(opts).await,
-        Command::Import(opts) => report("import", opts.json, import::run(opts)),
-    }
+    let (name, as_json, result) = match command {
+        Command::Build(opts) => return build::run(opts).await,
+        Command::Pack(opts) => ("pack", opts.json, pack::run(opts).await),
+        Command::Import(opts) => ("import", opts.json, import::run(opts)),
+    };
+    report(name, as_json, result)
 }
 
 fn report(command: &str, as_json: bool, result: Result<(String, Value), String>) -> i32 {
