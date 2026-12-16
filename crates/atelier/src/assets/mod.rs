@@ -8,6 +8,7 @@ use clap::Parser;
 use serde_json::{Value, json};
 
 mod build;
+mod diff;
 mod import;
 mod pack;
 mod publish;
@@ -17,6 +18,8 @@ mod publish;
 enum Command {
     /// Rebuild game assets from a versioned atelier.toml.
     Build(build::Options),
+    /// Compare two renders at native resolution.
+    Diff(diff::Options),
     /// Pack selected sprites into size-limited texture pages and a JSON index.
     Pack(pack::Options),
     /// Create an editable, replayable document from existing artwork.
@@ -33,6 +36,7 @@ pub(super) async fn run(args: &[String]) -> i32 {
     };
     let (name, as_json, result) = match command {
         Command::Build(opts) => return build::run(opts).await,
+        Command::Diff(opts) => return diff::run(opts).await,
         Command::Pack(opts) => ("pack", opts.json, pack::run(opts).await),
         Command::Import(opts) => ("import", opts.json, import::run(opts)),
     };
@@ -106,6 +110,13 @@ impl Render {
 
     fn document(&self) -> Result<Document, String> {
         Document::load(&self.studio.documents_dir().join(&self.id))
+    }
+}
+
+async fn read_document(path: &Path) -> Result<Document, String> {
+    match extension(path).as_str() {
+        "recipe" | "adsl" | "json" => Render::new(path, &read_text(path)?).await?.document(),
+        _ => import::read_sprite(path),
     }
 }
 
