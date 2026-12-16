@@ -93,7 +93,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             COMPREPLY=( $(compgen -f -W "--name --tile-w --tile-h --auto --duration-ms --transparent --preview --home --json --help" -- "$cur") )
             ;;
         apply)
-            COMPREPLY=( $(compgen -f -W "--stdin --home --image-out --help" -- "$cur") )
+            COMPREPLY=( $(compgen -f -W "--dry-run --stdin --home --image-out --help" -- "$cur") )
             ;;
         replay)
             if [[ "$prev" == "--color" ]]; then
@@ -212,7 +212,7 @@ _atelier() {{
             _arguments '*:source:_files' '--name' '--tile-w' '--tile-h' '--auto' '--duration-ms' '--transparent' '--preview:preview:_files' '--home:home:_files' '--json' '--help'
             ;;
         apply)
-            _arguments '1:pass:_files' '--stdin[Read pass from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save contact sheet]:file:_files' '--help[Show help]'
+            _arguments '1:pass:_files' '--dry-run[Preview without committing]' '--stdin[Read pass from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save contact sheet]:file:_files' '--help[Show help]'
             ;;
         replay)
             _arguments '1:recipe:_files' '--show[Preview changed pixels in terminal]' '--debug[Step through a replay]' '--step[Operation number or last]:step:' '--frame[Animation frame]:frame:' '--image-out[Save PNG]:file:_files' '--json[Machine-readable output]' '--export[Export GIF]:gif:_files' '--scale[GIF scale 1..16]:scale:' '--home[Store home]:dir:_files -/' '--color[Colour mode]:mode:(auto always never)' '--help[Show help]'

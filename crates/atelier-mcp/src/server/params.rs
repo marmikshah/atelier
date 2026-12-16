@@ -85,6 +85,9 @@ pub(super) struct DocApply {
     pub ops: Vec<Edit>,
     #[serde(default)]
     pub preview: bool,
+    /// Return the staged result and discard it before publication.
+    #[serde(default)]
+    pub dry_run: bool,
     /// Return a pixel grid and optional checks with the edit.
     pub inspect: Option<PassInspection>,
 }

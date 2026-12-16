@@ -126,7 +126,7 @@ fn attach_commit_warning(result: CallToolResult, warning: &str) -> CallToolResul
 /// Add one field to the JSON result while keeping structured MCP clients and
 /// text-compatible clients byte-for-byte aligned. Image blocks, when present,
 /// remain untouched.
-fn attach_result_field(mut result: CallToolResult, key: &str, value: Value) -> CallToolResult {
+fn attach_result_field(result: CallToolResult, key: &str, value: Value) -> CallToolResult {
     let mut payload = result_json(&result).unwrap_or_else(|| json!({"ok": true}));
     match &mut payload {
         Value::Object(report) => {
@@ -140,6 +140,10 @@ fn attach_result_field(mut result: CallToolResult, key: &str, value: Value) -> C
             payload = Value::Object(report);
         }
     }
+    replace_result_json(result, payload)
+}
+
+fn replace_result_json(mut result: CallToolResult, payload: Value) -> CallToolResult {
     let encoded = payload.to_string();
     result.structured_content = Some(payload);
     if let Some(text) = result.content.iter_mut().find_map(|content| match content {

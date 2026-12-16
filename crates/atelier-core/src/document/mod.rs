@@ -777,6 +777,39 @@ impl AnalysisDocument {
 }
 
 impl Document {
+    /// Frame indices with changed timing or cel data (including hidden layers).
+    /// Global structural or palette changes affect the entire timeline.
+    pub fn changed_frames(&self, base: Option<&Self>) -> Vec<usize> {
+        let count = self.meta.frames.len();
+        let Some(base) = base else {
+            return (0..count).collect();
+        };
+        let (a, b) = (&base.meta, &self.meta);
+        if (a.w, a.h) != (b.w, b.h)
+            || a.palette != b.palette
+            || json!([a.layers, a.tags, a.font]) != json!([b.layers, b.tags, b.font])
+        {
+            return (0..count.max(a.frames.len())).collect();
+        }
+        let mut changed = std::collections::BTreeSet::new();
+        for i in 0..count.max(a.frames.len()) {
+            if a.frames.get(i).map(|f| f.duration_ms) != b.frames.get(i).map(|f| f.duration_ms) {
+                changed.insert(i);
+            }
+        }
+        for (key, cel) in &self.cels {
+            if base.cels.get(key) != Some(cel) {
+                changed.insert(key.1);
+            }
+        }
+        for key in base.cels.keys() {
+            if !self.cels.contains_key(key) {
+                changed.insert(key.1);
+            }
+        }
+        changed.into_iter().collect()
+    }
+
     /// Read-only view of the document metadata. The field itself is
     /// crate-private: meta and the cel map move in lock-step (layer/frame
     /// reindexing), so outside the crate every mutation goes through a method
