@@ -1,0 +1,130 @@
+{
+  "pages": [
+    {
+      "file": "birds-0.png",
+      "height": 10,
+      "width": 12
+    },
+    {
+      "file": "birds-1.png",
+      "height": 17,
+      "width": 17
+    }
+  ],
+  "sprites": {
+    "finch": {
+      "frames": [
+        {
+          "duration_ms": 100,
+          "offset": [
+            2,
+            3
+          ],
+          "page": 0,
+          "rect": [
+            2,
+            2,
+            8,
+            6
+          ]
+        },
+        {
+          "duration_ms": 80,
+          "offset": [
+            1,
+            2
+          ],
+          "page": 1,
+          "rect": [
+            2,
+            2,
+            8,
+            6
+          ]
+        },
+        {
+          "duration_ms": 160,
+          "offset": [
+            2,
+            1
+          ],
+          "page": 0,
+          "rect": [
+            2,
+            2,
+            8,
+            6
+          ]
+        },
+        {
+          "duration_ms": 40,
+          "offset": [
+            0,
+            0
+          ],
+          "page": 1,
+          "rect": [
+            14,
+            2,
+            1,
+            1
+          ]
+        }
+      ],
+      "source_size": [
+        12,
+        10
+      ],
+      "tags": [
+        {
+          "direction": "forward",
+          "from": 0,
+          "name": "blink",
+          "to": 3
+        },
+        {
+          "direction": "pingpong",
+          "from": 0,
+          "name": "glide",
+          "to": 2
+        },
+        {
+          "direction": "reverse",
+          "from": 0,
+          "name": "rewind",
+          "to": 2
+        },
+        {
+          "direction": "forward",
+          "from": 1,
+          "name": "hover",
+          "to": 1
+        }
+      ]
+    },
+    "star": {
+      "frames": [
+        {
+          "duration_ms": 100,
+          "offset": [
+            1,
+            1
+          ],
+          "page": 1,
+          "rect": [
+            2,
+            12,
+            3,
+            3
+          ]
+        }
+      ],
+      "source_size": [
+        5,
+        5
+      ],
+      "tags": []
+    }
+  },
+  "version": 1
+}

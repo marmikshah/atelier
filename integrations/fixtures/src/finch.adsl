@@ -1,0 +1,13 @@
+# A tiny bird. Frames 0 and 2 share pixels at different heights.
+new 12 10 finch
+pal set #19273f #317bbb #66e5dd #fff4ba #ff8045
+frame add count=3 duration_ms=80
+frame duration frame=2 duration_ms=160
+frame duration frame=3 duration_ms=40
+grid L0 F0 @2,3 K:0 B:1 C:2 W:3 O:4 | ...KKK../..KCCWK./KKBCWKKO/KBBCCWWK/.KBBBKK./..KKK...
+grid L0 F1 @1,2 K:0 B:1 C:2 W:3 O:4 | .KK.KKK./.KCKCWK./KKCCWKKO/KBBCCWWK/.KBBBKK./..KKK...
+grid L0 F2 @2,1 K:0 B:1 C:2 W:3 O:4 | ...KKK../..KCCWK./KKBCWKKO/KBBCCWWK/.KBBBKK./..KKK...
+tag 0..3 blink
+tag 0..2 glide direction=pingpong
+tag 0..2 rewind direction=reverse
+tag 1..1 hover

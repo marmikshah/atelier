@@ -1,0 +1,17 @@
+config_version=5
+
+[application]
+config/name="Atelier · Finch"
+run/main_scene="res://finch.tscn"
+
+[display]
+window/size/viewport_width=480
+window/size/viewport_height=300
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/atelier/plugin.cfg")
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0.09, 0.12, 0.2, 1)
