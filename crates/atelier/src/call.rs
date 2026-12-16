@@ -34,9 +34,10 @@ struct Call {
 const CALL_USAGE: &str = "usage: atelier call <tool> ['<json>' | --file PATH | --stdin] \
                           [--home DIR] [--image-out PATH]";
 const APPLY_USAGE: &str =
-    "usage: atelier apply <pass.json> | --stdin [--home DIR] [--image-out PATH]
+    "usage: atelier apply <pass.json> | --stdin [--dry-run] [--home DIR] [--image-out PATH]
 A pass contains ops of {name, arguments}. Begin with doc_new or supply an existing doc_id.
 Add repeat with count and step to increment integer arguments across frames.
+--dry-run reports affected frames and discards the edits.
 --image-out saves one contact sheet. Stdout contains doc_id, applied and revision.";
 
 const MAX_CLI_INPUT_BYTES: u64 = 8 * 1024 * 1024;
@@ -74,6 +75,7 @@ fn parse(args: &[String], apply: bool) -> Result<Call, String> {
     let mut positional_json = None;
     let mut file = None;
     let mut stdin = false;
+    let mut dry_run = false;
     let mut home = None;
     let mut image_out = None;
     let mut i = 0;
@@ -85,6 +87,7 @@ fn parse(args: &[String], apply: bool) -> Result<Call, String> {
                 }
                 file = Some(option_value(args, &mut i, "--")?.to_owned());
             }
+            "--dry-run" if apply && !dry_run => dry_run = true,
             "--stdin" if stdin => return Err("--stdin may only be passed once".into()),
             "--stdin" => stdin = true,
             "--home" => take_home(args, &mut i, &mut home)?,
@@ -135,6 +138,9 @@ fn parse(args: &[String], apply: bool) -> Result<Call, String> {
     if !args.is_object() {
         return Err("args must be a JSON object".into());
     }
+    if dry_run {
+        args["dry_run"] = Value::Bool(true);
+    }
     if tool == ToolName::DocApply && image_out.is_some() {
         args["preview"] = Value::Bool(true);
     }
@@ -149,7 +155,11 @@ fn parse(args: &[String], apply: bool) -> Result<Call, String> {
 /// Persist the single inline image in a tool result. MCP image blocks carry
 /// base64 by protocol definition; the CLI decodes that existing block rather
 /// than teaching individual visual tools a second output-path parameter.
-fn write_inline_image(result: &rmcp::model::CallToolResult, path: &Path) -> Result<bool, String> {
+fn write_inline_image(
+    result: &rmcp::model::CallToolResult,
+    path: &Path,
+    new_only: bool,
+) -> Result<bool, String> {
     let mut images = result
         .content
         .iter()
@@ -163,6 +173,19 @@ fn write_inline_image(result: &rmcp::model::CallToolResult, path: &Path) -> Resu
     let bytes = STANDARD
         .decode(&image.data)
         .map_err(|error| format!("cannot decode the inline image: {error}"))?;
+    if new_only {
+        use std::io::Write;
+        let parent = path
+            .parent()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        temp.write_all(&bytes).map_err(|e| e.to_string())?;
+        temp.persist_noclobber(path)
+            .map_err(|e| format!("dry-run needs a new preview path {}: {e}", path.display()))?;
+        return Ok(true);
+    }
     atelier_studio::write_export_bytes(path, &bytes)
         .map_err(|error| format!("cannot write {}: {error}", path.display()))?;
     Ok(true)
@@ -184,6 +207,7 @@ pub(crate) async fn run(args: &[String], apply: bool) -> i32 {
         Some(dir) => Atelier::with_studio(Studio::with_home(dir)),
         None => Atelier::new(),
     };
+    let dry_run = call.tool == ToolName::DocApply && call.args["dry_run"] == true;
     let had_out_path = call.args.get("out_path").is_some();
     match atelier.dispatch(call.tool, call.args, "cli").await {
         // Protocol-level failure: the call itself, not the tool, was wrong.
@@ -196,7 +220,7 @@ pub(crate) async fn run(args: &[String], apply: bool) -> i32 {
             let tool_failed = server::is_error_result(&result);
             let image_error = if !tool_failed {
                 match call.image_out.as_deref() {
-                    Some(path) => match write_inline_image(&result, Path::new(path)) {
+                    Some(path) => match write_inline_image(&result, Path::new(path), dry_run) {
                         Ok(true) => None,
                         Ok(false) => {
                             Some(format!("the result has no inline image to write to {path}"))
@@ -214,7 +238,7 @@ pub(crate) async fn run(args: &[String], apply: bool) -> i32 {
                 }
             }
             if let Some(error) = &image_error {
-                if call.tool == ToolName::DocApply {
+                if call.tool == ToolName::DocApply && !dry_run {
                     eprintln!("atelier: pass committed. Saving the preview failed: {error}");
                 } else {
                     eprintln!("atelier: {error}");
@@ -317,10 +341,10 @@ mod tests {
             Content::text("{\"ok\":true}"),
         ]);
 
-        assert!(write_inline_image(&result, &path).unwrap());
+        assert!(write_inline_image(&result, &path, false).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), b"foo");
         let text_only = CallToolResult::success(vec![Content::text("{}")]);
-        assert!(!write_inline_image(&text_only, &path).unwrap());
+        assert!(!write_inline_image(&text_only, &path, false).unwrap());
 
         let _ = std::fs::remove_dir_all(root);
     }

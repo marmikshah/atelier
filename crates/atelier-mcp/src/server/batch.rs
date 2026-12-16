@@ -187,6 +187,9 @@ impl Atelier {
             return res(Err(error));
         }
         let mut report = json!({"doc_id": id, "applied": applied});
+        if pass.dry_run {
+            report["committed"] = json!(false);
+        }
         if let Some(check) = pass.inspect {
             match check.read(studio, &id) {
                 Ok(value) => report["inspection"] = value,

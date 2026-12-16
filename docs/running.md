@@ -69,6 +69,18 @@ To see the result immediately, add this top-level field next to `ops` in the exa
 
 The result includes `inspection.grid`, a frame diff, palette counts and a spacing audit. Use `layer` to isolate a layer or `region: [x0, y0, x1, y1]` to crop the grid to at most 4,096 pixels. The other audit modes are `arc`, `timing` and `seam`. A failed inspection rolls back the pass. Combine it with `--image-out sheet.png` or MCP `"preview": true` to get the contact sheet in the same call.
 
+### Preview a pass before saving
+
+```sh
+atelier apply docs/examples/spark.json --dry-run --image-out target/proposed.png
+```
+
+The preview runs every expanded edit and inspection, then discards the staged document. Use a fresh PNG path. MCP accepts `"dry_run": true` on `doc_apply`. Add `"preview": true` to request the inline contact sheet. Using `preview` alone still commits.
+
+A successful dry run returns `committed: false`, the expanded count in `applied`, `affected_frames` and `base_revision`. A new document has a null base and no saved ID. Affected frames include changes to hidden cels and timing. A global change to layers, tags, font or palette counts the entire timeline.
+
+For an existing document, include its `doc_id` in the pass. If the preview reports `base_revision` of 6, set `"expected_revision": 6` alongside `ops` and run `atelier apply edits.json` without dry run. An intervening edit returns `revision_conflict`. Preview the new base before retrying.
+
 The Saffron Line uses repeats to move a train and its reflection across 48
 frames. Rebuild it from the repository root and compare your contact sheet
 with the [original artwork and editable inputs](../showcase/projects/the-saffron-line/README.md).

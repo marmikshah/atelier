@@ -86,6 +86,8 @@ impl Atelier {
             ))));
         };
 
+        let dry_run = tool == ToolName::DocApply && args["dry_run"] == true;
+        let existing = args.get("doc_id").is_some_and(|v| !v.is_null());
         let next_revision = if tool == ToolName::DeleteDoc {
             None
         } else {
@@ -120,6 +122,29 @@ impl Atelier {
                 .set_document_revision(&target, revision)
         {
             return Ok(res(Err(error)));
+        }
+        // Previews exercise even the staged journal and revision writes. Returning
+        // here drops the unpublished generation on success, error or cancellation.
+        if dry_run {
+            let changes = (|| {
+                use atelier_core::document::Document;
+                let base = existing
+                    .then(|| Document::load(&self.studio().documents_dir().join(&target)))
+                    .transpose()?;
+                let proposed = Document::load(&transaction.studio().documents_dir().join(&target))?;
+                Ok::<_, String>(proposed.changed_frames(base.as_ref()))
+            })();
+            let affected = match changes {
+                Ok(frames) => frames,
+                Err(error) => return Ok(res(Err(error))),
+            };
+            let mut report = result_json(&result).unwrap_or_default();
+            if !existing && let Some(object) = report.as_object_mut() {
+                object.remove("doc_id");
+            }
+            report["base_revision"] = json!(existing.then_some(current_revision));
+            report["affected_frames"] = json!(affected);
+            return Ok(super::replace_result_json(result, report));
         }
         let commit_warning = match transaction.commit(&target) {
             Ok(atelier_studio::CommitOutcome::Durable) => None,

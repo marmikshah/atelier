@@ -275,3 +275,73 @@ async fn batched_showcase_reproduces_the_original_journal_and_gif() {
         "batched GIF differs from the checked-in golden"
     );
 }
+
+#[tokio::test]
+async fn dry_run_uses_the_real_pass_and_never_commits() {
+    let home = Library::new("dry");
+    let studio = home.studio();
+    let atelier = Atelier::with_studio(studio.clone());
+    let mut pass: Value =
+        serde_json::from_str(include_str!("../../../docs/examples/spark.json")).unwrap();
+    let command = |input: &Value, path: &str| {
+        fs::write(home.0.join("edit.json"), input.to_string()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_atelier"))
+            .current_dir(&home.0)
+            .env("ATELIER_HOME", &home.0)
+            .args(["apply", "edit.json", "--dry-run", "--image-out", path])
+            .output()
+            .unwrap()
+    };
+    let result = command(&pass, "before.png");
+    assert!(result.status.success(), "{result:?}");
+    pass["dry_run"] = json!(true);
+    pass["preview"] = json!(true);
+    let report = apply(&atelier, pass.clone(), true).await;
+    assert_eq!(
+        report,
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    );
+    assert_eq!(
+        report,
+        json!({"committed":false,"applied":6,"base_revision":null,"affected_frames":[0,1,2,3]})
+    );
+    assert_eq!(studio.list_docs()["documents"], json!([]));
+    pass["dry_run"] = json!(false);
+    let saved = apply(&atelier, pass, true).await;
+    let id = saved["doc_id"].as_str().unwrap();
+    let sheet = || studio.contact_sheet(id, 4, 8, false).unwrap().0;
+    assert_eq!(sheet(), fs::read(home.0.join("before.png")).unwrap());
+
+    let original = home.recipe(id);
+    let pixels = sheet();
+    let listing = studio.list_docs();
+    let mut change =
+        json!({"doc_id":id,"expected_revision":6,"inspect":{"frame":0},"ops":[grid()]});
+    let preview = command(&change, "proposal.png");
+    assert!(preview.status.success(), "{preview:?}");
+    let report: Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(report["base_revision"], 6);
+    assert_eq!(report["affected_frames"], json!([0]));
+    assert!(report["inspection"]["grid"].is_object());
+    assert!(!command(&change, "before.png").status.success());
+    let mut bad = change.clone();
+    bad["dry_run"] = json!(true);
+    bad["ops"][0]["repeat"] = json!({"count":2,"step":{"frame":4}});
+    assert_eq!(apply(&atelier, bad, false).await["iteration"], 1);
+    assert_eq!(home.recipe(id), original);
+    assert_eq!(studio.list_docs(), listing);
+    assert_eq!(sheet(), pixels);
+    assert_eq!(studio.document_revision(id).unwrap(), 6);
+    let real = apply(&atelier, change.clone(), true).await;
+    assert_eq!(real["revision"], 7);
+    assert_eq!(real["inspection"], report["inspection"]);
+    assert_eq!(sheet(), fs::read(home.0.join("proposal.png")).unwrap());
+    for dry in [true, false] {
+        change["dry_run"] = json!(dry);
+        assert_eq!(
+            apply(&atelier, change.clone(), false).await["code"],
+            "revision_conflict"
+        );
+    }
+    assert_eq!(studio.document_revision(id).unwrap(), 7);
+}
