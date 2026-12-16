@@ -1,0 +1,11 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="SpriteFrames" path="res://finch.atelier.tres" id="1_bird"]
+
+[node name="Finch" type="AnimatedSprite2D"]
+texture_filter = 1
+position = Vector2(240, 150)
+scale = Vector2(20, 20)
+sprite_frames = ExtResource("1_bird")
+animation = &"finch__glide"
+autoplay = "finch__glide"
