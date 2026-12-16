@@ -1,0 +1,331 @@
+use std::collections::BTreeSet;
+use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use atelier_studio::{AnimationFormat, ExportOp, MAX_EXPORT_SCALE, SheetMeta};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::{Render, check_name, extension, path_string, publish::Outputs, read_text, report};
+
+#[derive(clap::Args)]
+pub(super) struct Options {
+    /// Project file. Sources and output paths are relative to this file.
+    #[arg(long, default_value = "atelier.toml")]
+    manifest_path: PathBuf,
+    /// Rebuild after saves, keeping the last successful output on error.
+    #[arg(long)]
+    watch: bool,
+    /// Render every asset from scratch, bypassing the incremental cache.
+    #[arg(long)]
+    release: bool,
+    /// Print one JSON report per build.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    version: u32,
+    project: Project,
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    output: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asset {
+    name: String,
+    source: PathBuf,
+    export: Vec<Format>,
+    #[serde(default = "native")]
+    scale: u32,
+}
+
+fn native() -> u32 {
+    1
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Format {
+    Gif,
+    Apng,
+    Png,
+    Aseprite,
+    Godot,
+    #[serde(alias = "sheet")]
+    Spritesheet,
+    Font,
+}
+
+impl Format {
+    fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Gif => &["gif"],
+            Self::Apng => &["apng"],
+            Self::Png => &["png"],
+            Self::Aseprite => &["aseprite"],
+            Self::Godot => &["png", "tres"],
+            Self::Spritesheet => &["png", "json"],
+            Self::Font => &["ttf"],
+        }
+    }
+
+    fn export(self, render: &Render, destination: &Path, scale: u32) -> Result<(), String> {
+        let (op, meta, anim, scale) = match self {
+            Self::Gif => (
+                ExportOp::Anim,
+                None,
+                Some(AnimationFormat::Gif),
+                Some(scale),
+            ),
+            Self::Apng => (
+                ExportOp::Anim,
+                None,
+                Some(AnimationFormat::Apng),
+                Some(scale),
+            ),
+            Self::Godot => (ExportOp::Sheet, Some(SheetMeta::Godot), None, Some(scale)),
+            Self::Spritesheet => (
+                ExportOp::Sheet,
+                Some(SheetMeta::Standard),
+                None,
+                Some(scale),
+            ),
+            Self::Aseprite => (ExportOp::Aseprite, None, None, None),
+            Self::Font => (ExportOp::Font, None, None, None),
+            Self::Png => {
+                let image = render.document()?.flatten(0);
+                let resized = if scale == 1 {
+                    image
+                } else {
+                    let (w, h) = atelier_core::raster::checked_rgba_dimensions(
+                        "PNG",
+                        u64::from(image.width() * scale),
+                        u64::from(image.height() * scale),
+                    )?;
+                    image::imageops::resize(&image, w, h, image::imageops::FilterType::Nearest)
+                };
+                return resized.save(destination).map_err(|e| e.to_string());
+            }
+        };
+        render.studio.doc_export(
+            &render.id,
+            op,
+            path_string(destination)?,
+            scale,
+            meta,
+            anim,
+            None,
+            None,
+        )?;
+        Ok(())
+    }
+}
+
+impl Asset {
+    fn files(&self) -> Vec<String> {
+        self.export
+            .iter()
+            .flat_map(|f| f.extensions())
+            .map(|ext| format!("{}.{ext}", self.name))
+            .collect()
+    }
+
+    async fn build(&self, root: &Path, outputs: &mut Outputs, force: bool) -> Result<bool, String> {
+        let text = read_text(&root.join(&self.source))?;
+        let mut hash = blake3::Hasher::new();
+        // Bump the cache revision for rendering changes between package releases.
+        hash.update(concat!("atelier-render-v1/", env!("CARGO_PKG_VERSION")).as_bytes());
+        hash.update(&serde_json::to_vec(self).map_err(|e| e.to_string())?);
+        hash.update(text.as_bytes());
+        let fingerprint = hash.finalize().to_hex().to_string();
+        let files = self.files();
+        if !force && outputs.reuse(&self.name, &fingerprint, &files)? {
+            return Ok(false);
+        }
+        let rendered = Render::new(&self.source, &text).await?;
+        for f in &self.export {
+            let path = outputs
+                .stage()
+                .join(format!("{}.{}", self.name, f.extensions()[0]));
+            f.export(&rendered, &path, self.scale)?;
+        }
+        outputs.add(&self.name, fingerprint, files)?;
+        Ok(true)
+    }
+}
+
+/// Reject links even in intermediate components and even when the final path
+/// doesn't exist. A checkout cannot redirect outputs into another directory.
+fn relative(root: &Path, path: &Path) -> Result<(), String> {
+    let mut current = root.to_owned();
+    if !path.components().any(|c| matches!(c, Component::Normal(_))) {
+        return Err("empty project path".into());
+    }
+    for part in path.components() {
+        if part == Component::CurDir {
+            continue;
+        }
+        let Component::Normal(name) = part else {
+            return Err(format!(
+                "expected a relative project path: {}",
+                path.display()
+            ));
+        };
+        current.push(name);
+        let name = path_string(Path::new(name))?;
+        if name.eq_ignore_ascii_case(".atelier")
+            || name.eq_ignore_ascii_case(".git")
+            || name.contains(['\\', ':'])
+            || name.ends_with(['.', ' '])
+        {
+            return Err(format!("reserved path: {}", path.display()));
+        }
+        match current.symlink_metadata() {
+            Ok(m) if m.is_symlink() => {
+                return Err(format!("symlink in project path: {}", current.display()));
+            }
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(format!("{}: {e}", current.display())),
+        }
+    }
+    Ok(())
+}
+
+impl Manifest {
+    fn load(root: &Path, file: &Path) -> Result<Self, String> {
+        let text = read_text(file)?;
+        let manifest: Self =
+            toml::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        if manifest.version != 1 {
+            return Err(format!(
+                "unsupported manifest version {}, expected 1",
+                manifest.version
+            ));
+        }
+        if manifest.assets.is_empty() {
+            return Err("expected at least one [[assets]] entry".into());
+        }
+        let output = &manifest.project.output;
+        relative(root, output)?;
+        let normalized = |p: &Path| {
+            p.components()
+                .filter(|c| *c != Component::CurDir)
+                .map(|c| c.as_os_str().to_ascii_lowercase())
+                .collect::<PathBuf>()
+        };
+        let output_prefix = normalized(output);
+        let mut names = BTreeSet::new();
+        let mut paths = BTreeSet::new();
+        for a in &manifest.assets {
+            check_name(&a.name)?;
+            relative(root, &a.source)?;
+            if normalized(&a.source).starts_with(&output_prefix)
+                || !matches!(extension(&a.source).as_str(), "recipe" | "adsl" | "json")
+            {
+                return Err(format!(
+                    "{}: use a .recipe, .adsl or JSON pass outside the output directory",
+                    a.name
+                ));
+            }
+            if a.export.is_empty() || !(1..=MAX_EXPORT_SCALE).contains(&a.scale) {
+                return Err(format!(
+                    "{}: provide exports and a scale between 1 and {MAX_EXPORT_SCALE}",
+                    a.name
+                ));
+            }
+            if !names.insert(a.name.to_lowercase()) {
+                return Err(format!("duplicate asset '{}'", a.name));
+            }
+            for file in a.files() {
+                check_name(&file)?;
+                if !paths.insert(file.to_lowercase()) {
+                    return Err(format!("output collision: {file}"));
+                }
+            }
+        }
+        Ok(manifest)
+    }
+
+    async fn build(&self, root: &Path, force: bool) -> Result<(String, Value), String> {
+        let mut outputs = Outputs::open(&root.join(&self.project.output), "build")?;
+        let mut built = Vec::new();
+        let mut skipped = Vec::new();
+        for asset in &self.assets {
+            let changed = asset
+                .build(root, &mut outputs, force)
+                .await
+                .map_err(|e| format!("{} ({}): {e}", asset.name, asset.source.display()))?;
+            if changed {
+                built.push(&asset.name);
+            } else {
+                skipped.push(&asset.name);
+            }
+        }
+        outputs.finish()?;
+        Ok((
+            format!(
+                "Built {} · cached {} · {}",
+                built.len(),
+                skipped.len(),
+                self.project.output.display()
+            ),
+            json!({"ok":true,"built":built,"skipped":skipped,"output":self.project.output}),
+        ))
+    }
+}
+
+// Poll metadata only. Reading and hashing every sprite on each tick would
+// make an idle watcher as expensive as repeatedly running a cached build.
+fn stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    let metadata = path.symlink_metadata().ok()?;
+    Some((metadata.len(), metadata.modified().ok()?))
+}
+
+pub(super) async fn run(opts: Options) -> i32 {
+    let file = &opts.manifest_path;
+    let root = file.parent().unwrap_or(Path::new("."));
+    let mut paths = vec![file.clone()];
+    let mut last = Vec::new();
+    let mut candidate = Vec::new();
+    loop {
+        let now: Vec<_> = paths.iter().map(|path| stamp(path)).collect();
+        if last.is_empty() || (now != last && now == candidate) {
+            // Take the snapshot before building. A save during a long render
+            // will still be observed on the next tick.
+            last = now;
+            let result = match Manifest::load(root, file) {
+                Ok(manifest) => {
+                    if opts.watch {
+                        paths.truncate(1);
+                        paths.extend(manifest.assets.iter().map(|a| root.join(&a.source)));
+                        last.truncate(1);
+                        last.extend(paths[1..].iter().map(|path| stamp(path)));
+                    }
+                    manifest.build(root, opts.release).await
+                }
+                Err(e) => Err(e),
+            };
+            let code = report("build", opts.json, result);
+            if !opts.watch {
+                return code;
+            }
+            candidate.clear();
+        } else {
+            candidate = now;
+        }
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => return 0,
+            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+        }
+    }
+}

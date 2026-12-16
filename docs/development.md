@@ -68,6 +68,12 @@ cargo doc --locked --no-deps --open
 
 The standard CLI includes the full [Atelier-VL workflow](atelier-vl.md). Run `cargo build --locked -p atelier --no-default-features` for the editor without the research-only decompiler, scoring and corruption commands. A-DSL encoding, decoding and replay remain available. Rust library users opt into `atelier-studio/research` explicitly.
 
+## Test game assets
+
+The [asset workflows](assets.md) run against the built CLI in temporary projects. Run `cargo test --locked -p atelier --test assets`. Add `--no-default-features` to cover the smaller editor build. The integration tests include a watch process, cache invalidation and failed builds.
+
+CLI orchestration lives under `crates/atelier/src/assets/`. When renderer behavior changes within one package version, bump the render cache revision in `assets/build.rs` and check a clean build against an incremental one.
+
 ## Work on the website
 
 The website uses Node.js 24 or newer. Its build uses Python 3 to check the gallery data.

@@ -261,24 +261,11 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let recipe = if atelier_studio::dsl::is_dsl_source(&src) {
-        match atelier_studio::dsl::parse_dsl(&src, None) {
-            Ok(entries) => ParsedJournal {
-                entries,
-                torn_tail: false,
-            },
-            Err(e) => {
-                eprintln!("replay: {e}");
-                return 2;
-            }
-        }
-    } else {
-        match parse_journal(&src) {
-            Ok(r) => r,
-            Err(e) => {
-                eprintln!("replay: {e}");
-                return 2;
-            }
+    let recipe = match parse_source(&src) {
+        Ok(recipe) => recipe,
+        Err(e) => {
+            eprintln!("replay: {e}");
+            return 2;
         }
     };
 
@@ -370,6 +357,17 @@ fn show_session(recipe: &ParsedJournal, ansi: bool) -> Result<(), String> {
         recipe.entries.len()
     );
     Ok(())
+}
+
+pub(crate) fn parse_source(src: &str) -> Result<ParsedJournal, String> {
+    if atelier_studio::dsl::is_dsl_source(src) {
+        Ok(ParsedJournal {
+            entries: atelier_studio::dsl::parse_dsl(src, None)?,
+            torn_tail: false,
+        })
+    } else {
+        parse_journal(src)
+    }
 }
 
 /// Replay into one private generation, then publish the completed document.

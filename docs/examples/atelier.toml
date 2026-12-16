@@ -1,0 +1,15 @@
+version = 1
+
+[project]
+output = "generated"
+
+[[assets]]
+name = "coin"
+source = "coin.adsl"
+export = ["godot", "gif", "aseprite"]
+scale = 1
+
+[[assets]]
+name = "spark"
+source = "spark.json"
+export = ["spritesheet", "apng"]

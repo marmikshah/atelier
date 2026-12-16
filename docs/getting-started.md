@@ -71,6 +71,10 @@ A typical workflow is create → draw → inspect → adjust → export. Use
 `doc_layer` to separate parts, `doc_frame` to animate, and `doc_export` for
 spritesheets (+JSON or Godot `.tres`), GIFs, APNGs, layered `.aseprite` files, or fonts. Use `doc_look` for a PNG preview.
 
+## Use artwork in a game
+
+The [game asset guide](assets.md) covers the development build's project manifest and build command. The example includes a spinning coin and a spark, with Godot and JSON outputs.
+
 ## Find tools and arguments
 
 ```sh

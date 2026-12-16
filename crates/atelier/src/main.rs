@@ -49,6 +49,7 @@
 use atelier_mcp::server;
 
 mod args;
+mod assets;
 mod call;
 mod completions;
 mod connect;
@@ -73,6 +74,9 @@ START HERE:
     atelier export NAME FILE           .gif, .png, .apng, .aseprite, .recipe or .atelierpack
     atelier doctor                     check the selected store and bundled examples
     These commands also accept --home DIR and --json (except live watch).
+
+ASSETS:
+    atelier build [--watch] [--json]   build game assets from atelier.toml
 
 USAGE:
     atelier                       run the MCP server over stdio (for clients that spawn it)
@@ -205,6 +209,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(cmd @ ("demo" | "new" | "preview" | "export" | "doctor")) => {
             std::process::exit(quick::run(cmd, &args[2..]).await)
         }
+        Some("build") => std::process::exit(assets::run(&args).await),
         Some("list") => std::process::exit(library::run_list(&args[2..])),
         Some("library") => std::process::exit(library::run(&args[2..]).await),
         // The CLI front door: one tool call, in-process, through dispatch.
