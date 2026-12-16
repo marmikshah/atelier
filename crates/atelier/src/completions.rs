@@ -99,7 +99,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             if [[ "$prev" == "--color" ]]; then
                 COMPREPLY=( $(compgen -W "auto always never" -- "$cur") )
             else
-                COMPREPLY=( $(compgen -f -W "--show --export --scale --home --color --verbose --json --help" -- "$cur") )
+                COMPREPLY=( $(compgen -f -W "--show --debug --step --frame --image-out --export --scale --home --color --verbose --json --help" -- "$cur") )
             fi
             ;;
         library)
@@ -215,7 +215,7 @@ _atelier() {{
             _arguments '1:pass:_files' '--stdin[Read pass from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save contact sheet]:file:_files' '--help[Show help]'
             ;;
         replay)
-            _arguments '1:recipe:_files' '--show[Preview changed pixels in terminal]' '--export[Export GIF]:gif:_files' '--scale[GIF scale 1..16]:scale:' '--home[Store home]:dir:_files -/' '--color[Colour mode]:mode:(auto always never)' '--help[Show help]'
+            _arguments '1:recipe:_files' '--show[Preview changed pixels in terminal]' '--debug[Step through a replay]' '--step[Operation number or last]:step:' '--frame[Animation frame]:frame:' '--image-out[Save PNG]:file:_files' '--json[Machine-readable output]' '--export[Export GIF]:gif:_files' '--scale[GIF scale 1..16]:scale:' '--home[Store home]:dir:_files -/' '--color[Colour mode]:mode:(auto always never)' '--help[Show help]'
             ;;
         library)
             if (( CURRENT == 3 )); then

@@ -41,6 +41,13 @@ impl<'a> ReplaySession<'a> {
         Ok(())
     }
 
+    /// Materialize pending strokes in the private generation for a debugger snapshot.
+    pub fn snapshot(&mut self) -> Result<atelier_core::document::Document, String> {
+        self.flush_drawing()?;
+        let id = self.target.as_deref().ok_or("no replayed document")?;
+        atelier_core::document::Document::load(&self.stage.studio().documents_dir().join(id))
+    }
+
     /// Read the current stroke for the annotated replay without serializing its pixels.
     pub fn layer_name(&self, layer: usize) -> Option<String> {
         if let Some(edits) = &self.drawing {

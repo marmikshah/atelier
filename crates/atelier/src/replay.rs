@@ -12,6 +12,8 @@
 //! `--show` replays the same way but publishes nothing: it prints each step
 //! with its layer name and the pixels it changed, for a person to read.
 
+mod debug;
+
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -25,7 +27,7 @@ use atelier_studio::{
 use rmcp::model::CallToolResult;
 
 /// One-line usage banner, shared by the `--help` path and the arg-error paths.
-const USAGE: &str = "usage: atelier replay <file.recipe | file.adsl | doc-id> [--show [--color auto|always|never] | --export FILE.gif [--scale N]] [--verbose | --json] [--home DIR]";
+const USAGE: &str = "usage: atelier replay <file.recipe | file.adsl | doc-id> [--debug | --step N|last [--frame F] [--image-out FILE.png] | --show [--color auto|always|never] | --export FILE.gif [--scale N]] [--verbose | --json] [--home DIR]";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ColorChoice {
@@ -134,6 +136,14 @@ pub(crate) fn resolve_source(path: &str, home: Option<&Path>) -> Result<String, 
 /// Entry point for the `replay` subcommand. Returns a process exit code.
 /// `args` is everything after `replay` on the command line.
 pub fn run(args: &[String]) -> i32 {
+    if args.iter().any(|arg| {
+        matches!(
+            arg.split('=').next(),
+            Some("--debug" | "--step" | "--frame" | "--image-out")
+        )
+    }) {
+        return debug::run(args);
+    }
     let mut path: Option<&str> = None;
     let mut home = None;
     let mut show = false;
@@ -347,7 +357,9 @@ fn show_session(recipe: &ParsedJournal, ansi: bool) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     let studio = Studio::with_home(temporary.path().to_owned());
     let transaction = studio.begin_transaction(None)?;
-    match run_session(recipe, &transaction, Some(ansi), false) {
+    match run_session(&recipe.entries, &transaction, Some(ansi), false, |_, _| {
+        Ok(())
+    }) {
         // The reader closed the pager or pipe: stop without complaint.
         Err(error) if error == OUTPUT_CLOSED => return Ok(()),
         other => other?,
@@ -396,7 +408,7 @@ fn publish(
     let _store_lock = studio.lock_store_exclusive()?;
     studio.cleanup_stale_transactions()?;
     let transaction = studio.begin_transaction(None)?;
-    let minted = run_session(recipe, &transaction, None, verbose)
+    let minted = run_session(&recipe.entries, &transaction, None, verbose, |_, _| Ok(()))
         .map_err(|error| format!("{error}; no replayed document was published"))?;
 
     let commit = transaction
@@ -435,10 +447,11 @@ fn publish(
 /// mints a fresh opaque id, so every later target is rewritten to the id this
 /// run actually received.
 fn run_session(
-    recipe: &ParsedJournal,
+    entries: &[JournalEntry],
     stage: &StoreTransaction,
     show_ansi: Option<bool>,
     verbose: bool,
+    mut observe: impl FnMut(usize, &mut ReplaySession<'_>) -> Result<(), String>,
 ) -> Result<String, String> {
     if verbose {
         eprintln!("== replaying journal");
@@ -446,7 +459,7 @@ fn run_session(
 
     let mut session = ReplaySession::new(stage);
     let mut identity: Option<(String, String)> = None;
-    for (idx, step) in recipe.entries.iter().enumerate() {
+    for (idx, step) in entries.iter().enumerate() {
         let mut args = step.args.clone();
         let recorded = if step.tool == ToolName::DocNew {
             match take_recorded_id(&mut args) {
@@ -508,6 +521,7 @@ fn run_session(
             }
             identity = Some((recorded, minted));
         }
+        observe(idx + 1, &mut session)?;
     }
 
     session.finish()
