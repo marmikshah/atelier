@@ -124,7 +124,8 @@ USAGE:
                                   surface, scriptable from a shell. --image-out saves
                                   an inline image; stdout gets the JSON report.
                                   exit 0 ok, 1 tool/output error, 2 bad call
-    atelier init                  stamp ./.atelier so this directory keeps its
+    atelier init [--template godot]
+                                  stamp ./.atelier so this directory keeps its
                                   own art and recipes
     atelier tools [--markdown|--json|--schema <name>]
                                   list the tools (plain text; --markdown emits the

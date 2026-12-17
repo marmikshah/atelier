@@ -6,7 +6,10 @@ use atelier_studio::{AnimationFormat, ExportOp, MAX_EXPORT_SCALE, SheetMeta};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Render, check_name, extension, path_string, publish::Outputs, read_text, report};
+use super::{
+    Render, check_name, extension, pack, path_string, publish::Outputs, publish::page_suffix,
+    read_text, report,
+};
 
 #[derive(clap::Args)]
 pub(super) struct Options {
@@ -31,6 +34,8 @@ struct Manifest {
     project: Project,
     assets: Vec<Asset>,
     #[serde(default)]
+    atlases: Vec<AtlasSpec>,
+    #[serde(default)]
     palettes: BTreeMap<String, Palette>,
 }
 
@@ -50,6 +55,42 @@ struct Asset {
     scale: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     palette: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AtlasSpec {
+    name: String,
+    assets: Vec<String>,
+    #[serde(default = "default_size")]
+    max_size: u32,
+    #[serde(default)]
+    padding: u32,
+    #[serde(default)]
+    extrude: u32,
+    #[serde(default)]
+    trim: bool,
+    #[serde(default)]
+    deduplicate: bool,
+    #[serde(default)]
+    power_of_two: bool,
+}
+
+fn default_size() -> u32 {
+    2048
+}
+
+impl AtlasSpec {
+    fn writer(&self) -> Result<pack::Writer, String> {
+        pack::Writer::new(atelier_core::atlas::Layout {
+            max_size: self.max_size,
+            padding: self.padding,
+            extrude: self.extrude,
+            trim: self.trim,
+            deduplicate: self.deduplicate,
+            power_of_two: self.power_of_two,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -172,14 +213,7 @@ impl Asset {
             .collect()
     }
 
-    async fn build(
-        &self,
-        root: &Path,
-        outputs: &mut Outputs,
-        force: bool,
-        palette: Option<&Palette>,
-    ) -> Result<bool, String> {
-        let text = read_text(&root.join(&self.source))?;
+    fn fingerprint(&self, text: &str, palette: Option<&Palette>) -> Result<String, String> {
         let mut hash = blake3::Hasher::new();
         // Bump the cache revision for rendering changes between package releases.
         hash.update(concat!("atelier-render-v1/", env!("CARGO_PKG_VERSION")).as_bytes());
@@ -193,25 +227,39 @@ impl Asset {
             }
         }
         hash.update(text.as_bytes());
-        let fingerprint = hash.finalize().to_hex().to_string();
-        let files = self.files();
-        if !force && outputs.reuse(&self.name, &fingerprint, &files)? {
-            return Ok(false);
-        }
-        let rendered = Render::new(&self.source, &text).await?;
+        Ok(hash.finalize().to_hex().to_string())
+    }
+    async fn render(&self, text: &str, palette: Option<&Palette>) -> Result<Render, String> {
+        let rendered = Render::new(&self.source, text).await?;
         if let Some(map) = palette {
             let mut doc = rendered.document()?;
             doc.recolor_rgb(&map.0);
             doc.save(&rendered.studio.documents_dir().join(&rendered.id))?;
         }
+        Ok(rendered)
+    }
+    async fn build(
+        &self,
+        root: &Path,
+        outputs: &mut Outputs,
+        force: bool,
+        palette: Option<&Palette>,
+    ) -> Result<(bool, String), String> {
+        let text = read_text(&root.join(&self.source))?;
+        let fingerprint = self.fingerprint(&text, palette)?;
+        let files = self.files();
+        if !force && outputs.reuse(&self.name, &fingerprint, &files)? {
+            return Ok((false, fingerprint));
+        }
+        let rendered = self.render(&text, palette).await?;
         for f in &self.export {
             let path = outputs
                 .stage()
                 .join(format!("{}.{}", self.name, f.extensions()[0]));
             f.export(&rendered, &path, self.scale)?;
         }
-        outputs.add(&self.name, fingerprint, files)?;
-        Ok(true)
+        outputs.add(&self.name, fingerprint.clone(), files)?;
+        Ok((true, fingerprint))
     }
 }
 
@@ -256,7 +304,7 @@ fn relative(root: &Path, path: &Path) -> Result<(), String> {
 impl Manifest {
     fn load(root: &Path, file: &Path) -> Result<Self, String> {
         let text = read_text(file)?;
-        let manifest: Self =
+        let mut manifest: Self =
             toml::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?;
         if manifest.version != 1 {
             return Err(format!(
@@ -317,30 +365,104 @@ impl Manifest {
                 }
             }
         }
+        let declared: BTreeSet<_> = manifest.assets.iter().map(|a| a.name.as_str()).collect();
+        for atlas in &mut manifest.atlases {
+            check_name(&atlas.name)?;
+            check_name(&format!("{}-4095.png", atlas.name))?;
+            atlas.writer()?;
+            let key = atlas.name.to_lowercase();
+            if !names.insert(key.clone())
+                || paths
+                    .iter()
+                    .any(|p| p.strip_prefix(&key).is_some_and(page_suffix))
+            {
+                return Err(format!("atlas name or page collision: {}", atlas.name));
+            }
+            atlas.assets.sort();
+            if atlas.assets.is_empty() || atlas.assets.windows(2).any(|pair| pair[0] == pair[1]) {
+                return Err(format!("{}: list one or more distinct assets", atlas.name));
+            }
+            for member in &atlas.assets {
+                if !declared.contains(member.as_str()) {
+                    return Err(format!("{}: unknown asset '{member}'", atlas.name));
+                }
+            }
+        }
         Ok(manifest)
+    }
+
+    fn palette(&self, asset: &Asset) -> Option<&Palette> {
+        asset
+            .palette
+            .as_ref()
+            .and_then(|name| self.palettes.get(name))
+    }
+
+    async fn pack(
+        &self,
+        root: &Path,
+        outputs: &mut Outputs,
+        atlas: &AtlasSpec,
+        members: &BTreeMap<&str, (&Asset, String)>,
+        force: bool,
+    ) -> Result<bool, String> {
+        let mut hash = blake3::Hasher::new();
+        hash.update(b"project-atlas-v1");
+        hash.update(&serde_json::to_vec(atlas).map_err(|e| e.to_string())?);
+        for name in &atlas.assets {
+            hash.update(members[name.as_str()].1.as_bytes());
+        }
+        let fingerprint = hash.finalize().to_hex().to_string();
+        if !force && outputs.reuse_atlas(&atlas.name, &fingerprint)? {
+            return Ok(false);
+        }
+        let mut writer = atlas.writer()?;
+        // Keep only one live document and one atlas in memory. Rechecking
+        // fingerprints prevents mixed generations when a source changes mid-build.
+        for name in &atlas.assets {
+            let (asset, expected) = &members[name.as_str()];
+            let text = read_text(&root.join(&asset.source))?;
+            let palette = self.palette(asset);
+            if &asset.fingerprint(&text, palette)? != expected {
+                return Err(format!(
+                    "source changed during build: {}",
+                    asset.source.display()
+                ));
+            }
+            let render = asset.render(&text, palette).await?;
+            writer.insert(name, &render.document()?)?;
+        }
+        let packed = writer.write(outputs.stage(), &atlas.name)?;
+        outputs.add(&atlas.name, fingerprint, packed.files)?;
+        Ok(true)
     }
 
     async fn build(&self, root: &Path, force: bool) -> Result<(String, Value), String> {
         let mut outputs = Outputs::open(&root.join(&self.project.output), "build")?;
         let mut built = Vec::new();
         let mut skipped = Vec::new();
+        let mut members = BTreeMap::new();
         for asset in &self.assets {
-            let changed = asset
-                .build(
-                    root,
-                    &mut outputs,
-                    force,
-                    asset
-                        .palette
-                        .as_ref()
-                        .and_then(|name| self.palettes.get(name)),
-                )
+            let (changed, fingerprint) = asset
+                .build(root, &mut outputs, force, self.palette(asset))
                 .await
                 .map_err(|e| format!("{} ({}): {e}", asset.name, asset.source.display()))?;
+            members.insert(asset.name.as_str(), (asset, fingerprint));
             if changed {
                 built.push(&asset.name);
             } else {
                 skipped.push(&asset.name);
+            }
+        }
+        for atlas in &self.atlases {
+            if self
+                .pack(root, &mut outputs, atlas, &members, force)
+                .await
+                .map_err(|e| format!("atlas {}: {e}", atlas.name))?
+            {
+                built.push(&atlas.name);
+            } else {
+                skipped.push(&atlas.name);
             }
         }
         outputs.finish()?;

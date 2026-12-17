@@ -196,6 +196,13 @@ fn watch_recovers_from_a_broken_source_without_an_output_loop() {
     assert_eq!(next()["built"], json!(["gold", "silver"]));
     fs::write(&config, VARIANTS.replace("#bfcee5", "#309922")).unwrap();
     assert_eq!(next()["built"], json!(["silver"]));
+    fs::write(&config, GAME).unwrap();
+    assert_eq!(next()["built"], json!(["coin", "silver", "spark", "items"]));
+    let page = || fs::read(dir.join("generated/items-0.png")).unwrap();
+    let before = page();
+    fs::write(&config, GAME.replace("#f1f9ff", "#209972")).unwrap();
+    assert_eq!(next()["built"], json!(["silver", "items"]));
+    assert_ne!(page(), before);
     drop(child);
     reader.join().unwrap();
 }
@@ -655,4 +662,159 @@ fn diff_compares_clip_contracts_without_changing_flat_export_checks() {
         run(d, &["diff", "coin.adsl", "generated/coin.aseprite"])["tags_compared"],
         true
     );
+}
+
+const GAME: &str = include_str!("../../../docs/examples/game.toml");
+
+#[test]
+fn project_atlas_uses_named_assets_and_invalidates_only_dependent_pages() {
+    let temp = example();
+    let d = temp.path();
+    let cfg = d.join("atelier.toml");
+    let config = format!("{GAME}\n[[atlases]]\nname=\"extra\"\nassets=[\"spark\"]\n");
+    fs::write(&cfg, &config).unwrap();
+    let all = json!(["coin", "silver", "spark", "items", "extra"]);
+    assert_eq!(run(d, &["build"])["built"], all);
+    let out = d.join("generated");
+    let page = || fs::read(out.join("items-0.png")).unwrap();
+    let index: Value = serde_json::from_slice(&fs::read(out.join("items.json")).unwrap()).unwrap();
+    assert_eq!(index["sprites"]["silver"]["tags"][0]["name"], "spin");
+    assert_eq!(
+        index["sprites"]["spark"]["frames"]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
+    );
+    assert_eq!(index["sprites"]["coin"]["source_size"], json!([12, 12]));
+    let bytes = page();
+    assert_eq!(run(d, &["build"])["skipped"], all);
+    fs::write(out.join("items-0.png"), b"stale").unwrap();
+    assert_eq!(run(d, &["build"])["built"], json!(["items"]));
+    assert_eq!(bytes, page());
+    fs::write(&cfg, config.replace("#bfcee5", "#00abab")).unwrap();
+    let changed = run(d, &["build"]);
+    assert_eq!(changed["built"], json!(["silver", "items"]));
+    assert_eq!(changed["skipped"], json!(["coin", "spark", "extra"]));
+    assert_ne!(bytes, page());
+    let fresh = page();
+    let preview = fs::read(out.join("silver.gif")).unwrap();
+    let rejected = |manifest: &str| {
+        fs::write(&cfg, manifest).unwrap();
+        let result = call(d, &["build"], false);
+        assert_eq!(result["ok"], false);
+        assert_eq!(fresh, page());
+        assert_eq!(preview, fs::read(out.join("silver.gif")).unwrap());
+        result
+    };
+    for bad in [
+        config.replace("256", "4"),
+        config.replace("\"extra\"", "\"Items\""),
+        config.replace("[\"spark\"]", "[\"spark\",\"spark\"]"),
+        config.replace("[\"spark\"]", "[\"absent\"]"),
+    ] {
+        rejected(&bad);
+    }
+    // Claim the first atlas page directly, keeping all member references valid.
+    let collision =
+        format!("{config}\n[[assets]]\nname=\"items-0\"\nsource=\"coin.adsl\"\nexport=[\"png\"]\n");
+    let lines: Vec<_> = collision.lines().collect();
+    for newline in ["\n", "\r\n"] {
+        assert_eq!(
+            rejected(&lines.join(newline))["error"],
+            "atlas name or page collision: items"
+        );
+    }
+    fs::write(&cfg, config.replace("256", "16")).unwrap();
+    run(d, &["build"]);
+    assert!(out.join("items-1.png").exists());
+    fs::write(&cfg, &config).unwrap();
+    run(d, &["build"]);
+    assert!(!out.join("items-1.png").exists());
+    assert_eq!(page(), bytes);
+    fs::write(&cfg, PROJECT).unwrap();
+    run(d, &["build"]);
+    assert!(!out.join("items-0.png").exists());
+    assert!(!out.join("extra.json").exists());
+}
+
+#[test]
+fn packed_project_matches_direct_pack_and_protects_unrelated_files() {
+    let tmp = example();
+    let d = tmp.path();
+    let manifest =
+        format!("{PROJECT}\n[[atlases]]\nname=\"game\"\nassets=[\"spark\",\"coin\"]\ntrim=true\n");
+    let f = d.join("atelier.toml");
+    fs::write(&f, &manifest).unwrap();
+    fs::create_dir(d.join("generated")).unwrap();
+    let page = d.join("generated/game-0.png");
+    fs::write(&page, b"handmade").unwrap();
+    call(d, &["build"], false);
+    assert_eq!(fs::read(&page).unwrap(), b"handmade");
+    assert!(!d.join("generated/coin.gif").exists());
+    fs::remove_file(&page).unwrap();
+    run(d, &["build"]);
+    run(
+        d,
+        &[
+            "pack",
+            "spark.json",
+            "coin.adsl",
+            "--out",
+            "reference/game",
+            "--trim",
+        ],
+    );
+    for file in ["game-0.png", "game.json"] {
+        assert_eq!(
+            fs::read(d.join("generated").join(file)).unwrap(),
+            fs::read(d.join("reference").join(file)).unwrap()
+        );
+    }
+    fs::write(
+        &f,
+        manifest
+            .replace("name = \"coin\"", "name = \"GAME-0\"")
+            .replace("\"spark\",\"coin\"", "\"spark\",\"GAME-0\""),
+    )
+    .unwrap();
+    assert!(
+        call(d, &["build"], false)["error"]
+            .as_str()
+            .unwrap()
+            .contains("collision")
+    );
+}
+
+#[test]
+fn godot_starter_is_buildable_and_preserves_existing_art() {
+    let t = tempdir().unwrap();
+    let d = t.path();
+    let init = || {
+        cli(d)
+            .args(["init", "--template", "godot"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    fs::write(d.join("spark.json"), b"my asset").unwrap();
+    assert!(!init());
+    assert!(!d.join("coin.adsl").exists());
+    assert_eq!(fs::read(d.join("spark.json")).unwrap(), b"my asset");
+    fs::remove_file(d.join("spark.json")).unwrap();
+    assert!(init());
+    assert!(!init());
+    assert_eq!(
+        run(d, &["build"])["built"],
+        json!(["coin", "silver", "spark", "items"])
+    );
+    for file in [
+        "generated/items.json",
+        "generated/items-0.png",
+        "generated/coin.tres",
+        "generated/silver.tres",
+    ] {
+        assert!(d.join(file).is_file());
+    }
 }

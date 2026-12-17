@@ -25,6 +25,15 @@ struct Item {
     files: BTreeMap<String, String>,
 }
 
+pub(super) fn page_suffix(suffix: &str) -> bool {
+    suffix
+        .strip_prefix('-')
+        .and_then(|s| s.strip_suffix(".png"))
+        .is_some_and(|n| {
+            !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u32>().is_ok()
+        })
+}
+
 fn regular(path: &Path) -> Result<bool, String> {
     match path.symlink_metadata() {
         Ok(meta) if meta.is_file() => Ok(true),
@@ -85,18 +94,15 @@ impl Outputs {
                 for (name, digest) in &item.files {
                     check_name(name)?;
                     let suffix = name.strip_prefix(key).unwrap_or_default();
+                    let atlas = page_suffix(suffix) || suffix == ".json";
                     let valid = if owner == "build" {
-                        matches!(
-                            suffix,
-                            ".gif" | ".apng" | ".aseprite" | ".png" | ".tres" | ".json" | ".ttf"
-                        )
+                        atlas
+                            || matches!(
+                                suffix,
+                                ".gif" | ".apng" | ".aseprite" | ".png" | ".tres" | ".ttf"
+                            )
                     } else {
-                        owner.strip_prefix("pack-") == Some(key.as_str())
-                            && (suffix == ".json"
-                                || suffix
-                                    .strip_prefix('-')
-                                    .and_then(|s| s.strip_suffix(".png"))
-                                    .is_some_and(|n| n.parse::<u32>().is_ok()))
+                        owner.strip_prefix("pack-") == Some(key.as_str()) && atlas
                     };
                     if !valid || blake3::Hash::from_hex(digest).is_err() {
                         return Err(format!("invalid output record for {name}"));
@@ -138,6 +144,20 @@ impl Outputs {
 
     pub fn stage(&self) -> &Path {
         self.stage.path()
+    }
+
+    // Page count is known only after packing. Reconstruct the complete,
+    // contiguous set and verify hashes just as for individual exports.
+    pub fn reuse_atlas(&mut self, key: &str, fingerprint: &str) -> Result<bool, String> {
+        let Some(item) = self.old.items.get(key) else {
+            return Ok(false);
+        };
+        if item.files.len() < 2 || item.fingerprint != fingerprint {
+            return Ok(false);
+        }
+        let mut files = vec![format!("{key}.json")];
+        files.extend((0..item.files.len() - 1).map(|i| format!("{key}-{i}.png")));
+        self.reuse(key, fingerprint, &files)
     }
 
     pub fn reuse(
