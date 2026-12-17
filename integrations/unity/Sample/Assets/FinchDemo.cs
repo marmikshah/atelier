@@ -1,8 +1,11 @@
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Playables;
 
 public sealed class FinchDemo : MonoBehaviour
 {
+    PlayableGraph graph;
+
     void Start()
     {
         var camera = new GameObject("Camera").AddComponent<Camera>();
@@ -14,8 +17,12 @@ public sealed class FinchDemo : MonoBehaviour
         var atlas = Resources.Load<Atelier.AtelierAtlas>("birds");
         var clip = atlas.clips.First(c => c.name == "finch__glide");
         gameObject.AddComponent<SpriteRenderer>().sprite = atlas.sprites.First(s => s.name == "finch_0");
-        var player = gameObject.AddComponent<Animation>();
-        player.AddClip(clip, clip.name);
-        player.Play(clip.name);
+        var animator = gameObject.AddComponent<Animator>();
+        AnimationPlayableUtilities.PlayClip(animator, clip, out graph);
+    }
+
+    void OnDestroy()
+    {
+        if (graph.IsValid()) graph.Destroy();
     }
 }

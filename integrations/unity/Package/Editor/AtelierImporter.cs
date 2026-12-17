@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace Atelier.Import
 {
-    [ScriptedImporter(1, "atelieratlas")]
+    [ScriptedImporter(2, "atelieratlas")]
     public sealed class AtelierImporter : ScriptedImporter
     {
         [Min(1)] public int pixelsPerUnit = 16;
@@ -92,17 +92,22 @@ namespace Atelier.Import
                     return sprite;
                 }).ToArray();
                 atlas.clips = plan.Clips.Select(animation => {
-                    var clip = new AnimationClip { name = animation.Name, frameRate = 1000,
-                        legacy = true, wrapMode = WrapMode.Loop };
+                    var clip = new AnimationClip { name = animation.Name, frameRate = 1000 };
                     long time = 0;
                     var keys = animation.Order.Select(i => {
                         var key = new ObjectReferenceKeyframe { time = time / 1000f, value = atlas.sprites[i] };
                         time += plan.Frames[i].Milliseconds;
                         return key;
                     }).ToList();
-                    keys.Add(new ObjectReferenceKeyframe { time = time / 1000f, value = keys.Last().value });
+                    // Unity holds the last sprite key for one sample (1 ms at 1000 Hz).
+                    // End on the final millisecond, skipping a duplicate for a 1 ms frame.
+                    if (plan.Frames[animation.Order.Last()].Milliseconds > 1)
+                        keys.Add(new ObjectReferenceKeyframe { time = (time - 1) / 1000f, value = keys.Last().value });
                     var binding = EditorCurveBinding.PPtrCurve("", typeof(SpriteRenderer), "m_Sprite");
                     AnimationUtility.SetObjectReferenceCurve(clip, binding, keys.ToArray());
+                    var settings = AnimationUtility.GetAnimationClipSettings(clip);
+                    settings.loopTime = true;
+                    AnimationUtility.SetAnimationClipSettings(clip, settings);
                     context.AddObjectToAsset("clip:" + clip.name, clip);
                     return clip;
                 }).ToArray();
