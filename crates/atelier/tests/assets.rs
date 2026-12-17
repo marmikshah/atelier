@@ -861,3 +861,69 @@ fn packed_frames_retain_game_data_even_when_pixels_are_shared() {
     }
     assert!(!root.join("broken.json").exists());
 }
+
+#[test]
+fn project_check_exercises_exports_and_collects_independent_diagnostics() {
+    let temp = example();
+    let root = temp.path();
+    let game = include_str!("../../../docs/examples/game.toml");
+    let project = root.join("atelier.toml");
+    fs::write(&project, game).unwrap();
+    let ok = run(
+        root,
+        &[
+            "check",
+            "--strict",
+            "--max-size",
+            "256",
+            "--max-colors",
+            "64",
+        ],
+    );
+    assert_eq!(ok["warnings"], json!([]));
+    assert!(!root.join("generated").exists());
+    assert!(!root.join("library").exists());
+    fs::write(
+        &project,
+        game.replace("\"silver\", \"spark\"", "\"silver\""),
+    )
+    .unwrap();
+    let issues = call(
+        root,
+        &[
+            "check",
+            "--max-size",
+            "8",
+            "--max-colors",
+            "3",
+            "--palette",
+            "#ffffff,#000000",
+        ],
+        false,
+    );
+    assert!(issues["warnings"][0].as_str().unwrap().contains("spark"));
+    for detail in ["colours", "outside palette", "items-0.png"] {
+        assert!(issues["errors"].to_string().contains(detail), "{issues}");
+    }
+    run(root, &["check"]);
+    call(root, &["check", "--strict"], false);
+    assert!(!root.join("generated").exists());
+    fs::write(
+        &project,
+        game.replace("coin.adsl", "missing.adsl")
+            .replace("spark.json", "bad.json"),
+    )
+    .unwrap();
+    let broken = call(root, &["check"], false);
+    assert_eq!(broken["errors"].as_array().unwrap().len(), 3);
+    fs::write(
+        &project,
+        game.replace("\"silver\", \"spark\"", "\"silver\", \"missing\""),
+    )
+    .unwrap();
+    assert!(
+        call(root, &["check"], false)["errors"][0]
+            .to_string()
+            .contains("unknown asset")
+    );
+}

@@ -18,6 +18,8 @@ mod publish;
 enum Command {
     /// Rebuild game assets from a versioned atelier.toml.
     Build(build::Options),
+    /// Validate exports, palettes and atlas membership without publishing.
+    Check(build::check::Options),
     /// Compare two renders at native resolution.
     Diff(diff::Options),
     /// Pack selected sprites into size-limited texture pages and a JSON index.
@@ -35,6 +37,7 @@ pub(super) async fn run(args: &[String]) -> i32 {
         }
     };
     let (name, as_json, result) = match command {
+        Command::Check(opts) => return build::check::run(opts).await,
         Command::Build(opts) => return build::run(opts).await,
         Command::Diff(opts) => return diff::run(opts).await,
         Command::Pack(opts) => ("pack", opts.json, pack::run(opts).await),

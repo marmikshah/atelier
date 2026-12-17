@@ -225,3 +225,17 @@ All coordinates are relative to the top left of the untrimmed source. A pivot de
 `atelier pack` preserves each frame’s optional `game` record through trimming and deduplication. Native and standard PNG sheets also include `game_scale`, the multiplier from source coordinates to sheet pixels. GIF, APNG, Godot resources and Aseprite exports omit these records. Older Atelier builds cannot open documents with game data.
 
 `atelier diff` compares game data by default between recipes, A-DSL and JSON editing passes. Changed frames include `game.before` and `game.after`. Use `--playback` to require matching metadata across formats or `--render-only` to ignore it.
+
+## Check a project before shipping
+
+~~~sh
+atelier check --manifest-path docs/examples/game.toml --max-size 1024 --max-colors 32 --strict --json
+~~~
+
+`check` replays each source and exercises the exporters and atlas packer in a temporary directory. It leaves the library, build cache and output directory alone. Invalid manifests and broken references fail the check. After loading a valid manifest, the command collects failures across independent assets. It skips atlases with broken members.
+
+- `--max-size` limits each side of actual PNG, GIF and APNG exports, including complete sheets and packed pages.
+- `--max-colors` limits distinct visible RGB values across all frames of each asset after palette substitutions. Use `--palette '#112233,#99ccff'` to restrict those colours to a shared list.
+- Unused palette definitions and sprites missing from every declared atlas generate warnings. Standalone exports can intentionally omit sprites. `--strict` makes warnings fail the check.
+
+The version 1 report contains `ok`, `strict`, `errors` and `warnings`. Exit code 0 means the project passed and 1 means it failed.

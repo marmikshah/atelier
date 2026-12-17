@@ -68,7 +68,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     cmd="${{COMP_WORDS[1]:-}}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "demo new list preview export doctor build diff pack import call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "demo new list preview export doctor build check diff pack import call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
         return 0
     fi
 
@@ -85,6 +85,9 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             ;;
         build)
             COMPREPLY=( $(compgen -f -W "--manifest-path --watch --release --json --help" -- "$cur") )
+            ;;
+        check)
+            COMPREPLY=( $(compgen -f -W "--manifest-path --max-size --max-colors --palette --strict --json --help" -- "$cur") )
             ;;
         diff)
             COMPREPLY=( $(compgen -f -W "--playback --render-only --out --json --help" -- "$cur") )
@@ -162,6 +165,7 @@ _atelier() {{
     local -a commands tools agents skills
     commands=(
         'build:Build assets from atelier.toml'
+        'check:Validate asset exports'
         'diff:Compare sprites'
         'pack:Pack texture atlases'
         'import:Import an editable sprite'
@@ -207,6 +211,9 @@ _atelier() {{
             ;;
         build)
             _arguments '*:source:_files' '--manifest-path:manifest-path:_files' '--watch' '--release' '--json' '--help'
+            ;;
+        check)
+            _arguments '*:source:_files' '--manifest-path:file:_files' '--max-size' '--max-colors' '--palette' '--strict' '--json' '--help'
             ;;
         diff)
             _arguments '*:source:_files' '--playback' '--render-only' '--out:out:_files' '--json' '--help'
@@ -262,7 +269,7 @@ _atelier "$@"
         "fish" => {
             let mut out = String::from(
                 "complete -c atelier -f\n\
-                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor build diff pack import call apply replay dsl library init tools skills connect install status uninstall completions'\n",
+                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor build check diff pack import call apply replay dsl library init tools skills connect install status uninstall completions'\n",
             );
             for tool in ToolName::ALL {
                 out.push_str(&format!(
@@ -275,6 +282,7 @@ _atelier "$@"
                  complete -c atelier -n '__fish_seen_subcommand_from dsl' -a 'encode decode score decompile corrupt'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from init' -l template -x -a godot\n\
                  complete -c atelier -n '__fish_seen_subcommand_from build' -F -l manifest-path -l watch -l release -l json -l help\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from check' -F -l manifest-path -l max-size -l max-colors -l palette -l strict -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from diff' -F -l playback -l render-only -l out -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from pack' -F -l out -l max-size -l padding -l extrude -l trim -l deduplicate -l power-of-two -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from import' -F -l name -l tile-w -l tile-h -l auto -l duration-ms -l transparent -l preview -l home -l json -l help\n\
