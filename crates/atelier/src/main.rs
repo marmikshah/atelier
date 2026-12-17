@@ -76,6 +76,7 @@ START HERE:
     These commands also accept --home DIR and --json (except live watch).
 
 ASSETS:
+    atelier check [--strict] [--json]  validate project exports and budgets
     atelier build [--watch] [--json]   build game assets from atelier.toml
     atelier diff BEFORE AFTER          compare renders, timing and frame counts
     atelier pack INPUT... --out STEM   create texture atlases and a JSON index
@@ -213,7 +214,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(cmd @ ("demo" | "new" | "preview" | "export" | "doctor")) => {
             std::process::exit(quick::run(cmd, &args[2..]).await)
         }
-        Some("build" | "diff" | "pack" | "import") => std::process::exit(assets::run(&args).await),
+        Some("check" | "build" | "diff" | "pack" | "import") => {
+            std::process::exit(assets::run(&args).await)
+        }
         Some("list") => std::process::exit(library::run_list(&args[2..])),
         Some("library") => std::process::exit(library::run(&args[2..]).await),
         // The CLI front door: one tool call, in-process, through dispatch.

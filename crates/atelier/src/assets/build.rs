@@ -1,3 +1,5 @@
+pub(super) mod check;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -238,6 +240,13 @@ impl Asset {
         }
         Ok(rendered)
     }
+    fn export_files(&self, rendered: &Render, stage: &Path) -> Result<(), String> {
+        for f in &self.export {
+            let path = stage.join(format!("{}.{}", self.name, f.extensions()[0]));
+            f.export(rendered, &path, self.scale)?;
+        }
+        Ok(())
+    }
     async fn build(
         &self,
         root: &Path,
@@ -252,12 +261,7 @@ impl Asset {
             return Ok((false, fingerprint));
         }
         let rendered = self.render(&text, palette).await?;
-        for f in &self.export {
-            let path = outputs
-                .stage()
-                .join(format!("{}.{}", self.name, f.extensions()[0]));
-            f.export(&rendered, &path, self.scale)?;
-        }
+        self.export_files(&rendered, outputs.stage())?;
         outputs.add(&self.name, fingerprint.clone(), files)?;
         Ok((true, fingerprint))
     }
