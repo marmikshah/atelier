@@ -16,7 +16,8 @@
     main { overflow: auto; border-radius: 5px; }
     section { min-width: 100%; width: max-content; min-height: 260px; display: grid; place-items: center;
       background: repeating-conic-gradient(#30323b 0 25%, #393c46 0 50%) 0 0 / 20px 20px; }
-    img { image-rendering: pixelated; }
+    #seek { width: 100%; margin: 12px 0; }
+    canvas { image-rendering: pixelated; }
     footer { margin-top: 12px; opacity: .85; }
   </style>
 </head>
@@ -24,49 +25,107 @@
   <header>
     <nav aria-label="Animation frames">
       <button id="prev" aria-label="Previous frame" disabled>←</button>
-      <span id="count">Rendering…</span>
+      <button id="play" disabled>Play</button>
       <button id="next" aria-label="Next frame" disabled>→</button>
+      <span id="count">Loading…</span>
     </nav>
+    <select id="clip" aria-label="Animation clip" disabled></select>
+    <label><input id="onion" type="checkbox"> Onion skin</label>
     <label>Zoom <select id="zoom"><option>1</option><option>2</option><option>4</option><option selected>8</option><option>16</option><option>24</option></select> ×</label>
   </header>
   <button id="failure" hidden></button>
-  <main><section><img hidden alt="Rendered sprite"></section></main>
+  <main><section><canvas width="1" height="1" aria-label="Rendered sprite"></canvas></section></main>
+  <input id="seek" type="range" aria-label="Clip step" min="0" value="0" max="0" disabled>
   <footer aria-live="polite"></footer>
   <script nonce="__NONCE__">
     const api = acquireVsCodeApi()
     const find = id => document.getElementById(id)
-    const image = document.querySelector('img')
-    const status = document.querySelector('footer')
-    const failure = find('failure')
-    const zoom = find('zoom')
-    let last
-    function resize() {
-      if (last) {
-        image.width = last.width * Number(zoom.value)
-        image.height = last.height * Number(zoom.value)
-      }
+    const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d')
+    const zoom = find('zoom'), onion = find('onion'), clip = find('clip'), seek = find('seek')
+    const status = document.querySelector('footer'), failure = find('failure')
+    let current, order = [], step = 0, timer, request = 0
+    function stop() {
+      clearTimeout(timer)
+      timer = undefined
+      find('play').textContent = 'Play'
     }
-    zoom.onchange = resize
-    find('prev').onclick = () => api.postMessage({action: 'frame', delta: -1})
-    find('next').onclick = () => api.postMessage({action: 'frame', delta: 1})
-    failure.onclick = () => api.postMessage({action: 'line'})
-    window.addEventListener('message', ({data}) => {
-      failure.hidden = !data.error
-      if (data.error) {
-        failure.textContent = 'Go to line ' + data.line + ' · ' + data.error
-        status.textContent = last ? 'Showing the last valid render' : 'No render available'
-        if (!last) find('count').textContent = 'Preview unavailable'
-        return
+    function paint() {
+      if (!current) return
+      const { sprite, pages } = current
+      function draw(index, opacity) {
+        const f = sprite.frames[order[index]]
+        const [x,y,w,h] = f.rect
+        ctx.globalAlpha = opacity
+        ctx.drawImage(pages[f.page],x,y,w,h,...f.offset,w,h)
       }
-      last = data
-      image.src = 'data:image/png;base64,' + data.image
-      image.hidden = false
-      resize()
-      find('count').textContent = 'Frame ' + data.frame + ' of ' + data.frames
-      find('next').disabled = find('prev').disabled = data.frames < 2
-      status.textContent = data.width + ' × ' + data.height + ' px · ' + data.duration + ' ms'
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+      if (onion.checked && order.length > 1) {
+        draw((step + order.length - 1) % order.length, .28)
+        if (order.length > 2) draw((step + 1) % order.length, .15)
+      }
+      draw(step, 1)
+      canvas.style.width = canvas.width * Number(zoom.value) + 'px'
+      canvas.style.height = canvas.height * Number(zoom.value) + 'px'
+      seek.value = step
+      find('count').textContent = 'Frame ' + order[step] + ' · ' + sprite.frames[order[step]].duration_ms + ' ms'
+    }
+    function select() {
+      stop()
+      const { sprite } = current
+      const tag = sprite.tags[clip.selectedIndex - 1] || {from:0, to:sprite.frames.length-1}
+      order = Array.from({length:tag.to-tag.from+1}, (_,i)=>tag.from+i)
+      if (tag.direction === 'reverse') order.reverse()
+      if (tag.direction === 'pingpong') order.push(...order.slice(1,-1).reverse())
+      step = 0
+      seek.max = order.length - 1
+      for (const id of ['seek','play','prev','next']) find(id).disabled = order.length < 2
+      const ms = order.reduce((n,i)=>n+sprite.frames[i].duration_ms,0)
+      status.textContent = canvas.width+' × '+canvas.height+' px · '+order.length+' steps · '+ms+' ms'
+      paint()
+    }
+    function move(delta) {
+      step = (step + delta + order.length) % order.length
+      paint()
+    }
+    function play() {
+      find('play').textContent = 'Pause'
+      timer = setTimeout(()=>{move(1); play()}, current.sprite.frames[order[step]].duration_ms)
+    }
+    find('play').onclick = () => timer === undefined ? play() : stop()
+    find('prev').onclick = () => {stop(); move(-1)}
+    find('next').onclick = () => {stop(); move(1)}
+    seek.oninput = () => {stop(); step=Number(seek.value); paint()}
+    clip.onchange = select
+    onion.onchange = zoom.onchange = paint
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+    window.addEventListener('message',async ({data})=>{
+      const key = ++request
+      stop()
+      try {
+        if (data.error) throw new Error(data.error)
+        const pages = await Promise.all(data.pages.map(async encoded=>{
+          const image = new Image()
+          image.src = 'data:image/png;base64,' + encoded
+          await image.decode()
+          return image
+        }))
+        if (key !== request) return
+        current = {sprite:data.sprite,pages}
+        failure.hidden = true
+        clip.replaceChildren(new Option('All frames'), ...data.sprite.tags.map(t=>new Option(t.name)))
+        clip.disabled = !data.sprite.tags.length
+        canvas.width = data.sprite.source_size[0]
+        canvas.height = data.sprite.source_size[1]
+        select()
+      } catch (e) {
+        if (key !== request) return
+        failure.hidden = false
+        failure.textContent = (data.line?'Go to line '+data.line+' · ':'')+e.message
+        failure.onclick = data.line ? ()=>api.postMessage({action:'line'}) : null
+        status.textContent = current?'Showing the last valid render':'No render available'
+      }
     })
-    api.postMessage({action: 'ready'})
+    api.postMessage({action:'ready'})
   </script>
 </body>
 </html>

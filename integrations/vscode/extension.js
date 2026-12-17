@@ -18,16 +18,14 @@ function activate(context) {
     const panel = vscode.window.createWebviewPanel('atelier.preview', path.basename(doc.fileName),
       vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] })
     panels.set(key, panel)
-    let frame = 0, frames = 1
     function refresh() {
       if (!vscode.workspace.isTrusted || doc.isClosed) return
       queue.update({
         executable: vscode.workspace.getConfiguration('atelier', doc.uri).get('executable'),
-        source: doc.getText(), recipe, frame
+        source: doc.getText(), recipe
       })
     }
     const queue = scheduler(render, data => {
-      frames = data.frames
       diagnostics.delete(doc.uri)
       panel.webview.postMessage(data)
     }, error => {
@@ -38,7 +36,7 @@ function activate(context) {
     })
     const listeners = [
       vscode.workspace.onDidChangeTextDocument(event => {
-        if (event.document === doc) { frame = 0; refresh() }
+        if (event.document === doc) refresh()
       }),
       vscode.workspace.onDidChangeConfiguration(event => {
         if (event.affectsConfiguration('atelier.executable')) refresh()
@@ -49,9 +47,6 @@ function activate(context) {
           const range = diagnostics.get(doc.uri)?.[0]?.range
           if (range) vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.One, selection: range })
         } else if (message?.action === 'ready') {
-          refresh()
-        } else if (message?.action === 'frame' && [-1, 1].includes(message.delta)) {
-          frame = (frame + message.delta + frames) % frames
           refresh()
         }
       })

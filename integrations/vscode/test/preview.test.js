@@ -48,3 +48,17 @@ test('renders unsaved buffers, reports syntax errors and recovers', async t => {
   assert.equal((await run({ recipe: true, source: recipe, frame: 1 })).duration, 140)
   assert.deepEqual(await fs.readdir(dir), [path.basename(executable)])
 })
+
+test('renders a complete unsaved timeline with tags, offsets and duration metadata', async () => {
+  const root = path.resolve(__dirname, '../../..')
+  const executable = process.env.ATELIER_BIN || path.join(root,'target/debug/atelier' + (process.platform === 'win32'?'.exe':''))
+  const source = await fs.readFile(path.join(root,'integrations/fixtures/src/finch.adsl'),'utf8')
+  const run = source=>render({executable,source},new AbortController().signal)
+  const data = await run(source)
+  assert.deepEqual(data.sprite.source_size,[12,10])
+  assert.deepEqual(data.sprite.frames.map(f=>f.duration_ms),[100,80,160,40])
+  assert.equal(data.sprite.tags.find(t=>t.name==='glide').direction,'pingpong')
+  assert.deepEqual(data.sprite.frames[2].offset,[2,1])
+  assert.ok(data.pages[0].startsWith('iVBORw0KGgo'))
+  await assert.rejects(run(source+'\nunknown_op\n'),e=>e.line===15)
+})
