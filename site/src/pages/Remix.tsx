@@ -188,7 +188,7 @@ function Editor({ sprite, task }: { sprite: Sprite; task: string }) {
             <Download size={17} /> Recipe
           </button>
         </div>
-        <p>Save an editable recipe for Atelier 0.4.0. Hidden layers are included.</p>
+        <p>Save an editable recipe for Atelier 0.4.0 or later. Hidden layers are included.</p>
         <code>atelier replay {name}.recipe</code>
       </section>
     </div>

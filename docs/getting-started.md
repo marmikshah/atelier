@@ -73,7 +73,14 @@ spritesheets (+JSON or Godot `.tres`), GIFs, APNGs, layered `.aseprite` files, o
 
 ## Use artwork in a game
 
-The [game asset guide](assets.md) covers the development build's project manifest, texture packing and import commands. The example includes a spinning coin and a spark, with Godot and JSON outputs.
+With Atelier 0.5.0 or later, open an empty folder and run the following commands.
+
+```sh
+atelier init --template godot
+atelier build
+```
+
+Open `generated/coin.tres` in Godot or inspect `generated/items.json` and its PNG page. The [game asset guide](assets.md) covers the project manifest, texture packing and import commands.
 
 ## Find tools and arguments
 

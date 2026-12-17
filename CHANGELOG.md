@@ -6,11 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+Build game assets from source and review changes before they reach your game. To try the [Godot starter](docs/assets.md#build-a-game-atlas-with-one-command), run `atelier init --template godot` in an empty folder, then `atelier build`. Open `generated/coin.tres` in Godot or inspect the packed atlas in `generated/items.json`.
+
 ### Added
 
 - [Project builds](docs/assets.md#build-a-project) with a versioned `atelier.toml`, incremental rendering, watch mode and JSON build reports.
 - [Texture atlas packing](docs/assets.md#pack-texture-atlases) with bounded pages, transparent trimming, edge extrusion and duplicate-frame reuse.
 - [Native import](docs/assets.md#import-existing-art) for Aseprite files, PNG grids, GIFs and APNGs. Imports produce editable documents and portable recipes in both editor builds.
+- [Project checks](docs/assets.md#check-a-project-before-shipping) with `atelier check` for export errors, texture limits and palette budgets. Build named palette variants and atlases from the same manifest.
+- [Sprite comparisons](docs/assets.md#compare-two-renders) with `atelier diff` for pixels, frame timing and clip playback. [Review artwork in a pull request](docs/assets.md#review-artwork-in-a-pull-request) with an offline comparison report.
+- Step through recipes and A-DSL with [`atelier replay --debug`](docs/running.md#debug-one-operation). Preview an editing pass without saving it using `atelier apply --dry-run` or `dry_run` in MCP `doc_apply`.
+- [Frame data](docs/assets.md#author-game-data) for pivots, sockets, collision boxes and events. [Compose characters](docs/assets.md#compose-a-character) from animated parts and [generate connected tiles and Tiled maps](docs/assets.md#paint-a-level-with-connected-tiles) from text grids.
+- A [VS Code preview](integrations/vscode/README.md) with timeline scrubbing and onion skinning, plus integrations and examples for [Godot](integrations/godot/README.md), [Unity](integrations/unity/README.md), [Bevy](integrations/bevy/README.md) and [TypeScript](integrations/typescript/README.md).
+
+### Fixed
+
+- A-DSL boolean flags survive a round trip without being misread as canvas dimensions.
+- Container builds include the source files embedded by the Godot starter. CI builds the starter inside the image on every non-draft pull request, including stacked changes.
 
 ## [0.4.0] - 2026-12-12
 
