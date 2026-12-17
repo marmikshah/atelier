@@ -14,7 +14,7 @@ pub(super) struct Options {
     /// New directory for before, after and highlighted PNGs.
     #[arg(long)]
     out: Option<PathBuf>,
-    /// Require matching animation tags even for flat formats such as GIF.
+    /// Require matching animation tags and game data even for flat formats such as GIF.
     #[arg(long, conflicts_with = "render_only")]
     playback: bool,
     /// Compare just the rendered frames, dimensions and frame delays.
@@ -56,6 +56,14 @@ pub(super) async fn run(opts: Options) -> i32 {
                     }
                     if result["timing_changed"] == true {
                         println!("Frame timing changed");
+                    }
+                    for change in result["changes"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter(|v| v.get("game").is_some())
+                    {
+                        println!("Game data changed on frame {}", change["frame"]);
                     }
                     for change in result["tag_changes"].as_array().into_iter().flatten() {
                         println!(
@@ -160,6 +168,9 @@ async fn compare(opts: &Options) -> Result<Value, String> {
     if area * count as u64 > MAX_OUTPUT_PIXELS {
         return Err("comparison exceeds pixel budget".into());
     }
+    let has_game = |p: &Path| matches!(super::extension(p).as_str(), "adsl" | "recipe" | "json");
+    let compare_game =
+        opts.playback || (!opts.render_only && has_game(&opts.before) && has_game(&opts.after));
     let shape = (am.w, am.h) != (bm.w, bm.h);
     let mut changes = Vec::new();
     let mut total = 0;
@@ -197,13 +208,19 @@ async fn compare(opts: &Options) -> Result<Value, String> {
             None
         };
         let time = missing.is_none() && dt[0] != dt[1];
-        if !shape && !time && missing.is_none() && delta.changed_pixels == 0 {
+        let ga = am.frames.get(i).and_then(|f| f.game.as_deref());
+        let gb = bm.frames.get(i).and_then(|f| f.game.as_deref());
+        let game_changed = compare_game && ga != gb;
+        if !game_changed && !shape && !time && missing.is_none() && delta.changed_pixels == 0 {
             continue;
         }
         total += delta.changed_pixels;
         timing |= time;
         let mut item = json!({"frame":i,"changed_pixels":delta.changed_pixels,"bounds":delta.bounds,
             "duration_ms":dt,"timing_changed":time,"missing":missing});
+        if game_changed {
+            item["game"] = json!({"before":ga,"after":gb});
+        }
         if let (Some(out), Some(highlight)) = (&opts.out, mask) {
             if written == 0 {
                 new_report(out)?;
@@ -240,7 +257,7 @@ async fn compare(opts: &Options) -> Result<Value, String> {
     }
     Ok(
         json!({"version":1,"ok":true,"equal":changes.is_empty()&&tags.is_empty(),
-        "tags_compared":compare_tags,"tag_changes":tags,"before":describe(&a),"after":describe(&b),
+        "game_compared":compare_game,"tags_compared":compare_tags,"tag_changes":tags,"before":describe(&a),"after":describe(&b),
         "dimensions_changed":shape,"timing_changed":timing,"changed_pixels":total,
         "first_difference":changes.first().map(|v|&v["frame"]),"changes":changes,"omitted_images":omitted}),
     )

@@ -443,6 +443,19 @@ impl Studio {
         Ok(count)
     }
 
+    pub fn doc_frame_game(
+        &self,
+        id: &str,
+        frame: Option<usize>,
+        game: atelier_core::document::FrameGame,
+    ) -> Result<Value, String> {
+        let frame = Self::required_index(FrameOp::Game, frame)?;
+        let (dir, mut doc) = self.open(id)?;
+        doc.set_frame_game(frame, game)?;
+        doc.save(&dir)?;
+        Ok(json!({"ok":true,"doc_id":id,"frame":frame,"game":doc.meta().frames[frame].game}))
+    }
+
     fn doc_set_frame_duration(
         &self,
         id: &str,
@@ -521,6 +534,7 @@ impl Studio {
                 copy_layers,
                 count.unwrap_or(1),
             ),
+            FrameOp::Game => Err("op 'game' requires game data".into()),
             FrameOp::Duration => self.doc_set_frame_duration(
                 id,
                 Self::required_index(op, frame)?,

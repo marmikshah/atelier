@@ -818,3 +818,46 @@ fn godot_starter_is_buildable_and_preserves_existing_art() {
         assert!(d.join(file).is_file());
     }
 }
+
+#[test]
+fn packed_frames_retain_game_data_even_when_pixels_are_shared() {
+    const SRC: &str = include_str!("../../../docs/examples/events.adsl");
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("events.adsl"), SRC).unwrap();
+    run(
+        root,
+        &[
+            "pack",
+            "events.adsl",
+            "--out",
+            "atlas",
+            "--trim",
+            "--deduplicate",
+        ],
+    );
+    let atlas: Value =
+        serde_json::from_str(&fs::read_to_string(root.join("atlas.json")).unwrap()).unwrap();
+    let frames = &atlas["sprites"]["events"]["frames"];
+    assert_eq!(frames[0]["rect"], frames[1]["rect"]);
+    assert_eq!(frames[0]["game"]["events"], json!(["step"]));
+    assert_eq!(frames[1]["game"]["sockets"]["hand"], json!([5, 3]));
+    assert_eq!(frames[0]["game"]["pivot"], json!([4, 7]));
+    fs::write(root.join("other.adsl"), SRC.replace("wave", "clap")).unwrap();
+    let diff = call(root, &["diff", "events.adsl", "other.adsl"], false);
+    assert_eq!(diff["changed_pixels"], 0);
+    assert_eq!(diff["changes"][0]["game"]["after"]["events"][0], "clap");
+    run(
+        root,
+        &["diff", "events.adsl", "other.adsl", "--render-only"],
+    );
+    for bad in [
+        SRC.replace("4,6]", "0,6]"),
+        SRC.replace("events\"", "typo\""),
+        SRC.replace("wave", " "),
+    ] {
+        fs::write(root.join("other.adsl"), bad).unwrap();
+        call(root, &["pack", "other.adsl", "--out", "broken"], false);
+    }
+    assert!(!root.join("broken.json").exists());
+}

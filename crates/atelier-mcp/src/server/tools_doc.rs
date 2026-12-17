@@ -71,8 +71,24 @@ impl Atelier {
         ))
     }
 
-    #[tool(description = "Add, edit, reorder, duplicate, or delete animation frames.")]
+    #[tool(
+        description = "Edit frames. Add/duration accept count (1–256, default 100 ms). Game replaces one frame’s data, {} clears it. Pivots and sockets use source [x,y], boxes [x,y,w,h]. Events fire on entry."
+    )]
     pub(crate) fn doc_frame(&self, Parameters(p): Parameters<DocFrame>) -> CallToolResult {
+        if let Some(game) = p.game {
+            if p.op != atelier_studio::FrameOp::Game
+                || p.copy_layers.is_some()
+                || p.copy_from.is_some()
+                || p.duration_ms.is_some()
+                || p.to_index.is_some()
+                || p.count.is_some()
+            {
+                return res(Err(
+                    "game requires op 'game' and a single frame index".into()
+                ));
+            }
+            return res(self.studio().doc_frame_game(&p.doc_id, p.frame, game));
+        }
         res(self.studio().doc_frame_filtered(
             &p.doc_id,
             p.op,

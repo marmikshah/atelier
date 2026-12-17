@@ -214,7 +214,10 @@ impl Imported {
         if image.dimensions() != (doc.meta.w, doc.meta.h) {
             return Err("incomplete animation frame".into());
         }
-        doc.meta.frames.push(FrameMeta { duration_ms });
+        doc.meta.frames.push(FrameMeta {
+            duration_ms,
+            game: None,
+        });
         doc.set_cel(0, frame, 0, 0, image)?;
         doc.meta.cels.push(CelMeta {
             layer: 0,

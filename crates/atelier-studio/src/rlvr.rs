@@ -375,6 +375,20 @@ impl MemorySession {
 
     fn apply_frame(&mut self, a: &Map<String, Value>) -> Result<(), String> {
         let op: FrameOp = req_deser(a, "op")?;
+        if (op != FrameOp::Game && a.get("game").is_some_and(|v| !v.is_null()))
+            || (op == FrameOp::Game
+                && [
+                    "count",
+                    "copy_layers",
+                    "copy_from",
+                    "duration_ms",
+                    "to_index",
+                ]
+                .iter()
+                .any(|k| a.get(*k).is_some_and(|v| !v.is_null())))
+        {
+            return Err("game requires op 'game' and a single frame index".into());
+        }
         let frame = opt_usize(a, "frame")?;
         let copy_from = opt_usize(a, "copy_from")?;
         let copy_layers: Option<Vec<usize>> = opt_deser(a, "copy_layers")?;
@@ -403,6 +417,10 @@ impl MemorySession {
                     count,
                 )?;
             }
+            FrameOp::Game => self.doc.set_frame_game(
+                frame.ok_or("game requires a frame index")?,
+                req_deser(a, "game")?,
+            )?,
             FrameOp::Duration => {
                 let start = frame.ok_or("op 'duration' needs an explicit index")?;
                 let end = start

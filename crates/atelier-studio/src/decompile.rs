@@ -244,7 +244,7 @@ pub fn decompile_document(doc: &Document) -> Result<Vec<JournalEntry>, String> {
         .iter()
         .map(|t| (t.name.clone(), t.from, t.to, t.direction))
         .collect();
-    decompile_layered_frames(
+    let mut entries = decompile_layered_frames(
         &meta.name,
         meta.w,
         meta.h,
@@ -252,7 +252,17 @@ pub fn decompile_document(doc: &Document) -> Result<Vec<JournalEntry>, String> {
         &layer_cels,
         &durations,
         &tags,
-    )
+    )?;
+    let id = entries[0].args["doc_id"].clone();
+    for (frame, f) in meta.frames.iter().enumerate() {
+        if let Some(game) = &f.game {
+            entries.push(mk_entry(
+                ToolName::DocFrame,
+                json!({"doc_id":id,"op":"game","frame":frame,"game":game}),
+            ));
+        }
+    }
+    Ok(entries)
 }
 
 /// Decompile arbitrary layered RGBA frame stacks (`layer_cels[layer][frame]`)
