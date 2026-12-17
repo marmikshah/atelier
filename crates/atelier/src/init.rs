@@ -1,7 +1,7 @@
 //! `atelier init` — stamp a directory-local store at `./.atelier/documents`.
 //! Calls made from this directory then keep art and recipes here instead of in
 //! the global store.
-//! Idempotent; opting out is deleting the directory.
+//! The optional starter files are only written to previously unused paths.
 
 use std::path::{Path, PathBuf};
 
@@ -14,8 +14,41 @@ fn init_in(dir: &Path) -> std::io::Result<(PathBuf, bool)> {
     Ok((root, existed))
 }
 
-const USAGE: &str = "usage: atelier init\n\
+const USAGE: &str = "usage: atelier init [--template godot]\n\
 Stamp ./.atelier/documents so calls in this directory keep art and recipes locally.";
+
+fn godot(dir: &Path) -> Result<(), String> {
+    let files = [
+        (
+            "coin.adsl",
+            include_str!("../../../docs/examples/coin.adsl"),
+        ),
+        (
+            "spark.json",
+            include_str!("../../../docs/examples/spark.json"),
+        ),
+        (
+            "atelier.toml",
+            include_str!("../../../docs/examples/game.toml"),
+        ),
+    ];
+    let stage = tempfile::tempdir_in(dir).map_err(|e| e.to_string())?;
+    for (name, data) in files {
+        if dir.join(name).symlink_metadata().is_ok() {
+            return Err(format!("{name} already exists"));
+        }
+        std::fs::write(stage.path().join(name), data).map_err(|e| e.to_string())?;
+    }
+    for (i, (name, _)) in files.iter().enumerate() {
+        if let Err(e) = std::fs::hard_link(stage.path().join(name), dir.join(name)) {
+            for (made, _) in &files[..i] {
+                let _ = std::fs::remove_file(dir.join(made));
+            }
+            return Err(format!("cannot create {name}: {e}"));
+        }
+    }
+    Ok(())
+}
 
 /// Entry point for `atelier init`. Returns a process exit code.
 pub(crate) fn run(args: &[String]) -> i32 {
@@ -23,8 +56,9 @@ pub(crate) fn run(args: &[String]) -> i32 {
         println!("{USAGE}");
         return 0;
     }
-    if !args.is_empty() {
-        eprintln!("atelier init: takes no arguments — it stamps ./.atelier here");
+    let template = matches!(args,[flag,kind] if flag=="--template" && kind=="godot");
+    if !args.is_empty() && !template {
+        eprintln!("{USAGE}");
         return 2;
     }
     let cwd = match std::env::current_dir() {
@@ -36,6 +70,15 @@ pub(crate) fn run(args: &[String]) -> i32 {
     };
     match init_in(&cwd) {
         Ok((root, existed)) => {
+            if template {
+                if let Err(e) = godot(&cwd) {
+                    eprintln!("atelier init: {e}");
+                    return 1;
+                }
+                println!(
+                    "Created atelier.toml, coin.adsl and spark.json. Run atelier build --watch."
+                );
+            }
             if existed {
                 println!("already a local store: {}", root.display());
             } else {

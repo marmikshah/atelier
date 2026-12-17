@@ -80,6 +80,9 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
                 COMPREPLY=( $(compgen -W "--file --stdin --home --image-out --help" -- "$cur") )
             fi
             ;;
+        init)
+            COMPREPLY=( $(compgen -W "--template godot --help" -- "$cur") )
+            ;;
         build)
             COMPREPLY=( $(compgen -f -W "--manifest-path --watch --release --json --help" -- "$cur") )
             ;;
@@ -199,6 +202,9 @@ _atelier() {{
                 _arguments '--file[Read JSON args from file]:file:_files' '--stdin[Read JSON args from stdin]' '--home[Store home]:dir:_files -/' '--image-out[Save inline PNG]:file:_files' '--help[Show help]'
             fi
             ;;
+        init)
+            _arguments '--template:starter:(godot)' '--help'
+            ;;
         build)
             _arguments '*:source:_files' '--manifest-path:manifest-path:_files' '--watch' '--release' '--json' '--help'
             ;;
@@ -267,6 +273,7 @@ _atelier "$@"
                 "complete -c atelier -n '__fish_seen_subcommand_from library' -a 'verify pack unpack rm reset'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from dsl' -a 'encode decode score decompile corrupt'\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from init' -l template -x -a godot\n\
                  complete -c atelier -n '__fish_seen_subcommand_from build' -F -l manifest-path -l watch -l release -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from diff' -F -l playback -l render-only -l out -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from pack' -F -l out -l max-size -l padding -l extrude -l trim -l deduplicate -l power-of-two -l json -l help\n\

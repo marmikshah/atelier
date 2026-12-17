@@ -66,6 +66,34 @@ Add these tables to a version 1 manifest. The asset name gives the file stem, he
 
 Change one silver swatch with `--watch` running. Only assets using that map rebuild. Editing `coin.adsl` invalidates both variants.
 
+### Build a game atlas with one command
+
+In an empty folder, try the [Godot starter](examples/game.toml).
+
+```sh
+atelier init --template godot
+atelier build --watch
+```
+
+The template writes three new files beside the local store. It refuses to overwrite existing sources. Open `generated/coin.tres` and `generated/silver.tres` in Godot or load `generated/items.json` and its numbered PNG pages with an [engine integration](../integrations/fixtures/README.md). Edit the silver swatches in `atelier.toml` to rebuild just the silver sprite and its atlas. The watcher regenerates files on disk. Packed assets may need reimporting in your engine.
+
+Add an `[[atlases]]` table for each atlas. For example, append this table to the two-asset example manifest.
+
+```toml
+[[atlases]]
+name = "items"
+assets = ["coin", "spark"]
+max_size = 256
+padding = 1
+extrude = 1
+trim = true
+deduplicate = true
+```
+
+Members refer to distinct asset names. Each atlas uses the original frame sizes, timing, tags and selected palettes. Asset export scale only changes the individual exports. Atlas settings use the [pack options](#pack-texture-atlases) with underscores, including `power_of_two`. The build packs one animation per asset in name order. This avoids duplicate stems from scanning a folder of GIFs, sheets and Aseprite files.
+
+Build reports list atlases alongside individual assets. Give them unique names and keep page filenames free. A missing page triggers a repack. All exports and atlases publish in one transaction. An invalid input or a sprite that cannot fit on a page leaves the last working files in place.
+
 ### Builds in CI
 
 ```sh
