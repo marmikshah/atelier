@@ -927,3 +927,50 @@ fn project_check_exercises_exports_and_collects_independent_diagnostics() {
             .contains("unknown asset")
     );
 }
+
+#[test]
+fn attached_parts_follow_sockets_and_cache_only_their_dependents() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let game = include_str!("../../../docs/examples/courier.toml");
+    let parcel = include_str!("../../../docs/examples/parcel.adsl");
+    fs::write(root.join("atelier.toml"), game).unwrap();
+    fs::write(
+        root.join("events.adsl"),
+        include_str!("../../../docs/examples/events.adsl"),
+    )
+    .unwrap();
+    fs::write(root.join("parcel.adsl"), parcel).unwrap();
+    run(root, &["check", "--strict"]);
+    run(root, &["build"]);
+    let dir = root.join("generated/courier");
+    let sheet = image::open(dir.join("delivery.png")).unwrap().to_rgba8();
+    // The reverse clip starts with the yellow corner. The next pose is brown,
+    // placed one pixel upwards and left, relative to the base frame.
+    assert_eq!(sheet.get_pixel(5, 3).0, [255, 221, 99, 255]);
+    assert_eq!(sheet.get_pixel(8 + 4, 2).0, [156, 72, 43, 255]);
+    let meta: Value =
+        serde_json::from_slice(&fs::read(dir.join("delivery.json")).unwrap()).unwrap();
+    assert_eq!(meta["frames"]["delivery 1"]["game"]["events"][0], "wave");
+    assert_eq!(run(root, &["build"])["built"], json!([]));
+    fs::write(
+        root.join("parcel.adsl"),
+        parcel.replace("#ee9b31", "#ff2266"),
+    )
+    .unwrap();
+    assert_eq!(
+        run(root, &["build"])["built"],
+        json!(["delivery", "actors"])
+    );
+    let good = fs::read(dir.join("delivery.png")).unwrap();
+    for invalid in [
+        game.replace("hand", "foot"),
+        game.replace("sparkle", "blink"),
+        game.replace("parcel.adsl", "../parcel.adsl"),
+    ] {
+        fs::write(root.join("atelier.toml"), invalid).unwrap();
+        call(root, &["check"], false);
+        call(root, &["build"], false);
+        assert_eq!(fs::read(dir.join("delivery.png")).unwrap(), good);
+    }
+}

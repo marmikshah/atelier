@@ -60,3 +60,20 @@ app.ticker.add(ticker => {
   bird.texture = textures[glide.indexAt(elapsed)]
 })
 ~~~
+
+## Change equipment during playback
+
+Build time [components](../../docs/assets.md#compose-a-character) can also be placed at runtime. Pack the base and accessory into the same atlas. Swap the accessory clip whenever the player changes equipment.
+
+~~~ts
+import { compose, eventsBetween } from './dist/index.js'
+let previousMs = -1
+function render(ms: number) {
+  const layers = compose(courier, ms, 20, 30, [{ clip: parcel, socket: 'hand' }])
+  for (const {frame, x, y} of layers) draw(ctx, pages, frame, x, y)
+  for (const entry of eventsBetween(courier, previousMs, ms)) playSound(entry.name)
+  previousMs = ms
+}
+~~~
+
+`compose` samples each track at the current time. Pass `ms` on an individual part for an independent clock. `eventsBetween` includes entries crossed since the previous tick, even through a ping-pong turn or loop. Reset the previous time when changing clips. For a seek, set it to the new time to skip intervening events.

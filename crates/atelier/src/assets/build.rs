@@ -52,11 +52,28 @@ struct Project {
 struct Asset {
     name: String,
     source: PathBuf,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    parts: Vec<Part>,
     export: Vec<Format>,
     #[serde(default = "native")]
     scale: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     palette: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Part {
+    source: PathBuf,
+    #[serde(default)]
+    offset: [i32; 2],
+    socket: Option<String>,
+    tag: Option<String>,
+}
+
+struct Sources {
+    base: String,
+    parts: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -215,7 +232,26 @@ impl Asset {
             .collect()
     }
 
-    fn fingerprint(&self, text: &str, palette: Option<&Palette>) -> Result<String, String> {
+    fn paths(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.source.as_path()).chain(self.parts.iter().map(|p| p.source.as_path()))
+    }
+
+    fn read(&self, root: &Path) -> Result<Sources, String> {
+        let base = read_text(&root.join(&self.source))?;
+        let mut bytes = base.len() as u64;
+        let mut parts = Vec::new();
+        for p in &self.parts {
+            let source = read_text(&root.join(&p.source))?;
+            bytes += source.len() as u64;
+            if bytes > atelier_studio::MAX_JOURNAL_BYTES {
+                return Err("combined component sources exceed the recipe size limit".into());
+            }
+            parts.push(source);
+        }
+        Ok(Sources { base, parts })
+    }
+
+    fn fingerprint(&self, text: &Sources, palette: Option<&Palette>) -> Result<String, String> {
         let mut hash = blake3::Hasher::new();
         // Bump the cache revision for rendering changes between package releases.
         hash.update(concat!("atelier-render-v2/", env!("CARGO_PKG_VERSION")).as_bytes());
@@ -228,14 +264,32 @@ impl Asset {
                 hash.update(to);
             }
         }
-        hash.update(text.as_bytes());
+        for part in &text.parts {
+            hash.update(&(part.len() as u64).to_le_bytes());
+            hash.update(part.as_bytes());
+        }
+        hash.update(text.base.as_bytes());
         Ok(hash.finalize().to_hex().to_string())
     }
-    async fn render(&self, text: &str, palette: Option<&Palette>) -> Result<Render, String> {
-        let rendered = Render::new(&self.source, text).await?;
-        if let Some(map) = palette {
+    async fn render(&self, text: &Sources, palette: Option<&Palette>) -> Result<Render, String> {
+        let rendered = Render::new(&self.source, &text.base).await?;
+        if palette.is_some() || !self.parts.is_empty() {
             let mut doc = rendered.document()?;
-            doc.recolor_rgb(&map.0);
+            for (part, source) in self.parts.iter().zip(&text.parts) {
+                let rendered_part = Render::new(&part.source, source)
+                    .await
+                    .map_err(|e| format!("{}: {e}", part.source.display()))?;
+                doc.attach_part(
+                    &rendered_part.document()?,
+                    part.tag.as_deref(),
+                    part.socket.as_deref(),
+                    part.offset,
+                )
+                .map_err(|e| format!("{}: {e}", part.source.display()))?;
+            }
+            if let Some(map) = palette {
+                doc.recolor_rgb(&map.0);
+            }
             doc.save(&rendered.studio.documents_dir().join(&rendered.id))?;
         }
         Ok(rendered)
@@ -254,7 +308,7 @@ impl Asset {
         force: bool,
         palette: Option<&Palette>,
     ) -> Result<(bool, String), String> {
-        let text = read_text(&root.join(&self.source))?;
+        let text = self.read(root)?;
         let fingerprint = self.fingerprint(&text, palette)?;
         let files = self.files();
         if !force && outputs.reuse(&self.name, &fingerprint, &files)? {
@@ -344,14 +398,19 @@ impl Manifest {
                 return Err(format!("{}: unknown palette '{name}'", a.name));
             }
             check_name(&a.name)?;
-            relative(root, &a.source)?;
-            if normalized(&a.source).starts_with(&output_prefix)
-                || !matches!(extension(&a.source).as_str(), "recipe" | "adsl" | "json")
-            {
-                return Err(format!(
-                    "{}: use a .recipe, .adsl or JSON pass outside the output directory",
-                    a.name
-                ));
+            if a.parts.len() >= atelier_core::document::MAX_DOCUMENT_LAYERS {
+                return Err(format!("{}: too many components", a.name));
+            }
+            for path in a.paths() {
+                relative(root, path)?;
+                if normalized(path).starts_with(&output_prefix)
+                    || !matches!(extension(path).as_str(), "recipe" | "adsl" | "json")
+                {
+                    return Err(format!(
+                        "{}: use a .recipe, .adsl or JSON pass outside the output directory",
+                        a.name
+                    ));
+                }
             }
             if a.export.is_empty() || !(1..=MAX_EXPORT_SCALE).contains(&a.scale) {
                 return Err(format!(
@@ -425,7 +484,7 @@ impl Manifest {
         // fingerprints prevents mixed generations when a source changes mid-build.
         for name in &atlas.assets {
             let (asset, expected) = &members[name.as_str()];
-            let text = read_text(&root.join(&asset.source))?;
+            let text = asset.read(root)?;
             let palette = self.palette(asset);
             if &asset.fingerprint(&text, palette)? != expected {
                 return Err(format!(
@@ -505,7 +564,13 @@ pub(super) async fn run(opts: Options) -> i32 {
                 Ok(manifest) => {
                     if opts.watch {
                         paths.truncate(1);
-                        paths.extend(manifest.assets.iter().map(|a| root.join(&a.source)));
+                        paths.extend(
+                            manifest
+                                .assets
+                                .iter()
+                                .flat_map(Asset::paths)
+                                .map(|p| root.join(p)),
+                        );
                         last.truncate(1);
                         last.extend(paths[1..].iter().map(|path| stamp(path)));
                     }

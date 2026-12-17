@@ -1,0 +1,21 @@
+version = 1
+
+[project]
+output = "generated/courier"
+
+[[assets]]
+name = "courier"
+source = "events.adsl"
+export = ["sheet"]
+
+[[assets]]
+name = "delivery"
+source = "events.adsl"
+export = ["sheet", "gif"]
+parts = [{ source = "parcel.adsl", socket = "hand", tag = "sparkle" }]
+
+[[atlases]]
+name = "actors"
+assets = ["delivery","courier"]
+trim = true
+deduplicate = true
