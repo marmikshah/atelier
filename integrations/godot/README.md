@@ -14,3 +14,5 @@ Names use `sprite__tag`, or the sprite name alone for untagged art. Tags loop ov
 ## Test
 
 Tested with Godot 4.7.2. Run `cargo build --locked -p atelier` and `bash integrations/godot/test.sh` from the repository root. Set `GODOT` or `ATELIER_BIN` to an absolute executable path if needed. The harness works in a disposable project and checks editor startup, imports, failed rebuilds, missing pages, repeated imports, alignment, animation order and actual headless playback.
+
+For a new project, run `atelier init --template godot` in an empty folder and then `atelier build --watch`. The starter builds three SpriteFrames resources plus the packed items atlas. The Game engines workflow runs the headless harness on Linux with Godot 4.7.2 when the renderer, examples, integrations or shared inputs change.
