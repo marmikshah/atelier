@@ -118,6 +118,10 @@ jobs:
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci --prefix site
+      - name: Check TypeScript atlas playback
+        run: |
+          site/node_modules/.bin/tsc -p integrations/typescript
+          node --test integrations/typescript/test.mjs
       - name: Check types, comparisons, and guide links
         run: npm --prefix site run check
       - name: Build the Atelier site
