@@ -1,1 +1,8 @@
-{"name":"Atelier.Tests","includePlatforms":["Editor"],"references":["Atelier.Runtime","Atelier.Editor"],"optionalUnityReferences":["TestAssemblies"]}
+{
+    "name": "Atelier.Tests",
+    "includePlatforms": ["Editor"],
+    "references": ["Atelier.Runtime", "Atelier.Editor", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll", "Newtonsoft.Json.dll"],
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
