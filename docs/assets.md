@@ -197,3 +197,15 @@ Use a new directory for `--out`. Only differences create files. Up to eight affe
 Comparing two recipes, A-DSL files, JSON passes or Aseprite files also checks named clips. The report pairs tags by exact name and occurrence, so rearranging distinct tags is harmless. It detects added or removed clips, different ranges, direction changes and the duration of one loop. Ping-pong counts the interior frames twice. A tag-only change returns 1 with zero changed pixels and a null `first_difference`. The JSON report includes `tags_compared`, `tag_changes` and each document’s full `duration_ms`. When clips change, `--out` also writes `tags.json`.
 
 GIF, APNG and PNG do not carry these named clips. Comparing against one of them checks rendered frames and delays by default. Use `--playback` to require matching clips across formats or `--render-only` to ignore clips.
+
+## Review artwork in a pull request
+
+The [Review artwork workflow](../.github/workflows/art-review.yml) attaches an offline HTML preview for changes to recipes, A-DSL, Aseprite files and images under the art directory. Open the **art-review** artifact and select an animation tag to compare both revisions on a shared clock. Pause or drag the slider to inspect a specific instant. The first changed tag is selected automatically. New and deleted files show the available side.
+
+To compare two local Git commits from your repository root, run the following with an unused destination.
+
+~~~sh
+python3 tools/review_art.py --binary target/debug/atelier --base HEAD^ --head HEAD --out target/art-review
+~~~
+
+The report shows up to 24 files with a combined 32 MiB data budget. It reports omissions and keeps successful previews when one source fails. A rendering error returns a nonzero status. A visual change alone is a normal review result.
