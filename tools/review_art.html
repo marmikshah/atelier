@@ -1,0 +1,96 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Atelier · Art review</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:auto;width:min(960px,93%);padding:30px 0 60px;font:16px/1.5 system-ui;background:#10151b;color:#f1f5f7}
+header,nav{display:flex;align-items:center;gap:16px;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:31px;letter-spacing:-1px;margin:0}h2{font:600 16px monospace;overflow-wrap:anywhere}small{color:#b1c2d3}
+button,select{cursor:pointer;font:inherit;border:1px solid #526477;background:#232e3b;color:#ecf6ff;padding:6px 12px;border-radius:7px;max-width:100%}
+button{background:#a9f2c9;color:#142a1c;font-weight:600}section{background:#19212b;border:1px solid #35404c;border-radius:12px;padding:15px;margin-top:20px}
+p{overflow-wrap:anywhere;color:#c6d4df}article{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+figure{display:grid;place-items:center;min-width:0;margin:0;gap:7px;background:#596675;border-radius:7px;padding:10px}
+canvas{width:min(100%,320px);max-height:310px;object-fit:contain;image-rendering:pixelated}figcaption{font:13px monospace}
+input{width:100%;margin:16px 0 0;accent-color:#a9f2c9}
+</style></head><body>
+<header><div><h1>Atelier · Art review</h1><small id="comparison"></small></div><button id="play">Pause</button></header>
+<main></main>
+<script>
+const report=@@REPORT@@
+function add(parent,tag,text) {
+  const e=document.createElement(tag)
+  if(text!==undefined)e.textContent=text
+  parent.append(e)
+  return e
+}
+const main=document.querySelector('main'), play=document.getElementById('play')
+document.getElementById('comparison').textContent=report.before+' → '+report.after+' · '+report.rows.length+' files'
+if(report.omitted)add(main,'p',report.omitted+' more files omitted by the preview budget.')
+if(!report.rows.length)add(main,'p','No supported artwork changed.')
+const scenes=[]
+let running=!matchMedia('(prefers-reduced-motion: reduce)').matches
+function setPlay(value){running=value;play.textContent=value?'Pause':'Play'}
+play.onclick=()=>setPlay(!running)
+setPlay(running)
+function player(parent,side,title){
+  const box=add(parent,'figure')
+  if(!side){add(box,'span','Absent');return null}
+  const canvas=add(box,'canvas'), label=add(box,'figcaption')
+  const sprite=side.sprite, ctx=canvas.getContext('2d')
+  canvas.width=sprite.source_size[0]
+  canvas.height=sprite.source_size[1]
+  const images=side.pages.map(data=>{const im=new Image(); im.src='data:image/png;base64,'+data;return im})
+  let previous=-1,order=[],duration=0
+  return {
+    select(name){
+      const tag=name===null?{from:0,to:sprite.frames.length-1}:sprite.tags.find(t=>t.name===name)
+      order=[];previous=-1
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+      if(!tag){label.textContent=title+' · clip absent';return 0}
+      for(let i=tag.from;i<=tag.to;i++)order.push(i)
+      if(tag.direction==='reverse')order.reverse()
+      if(tag.direction==='pingpong')order.push(...order.slice(1,-1).reverse())
+      duration=order.reduce((sum,i)=>sum+sprite.frames[i].duration_ms,0)
+      return duration
+    },
+    show(ms){
+      if(!order.length)return
+      let time=ms%duration
+      for(const i of order){
+        const f=sprite.frames[i]
+        if(time>=f.duration_ms){time-=f.duration_ms;continue}
+        const im=images[f.page]
+        if(i===previous||!im.naturalWidth)return
+        ctx.clearRect(0,0,canvas.width,canvas.height)
+        const [x,y,w,h]=f.rect
+        ctx.drawImage(im,x,y,w,h,...f.offset,w,h)
+        label.textContent=title+' · '+i+' · '+duration+' ms'
+        previous=i;return
+      }
+    }
+  }
+}
+for(const row of report.rows){
+  const panel=add(main,'section'), nav=add(panel,'nav')
+  add(nav,'h2',row.name)
+  if(row.error){add(panel,'p',row.error);continue}
+  const picker=add(nav,'select')
+  picker.setAttribute('aria-label','Animation clip')
+  const names=[null,...new Set([...row.tags,...[row.before,row.after].flatMap(s=>s?.sprite.tags.map(t=>t.name)||[])])]
+  names.forEach(name=>add(picker,'option',name??'All frames'))
+  if(row.tags.length)picker.selectedIndex=1
+  add(panel,'p',row.summary)
+  const pair=add(panel,'article')
+  const sides=[player(pair,row.before,'Before'),player(pair,row.after,'After')].filter(Boolean)
+  const range=add(panel,'input')
+  range.type='range';range.min=0;range.setAttribute('aria-label','Time in milliseconds')
+  let time=0,end
+  picker.onchange=()=>{time=0;end=Math.max(1,...sides.map(p=>p.select(names[picker.selectedIndex])));range.max=end-1}
+  picker.onchange()
+  range.oninput=()=>{setPlay(false);time=Number(range.value)}
+  scenes.push(dt=>{if(running)time+=dt;range.value=Math.floor(time%end);sides.forEach(p=>p.show(time))})
+}
+let last=performance.now()
+function draw(now){const dt=now-last;last=now;for(const update of scenes)update(dt);requestAnimationFrame(draw)}
+requestAnimationFrame(draw)
+</script></body></html>
