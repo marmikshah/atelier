@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::{Asset, Manifest, Outputs, read_text};
+use super::{Asset, Manifest, Outputs};
 use crate::assets::import::parse_rgb;
 
 #[derive(clap::Args)]
@@ -148,7 +148,7 @@ impl Report {
                     .push(format!("{}: absent from every atlas", asset.name));
             }
             let checked = async {
-                let text = read_text(&root.join(&asset.source))?;
+                let text = asset.read(root)?;
                 let palette = project.palette(asset);
                 let render = asset.render(&text, palette).await?;
                 self.colors(asset, &render.document()?, opts)?;

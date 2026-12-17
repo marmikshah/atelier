@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { parseAtlas, clip, draw, phaserFrames, pixiFrames } from './dist/index.js'
+import { parseAtlas, clip, draw, phaserFrames, pixiFrames, compose, eventsBetween } from './dist/index.js'
 
 const data = JSON.parse(readFileSync(new URL('../fixtures/birds.json', import.meta.url), 'utf8'))
 const atlas = parseAtlas(data)
@@ -47,4 +47,19 @@ test('validate pages, ranges, geometry, game records and delays', () => {
   const a = structuredClone(data)
   a.sprites.finch.frames[0].game = { pivot:[2,3],events:['flap'] }
   assert.equal(clip(parseAtlas(a),'finch').at(0).game.events[0], 'flap')
+})
+
+test('attachments use the active socket, independent pivot and base clock', () => {
+  const a = structuredClone(data)
+  a.sprites.finch.frames[0].game = { sockets:{tail:[3,5]}, events:['up','flap'] }
+  a.sprites.finch.frames[1].game = { sockets:{tail:[1,4]}, events:['down'] }
+  a.sprites.star.frames[0].game = { pivot:[2,2] }
+  const c = clip(parseAtlas(a), 'finch', 'glide')
+  const parts = [{clip:clip(a, 'star'), socket:'tail', offset:[1,0]}]
+  const poses = [0,100].map(t => compose(c,t,10,20,parts)[1])
+  assert.deepEqual(poses.map(p => [p.x,p.y]), [[12,23],[10,22]])
+  assert.throws(() => compose(c,180,10,20,parts), /missing socket/)
+  const events = [...eventsBetween(c,-1,100),...eventsBetween(c,100,420)]
+  assert.deepEqual(events.map(e => [e.at,e.name]),
+    [[0,'up'],[0,'flap'],[100,'down'],[340,'down'],[420,'up'],[420,'flap']])
 })

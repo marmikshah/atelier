@@ -1,0 +1,8 @@
+new 3 3 parcel
+pal set #9c482b #ee9b31 #ffdd63
+frame add duration_ms=100
+grid L0 F0 @0,0 B:0 G:1 Y:2 | BYB/GYG/BBB
+grid L0 F1 @0,0 B:0 G:1 Y:2 | YYY/GYG/BBB
+frame game frame=0 game={"pivot":[1,1]}
+frame game frame=1 game={"pivot":[1,1]}
+tag 0..1 sparkle direction=reverse

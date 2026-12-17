@@ -175,3 +175,53 @@ export function pixiFrames<S, R>(sprite: Sprite, sources: readonly S[],
     }
   })
 }
+
+export interface Attachment {
+  clip: Clip
+  socket?: string
+  offset?: Point
+  /** Override the base clock to play an independent sequence. */
+  ms?: number
+}
+
+/** Canvas, Phaser and PixiJS all accept the same untrimmed placement. */
+export function compose(base: Clip, ms: number, x: number, y: number, parts: readonly Attachment[]) {
+  const pose = base.at(ms)
+  const placements = [{ frame: pose, x, y }]
+  for (const part of parts) {
+    const frame = part.clip.at(part.ms ?? ms)
+    const [dx, dy] = part.offset ?? [0, 0]
+    let px = x + dx, py = y + dy
+    if (part.socket !== undefined) {
+      const sockets = pose.game?.sockets
+      check(sockets && Object.hasOwn(sockets, part.socket), 'missing socket ' + part.socket)
+      const [sx, sy] = sockets[part.socket]
+      const [ax, ay] = frame.game?.pivot ?? [0, 0]
+      px += sx - ax
+      py += sy - ay
+    }
+    placements.push({ frame, x: px, y: py })
+  }
+  return placements
+}
+
+/** Emit each crossed frame entry once, including skipped frames and wraparound.
+ * Start with previousMs = -1 to include the first frame at t=0.
+ */
+export function* eventsBetween(c: Clip, previousMs: number, nowMs: number) {
+  if (!Number.isFinite(previousMs) || previousMs < -1 || !Number.isFinite(nowMs)
+      || nowMs < previousMs || nowMs > Number.MAX_SAFE_INTEGER) {
+    throw new RangeError('Expected increasing playback times')
+  }
+  let at = Math.max(0, Math.floor(previousMs / c.duration)) * c.duration
+  while (at <= nowMs) {
+    for (const index of c.order) {
+      if (at > nowMs) return
+      const frame = c.sprite.frames[index]
+      if (at > previousMs) {
+        for (const name of frame.game?.events ?? []) yield { at, index, name }
+      }
+      at += frame.duration_ms
+    }
+  }
+}

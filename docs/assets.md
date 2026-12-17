@@ -239,3 +239,19 @@ atelier check --manifest-path docs/examples/game.toml --max-size 1024 --max-colo
 - Unused palette definitions and sprites missing from every declared atlas generate warnings. Standalone exports can intentionally omit sprites. `--strict` makes warnings fail the check.
 
 The version 1 report contains `ok`, `strict`, `errors` and `warnings`. Exit code 0 means the project passed and 1 means it failed.
+
+## Compose a character
+
+Run `atelier build --manifest-path docs/examples/courier.toml`. The [example](examples/courier.toml) exports the same character with and without a [parcel](examples/parcel.adsl). Both use the same [animation and events](examples/events.adsl).
+
+~~~toml
+[[assets]]
+name = "delivery"
+source = "events.adsl"
+export = ["sheet", "gif"]
+parts = [{ source = "parcel.adsl", socket = "hand", tag = "sparkle" }]
+~~~
+
+Each part adds a layer above the previous one. Use a single frame for a hat, a full-size overlay for an outfit or a named `tag` for a looping accessory. At the start of each base frame, Atelier samples the part’s clip at the elapsed time, aligns its pivot with the named socket and adds the optional `offset = [x,y]`. Without a socket the untrimmed top left aligns to the base canvas. Missing sockets or tags fail the build. The canvas clips overhang.
+
+The base controls timing, events, collision data and tags. Palette substitutions apply to the whole assembly. All sources use project-relative paths and share a 64 MiB input limit per assembled asset. Saving a part invalidates its dependent exports and atlases under `build --watch`. The [TypeScript runtime](../integrations/typescript/README.md) can also switch parts inside a game.
