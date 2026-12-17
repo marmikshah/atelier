@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [[ ${1:-} == --help ]]; then
   echo "Usage: tools/container-smoke.sh IMAGE"
-  echo "Check the default stdio transport, then bearer authentication and"
+  echo "Build the Godot starter, check stdio, then verify bearer authentication and"
   echo "persistence over HTTP across two Docker containers."
   echo "Requires Docker, curl, and jq; temporary containers and volume are removed."
   exit 0
@@ -27,6 +27,15 @@ cleanup() {
 trap cleanup EXIT
 
 docker volume create "$volume" >/dev/null
+
+# Exercise the bundled project using only files available in the runtime image.
+docker run --rm --workdir /tmp --entrypoint /bin/sh "$image" -ec '
+  atelier init --template godot
+  atelier build
+  test -s generated/items.json
+  test -s generated/items-0.png
+  test -s generated/coin.tres
+'
 
 # With no arguments the image serves MCP over stdio, as registry clients run it.
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"container-smoke","version":"0"}}}' |

@@ -3,7 +3,7 @@
 # atelier — the Alpine container image, built from source.
 # One static musl binary, a non-root account, and no runtime packages.
 #
-# CI builds and smoke-tests linux/amd64 on master pushes and PRs targeting master.
+# CI builds and smoke-tests linux/amd64 on master pushes and all non-draft PRs.
 # Docker builds for the host platform by default; pass --platform to choose
 # another supported Linux architecture.
 #
@@ -22,6 +22,7 @@ FROM rust:1.100.1-alpine3.22 AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml LICENSE ./
 COPY crates/ crates/
+COPY docs/examples/coin.adsl docs/examples/spark.json docs/examples/game.toml docs/examples/
 COPY showcase/replays/opus-5.5-xhigh/ showcase/replays/opus-5.5-xhigh/
 COPY showcase/projects/the-saffron-line/the-saffron-line.json showcase/projects/the-saffron-line/
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

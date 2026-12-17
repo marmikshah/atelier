@@ -128,12 +128,8 @@ jobs:
         run: npm --prefix site run build
 
   container:
-    if: >
-      (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.base.ref == 'master' &&
-       github.event.pull_request.draft == false)
+    # Stacked PRs can introduce new compile-time inputs on non-default bases.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Alpine container
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -151,7 +147,7 @@ jobs:
           tags: atelier:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Smoke test authenticated MCP persistence
+      - name: Smoke test the Godot starter and authenticated MCP persistence
         run: |
           docker run --rm atelier:ci --version
           tools/container-smoke.sh atelier:ci
@@ -190,13 +186,9 @@ jobs:
           if [ "$IS_DRAFT" = "true" ]; then
             exit 0
           fi
-          for res in "$RUST_RESULT" "$WINDOWS_RESULT" "$TOOLING_RESULT" "$SITE_RESULT"; do
+          for res in "$RUST_RESULT" "$WINDOWS_RESULT" "$TOOLING_RESULT" "$SITE_RESULT" "$CONTAINER_RESULT"; do
             if [ "$res" != "success" ]; then
               echo "::error::Required CI job did not succeed (got '$res')"
               exit 1
             fi
           done
-          if [ "$CONTAINER_RESULT" != "success" ] && [ "$CONTAINER_RESULT" != "skipped" ]; then
-            echo "::error::Container CI job failed (got '$CONTAINER_RESULT')"
-            exit 1
-          fi
