@@ -593,3 +593,66 @@ fn named_palettes_only_rebuild_their_dependents() {
     assert!(out.join("gold.gif").exists());
     assert!(!dir.join("library").exists());
 }
+
+#[test]
+fn diff_compares_clip_contracts_without_changing_flat_export_checks() {
+    let tmp = example();
+    let d = tmp.path();
+    let finch = include_str!("../../../integrations/fixtures/src/finch.adsl");
+    fs::write(d.join("a.adsl"), finch).unwrap();
+    let change = |program: &str| {
+        fs::write(d.join("b.adsl"), program).unwrap();
+        call(d, &["diff", "a.adsl", "b.adsl"], false)
+    };
+    let report = change(&finch.replace("direction=pingpong", "direction=reverse"));
+    assert_eq!(report["equal"], false);
+    assert_eq!(report["changed_pixels"], 0);
+    assert!(report["first_difference"].is_null());
+    let edit = &report["tag_changes"][0];
+    assert_eq!(edit["name"], "glide");
+    assert_eq!(edit["before"]["loop_ms"], 420);
+    assert_eq!(edit["after"]["loop_ms"], 340);
+    assert_eq!(edit["after"]["direction"], "reverse");
+    assert_eq!(
+        run(d, &["diff", "a.adsl", "b.adsl", "--render-only"])["equal"],
+        true
+    );
+    let result = cli(d)
+        .args(["diff", "a.adsl", "b.adsl", "--out", "tags"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("420 ms") && text.contains("340 ms") && !text.contains("null"));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(d.join("tags/tags.json")).unwrap()).unwrap(),
+        report["tag_changes"]
+    );
+    let rename = change(&finch.replace("hover", "float"));
+    assert_eq!(rename["tag_changes"].as_array().unwrap().len(), 2);
+    assert!(rename["tag_changes"][0]["before"].is_null());
+    assert!(rename["tag_changes"][1]["after"].is_null());
+    assert_eq!(
+        change(&finch.replace("0..2 glide", "1..2 glide"))["tag_changes"][0]["after"]["loop_ms"],
+        240
+    );
+    let dropped = change(&format!("{finch}\ntag 0..0 hover\n"));
+    assert_eq!(dropped["tag_changes"][0]["occurrence"], 1);
+    run(d, &["build"]);
+    assert_eq!(
+        run(d, &["diff", "coin.adsl", "generated/coin.gif"])["tags_compared"],
+        false
+    );
+    assert!(
+        call(
+            d,
+            &["diff", "coin.adsl", "generated/coin.gif", "--playback"],
+            false
+        )["tag_changes"][0]["after"]
+            .is_null()
+    );
+    assert_eq!(
+        run(d, &["diff", "coin.adsl", "generated/coin.aseprite"])["tags_compared"],
+        true
+    );
+}

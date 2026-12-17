@@ -163,3 +163,9 @@ Mix PNG, GIF, APNG, Aseprite, recipes, A-DSL and standalone JSON editing passes.
 Exit **0** means equivalent renders, **1** means different and **2** means invalid input or a comparison error. The version 1 JSON report includes `before` and `after` dimensions and frame counts, total `changed_pixels`, `first_difference` and a `changes` list. Each entry records the zero-based frame, pixel count, `bounds` as `[x,y,width,height]` or null, both durations in milliseconds and which side is missing, if any. A duration change alone has no bounds.
 
 Use a new directory for `--out`. Only differences create files. Up to eight affected frames get before, after and pink difference masks within the output pixel budget. Check `omitted_images` for the rest. Neither input is updated.
+
+### Check animation playback
+
+Comparing two recipes, A-DSL files, JSON passes or Aseprite files also checks named clips. The report pairs tags by exact name and occurrence, so rearranging distinct tags is harmless. It detects added or removed clips, different ranges, direction changes and the duration of one loop. Ping-pong counts the interior frames twice. A tag-only change returns 1 with zero changed pixels and a null `first_difference`. The JSON report includes `tags_compared`, `tag_changes` and each document’s full `duration_ms`. When clips change, `--out` also writes `tags.json`.
+
+GIF, APNG and PNG do not carry these named clips. Comparing against one of them checks rendered frames and delays by default. Use `--playback` to require matching clips across formats or `--render-only` to ignore clips.
