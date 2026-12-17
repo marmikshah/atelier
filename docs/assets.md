@@ -255,3 +255,18 @@ parts = [{ source = "parcel.adsl", socket = "hand", tag = "sparkle" }]
 Each part adds a layer above the previous one. Use a single frame for a hat, a full-size overlay for an outfit or a named `tag` for a looping accessory. At the start of each base frame, Atelier samples the part’s clip at the elapsed time, aligns its pivot with the named socket and adds the optional `offset = [x,y]`. Without a socket the untrimmed top left aligns to the base canvas. Missing sockets or tags fail the build. The canvas clips overhang.
 
 The base controls timing, events, collision data and tags. Palette substitutions apply to the whole assembly. All sources use project-relative paths and share a 64 MiB input limit per assembled asset. Saving a part invalidates its dependent exports and atlases under `build --watch`. The [TypeScript runtime](../integrations/typescript/README.md) can also switch parts inside a game.
+
+## Paint a level with connected tiles
+
+Draw a rectangular [text map](examples/valley.txt) with `#` for paths and `.` for empty cells. Use the [trail](examples/trail.adsl) and [grass](examples/grass.adsl) textures to try it.
+
+~~~sh
+atelier tiles docs/examples/trail.adsl --background docs/examples/grass.adsl \
+  --map docs/examples/valley.txt --out target/valley --json
+~~~
+
+Open `valley.tmj` in Tiled or inspect `valley-preview.png`. Keep the referenced `valley.png` and optional `valley-base.png` alongside the map. The [Tiled JSON map](https://doc.mapeditor.org/en/stable/reference/json-map-format/) includes a terrain layer, an edge-based Wang set and a separate ground layer when a background is present. The preview composites the same cells at native resolution.
+
+`valley.png` contains a 4×4 sheet of every cardinal connection. Start at zero and add 1 for a north neighbour, 2 for east, 4 for south and 8 for west. The resulting mask is the zero-based tile index in row-major order. Map ID 0 is empty, IDs 1–16 select the variants and ID 17 selects the background. Diagonal contact alone leaves two paths separate. Omit `--map` to export a palette of all variants.
+
+Both textures must be single frames of the same size. Use a repeating pattern for seamless edges. `--inset` controls the margin on disconnected sides, defaulting to a quarter of the shorter dimension rounded down with a minimum of one pixel. At least one centre pixel must remain. Maps are limited to 4096 cells per side, 262144 cells overall and the renderer’s output budget. Use a separate filename stem for each generated map. Rebuilding replaces the set together and removes a previous background when omitted.

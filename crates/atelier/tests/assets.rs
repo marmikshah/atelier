@@ -974,3 +974,85 @@ fn attached_parts_follow_sockets_and_cache_only_their_dependents() {
         assert_eq!(fs::read(dir.join("delivery.png")).unwrap(), good);
     }
 }
+
+#[test]
+fn terrain_tiles_encode_every_edge_and_match_the_tiled_map() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let green = Rgba([45u8, 154, 63, 255]);
+    let blue = Rgba([42u8, 58, 165, 255]);
+    RgbaImage::from_pixel(6, 4, green)
+        .save(root.join("tile.png"))
+        .unwrap();
+    RgbaImage::from_pixel(6, 4, blue)
+        .save(root.join("ground.png"))
+        .unwrap();
+    fs::write(root.join("field.txt"), ".#.\r\n###\r\n.#.\r\n").unwrap();
+    let args = [
+        "tiles",
+        "tile.png",
+        "--map",
+        "field.txt",
+        "--background",
+        "ground.png",
+        "--out",
+        "out/cross",
+    ];
+    let report = run(root, &args);
+    assert_eq!(report["map_size"], json!([3, 3]));
+    let sheet = image::open(root.join("out/cross.png")).unwrap().to_rgba8();
+    assert_eq!(sheet.dimensions(), (24, 16));
+    for n in 0..16 {
+        let (x, y) = (n % 4 * 6, n / 4 * 4);
+        assert_eq!(sheet.get_pixel(x + 2, y + 2), &green);
+        for (dx, dy, bit) in [(3, 0, 1), (5, 2, 2), (3, 3, 4), (0, 2, 8)] {
+            assert_eq!(
+                sheet.get_pixel(x + dx, y + dy).0[3] != 0,
+                n & bit != 0,
+                "mask {n}, bit {bit}"
+            );
+        }
+    }
+    let map = || fs::read(root.join("out/cross.tmj")).unwrap();
+    let good = map();
+    let level: Value = serde_json::from_slice(&good).unwrap();
+    assert_eq!(
+        level["layers"][1]["data"],
+        json!([0, 5, 0, 3, 16, 9, 0, 2, 0])
+    );
+    assert_eq!(
+        level["tilesets"][0]["wangsets"][0]["wangtiles"][0]["wangid"],
+        json!([1, 0, 0, 0, 0, 0, 0, 0])
+    );
+    assert_eq!(level["tilesets"][1]["firstgid"], 17);
+    let preview = image::open(root.join("out/cross-preview.png"))
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(preview.dimensions(), (18, 12));
+    assert_eq!(preview.get_pixel(0, 0), &blue);
+    assert_eq!(preview.get_pixel(8, 5), &green);
+    for bad in ["#.\n#\n", "x\n", "", ".#\n\n"] {
+        fs::write(root.join("field.txt"), bad).unwrap();
+        call(root, &args, false);
+        assert_eq!(map(), good);
+    }
+    call(
+        root,
+        &["tiles", "out/cross.png", "--out", "out/cross"],
+        false,
+    );
+    call(
+        root,
+        &["tiles", "tile.png", "--out", "out/cross", "--inset", "2"],
+        false,
+    );
+    assert_eq!(map(), good);
+    run(root, &["tiles", "tile.png", "--out", "out/cross"]);
+    assert!(!root.join("out/cross-base.png").exists());
+    assert_eq!(
+        fs::read(root.join("out/cross.png")).unwrap(),
+        fs::read(root.join("out/cross-preview.png")).unwrap()
+    );
+    call(root, &["tiles", "tile.png", "--out", "tile"], false);
+    assert!(!root.join("tile.tmj").exists());
+}

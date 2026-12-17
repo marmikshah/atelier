@@ -12,6 +12,7 @@ mod diff;
 mod import;
 mod pack;
 mod publish;
+mod tiles;
 
 #[derive(Parser)]
 #[command(name = "atelier", disable_help_subcommand = true)]
@@ -24,6 +25,8 @@ enum Command {
     Diff(diff::Options),
     /// Pack selected sprites into size-limited texture pages and a JSON index.
     Pack(pack::Options),
+    /// Generate connected terrain variants, a Tiled map and level preview.
+    Tiles(tiles::Options),
     /// Create an editable, replayable document from existing artwork.
     Import(import::Options),
 }
@@ -40,6 +43,7 @@ pub(super) async fn run(args: &[String]) -> i32 {
         Command::Check(opts) => return build::check::run(opts).await,
         Command::Build(opts) => return build::run(opts).await,
         Command::Diff(opts) => return diff::run(opts).await,
+        Command::Tiles(opts) => ("tiles", opts.json, tiles::run(opts).await),
         Command::Pack(opts) => ("pack", opts.json, pack::run(opts).await),
         Command::Import(opts) => ("import", opts.json, import::run(opts)),
     };
