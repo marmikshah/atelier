@@ -4,12 +4,18 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
+      - "crates/atelier-core/src/**"
+      - "crates/atelier/src/assets/**"
+      - "rust-toolchain.toml"
       - "integrations/bevy/**"
       - "integrations/fixtures/**"
       - ".github/workflows/bevy.yml"
   push:
     branches: [master]
     paths:
+      - "crates/atelier-core/src/**"
+      - "crates/atelier/src/assets/**"
+      - "rust-toolchain.toml"
       - "integrations/bevy/**"
       - "integrations/fixtures/**"
       - ".github/workflows/bevy.yml"

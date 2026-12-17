@@ -1,0 +1,68 @@
+name: Game engines
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: &paths
+      - "crates/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - "docs/examples/**"
+      - "integrations/fixtures/**"
+      - "integrations/godot/**"
+      - "integrations/unity/**"
+      - ".github/workflows/engines.yml"
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: *paths
+permissions:
+  contents: read
+concurrency:
+  group: engines-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  godot:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266
+      - run: cargo build --locked -p atelier
+      - name: Test project builds, import and headless playback
+        run: |
+          engine=Godot_v4.7.2-stable_linux.x86_64
+          curl -fsSL --retry 3 "https://github.com/godotengine/godot/releases/download/4.7.2-stable/$engine.zip" -o "$RUNNER_TEMP/godot.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          GODOT="$RUNNER_TEMP/$engine" bash integrations/godot/test.sh
+
+  unity-layout:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: "8.0.x"
+      - run: dotnet run --project integrations/unity/Contract -- integrations/fixtures/birds.json
+
+  unity-editor:
+    # Never send PR code to a machine with an activated editor.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.ATELIER_UNITY_RUNNER != ''
+    runs-on: [self-hosted, "${{ vars.ATELIER_UNITY_RUNNER }}"]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash integrations/unity/test.sh
