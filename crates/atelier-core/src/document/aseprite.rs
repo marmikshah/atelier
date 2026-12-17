@@ -134,7 +134,10 @@ impl Imported {
             } else {
                 raw_duration
             };
-            frames.push(FrameMeta { duration_ms });
+            frames.push(FrameMeta {
+                duration_ms,
+                game: None,
+            });
 
             let frame_end = pos + frame_bytes;
             let max_possible_chunks = (frame_end - (pos + 16)) / 6;

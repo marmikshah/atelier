@@ -200,7 +200,11 @@ impl Writer {
                 .atlas
                 .insert(doc.flatten(i))
                 .map_err(|e| format!("{name} frame {i}: {e}"))?;
-            frames.push(json!({"page":p.page,"rect":p.rect,"offset":p.offset,"duration_ms":frame.duration_ms}));
+            let mut value = json!(frame);
+            value["page"] = json!(p.page);
+            value["rect"] = json!(p.rect);
+            value["offset"] = json!(p.offset);
+            frames.push(value);
         }
         self.sprites.insert(
             name.to_owned(),

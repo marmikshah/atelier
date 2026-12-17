@@ -123,6 +123,7 @@ impl Document {
                 self.meta.frames.insert(
                     frame,
                     FrameMeta {
+                        game: None,
                         duration_ms: duration_ms.unwrap_or(DEFAULT_FRAME_MS),
                     },
                 );

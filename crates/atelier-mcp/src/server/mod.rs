@@ -316,19 +316,19 @@ fn strip_nonstandard_formats(schema: &mut Value) {
     }
 }
 
-/// Font metadata is nested and typed; explain its pixel units once in the tool
-/// description instead of repeating the Rust API docs in every property.
-fn compact_font_schema(schema: &mut Value) {
+/// Keep nested metadata typed. Summarize units and conventions once in the
+/// tool description to keep the discovery payload within the context budget.
+fn compact_metadata_schema(schema: &mut Value) {
     match schema {
         Value::Object(fields) => {
             fields.remove("description");
             for value in fields.values_mut() {
-                compact_font_schema(value);
+                compact_metadata_schema(value);
             }
         }
         Value::Array(items) => {
             for value in items {
-                compact_font_schema(value);
+                compact_metadata_schema(value);
             }
         }
         _ => {}
@@ -593,8 +593,8 @@ impl Atelier {
         {
             schema.as_object_mut().unwrap().remove("$schema");
         }
-        if t.name == "doc_font" {
-            compact_font_schema(&mut schema);
+        if t.name == "doc_font" || t.name == "doc_frame" {
+            compact_metadata_schema(&mut schema);
         }
         if let Ok(tool) = t.name.parse::<ToolName>()
             && supports_expected_revision(tool)

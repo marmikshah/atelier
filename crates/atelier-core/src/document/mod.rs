@@ -28,6 +28,8 @@ mod draw;
 mod export;
 mod font;
 mod fx;
+mod game;
+pub use game::FrameGame;
 mod import;
 mod motion;
 mod operation;
@@ -133,10 +135,12 @@ pub struct LayerMeta {
     pub blend: raster::Blend,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct FrameMeta {
     pub duration_ms: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<Box<FrameGame>>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -519,6 +523,9 @@ fn validate_meta(meta: &DocMeta) -> Result<(), String> {
             meta.w, meta.h,
         ));
     }
+    for game in meta.frames.iter().filter_map(|f| f.game.as_deref()) {
+        game.validate()?;
+    }
     check_name_size("document name", &meta.name)?;
     if meta.palette.len() > MAX_PALETTE_COLORS {
         return Err(format!(
@@ -619,9 +626,9 @@ fn structure_value(meta: &DocMeta, mut cel_keys: Vec<(usize, usize)>) -> Value {
             "index": index, "name": layer.name, "opacity": layer.opacity,
             "visible": layer.visible, "blend": layer.blend
         })).collect::<Vec<_>>(),
-        "frames": meta.frames.iter().enumerate().map(|(index, frame)| json!({
-            "index": index, "duration_ms": frame.duration_ms,
-        })).collect::<Vec<_>>(),
+        "frames": meta.frames.iter().enumerate().map(|(index, frame)| {
+            let mut value=json!(frame); value["index"]=json!(index); value
+        }).collect::<Vec<_>>(),
         "tags": meta.tags.iter().map(|tag| json!({
             "name": tag.name, "from": tag.from, "to": tag.to, "direction": tag.direction
         })).collect::<Vec<_>>(),
@@ -793,7 +800,7 @@ impl Document {
         }
         let mut changed = std::collections::BTreeSet::new();
         for i in 0..count.max(a.frames.len()) {
-            if a.frames.get(i).map(|f| f.duration_ms) != b.frames.get(i).map(|f| f.duration_ms) {
+            if a.frames.get(i) != b.frames.get(i) {
                 changed.insert(i);
             }
         }
@@ -839,6 +846,7 @@ impl Document {
                 blend: raster::Blend::Normal,
             }],
             frames: vec![FrameMeta {
+                game: None,
                 duration_ms: DEFAULT_FRAME_MS,
             }],
             tags: Vec::new(),
@@ -1252,7 +1260,10 @@ impl Document {
         let last = self.meta.frames.len() + count - 1;
         for _ in 0..count {
             let idx = self.meta.frames.len();
-            self.meta.frames.push(FrameMeta { duration_ms });
+            self.meta.frames.push(FrameMeta {
+                duration_ms,
+                game: None,
+            });
             if let Some(src) = copy_from {
                 let to_copy: Vec<(usize, (i32, i32, RgbaImage))> = self
                     .cels

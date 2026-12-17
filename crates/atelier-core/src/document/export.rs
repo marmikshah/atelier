@@ -141,10 +141,12 @@ impl Document {
             .iter()
             .enumerate()
             .map(|(i, fr)| {
-                json!({
-                    "rect": [i as u32 * fw, 0, fw, fh],
-                    "duration_ms": fr.duration_ms,
-                })
+                let mut value = json!(fr);
+                if fr.game.is_some() {
+                    value["game_scale"] = json!(scale);
+                }
+                value["rect"] = json!([i as u32 * fw, 0, fw, fh]);
+                value
             })
             .collect();
         let tags: Vec<Value> = self
@@ -181,17 +183,19 @@ impl Document {
             .unwrap_or_else(|| format!("{stem}.png"));
         let mut frames = serde_json::Map::new();
         for (i, fr) in self.meta.frames.iter().enumerate() {
-            frames.insert(
-                format!("{stem} {i}"),
-                json!({
-                    "frame": {"x": i as u32 * fw, "y": 0, "w": fw, "h": fh},
-                    "rotated": false,
-                    "trimmed": false,
-                    "spriteSourceSize": {"x": 0, "y": 0, "w": fw, "h": fh},
-                    "sourceSize": {"w": fw, "h": fh},
-                    "duration": fr.duration_ms,
-                }),
-            );
+            let mut value = json!({
+                "frame": {"x": i as u32 * fw, "y": 0, "w": fw, "h": fh},
+                "rotated": false,
+                "trimmed": false,
+                "spriteSourceSize": {"x": 0, "y": 0, "w": fw, "h": fh},
+                "sourceSize": {"w": fw, "h": fh},
+                "duration": fr.duration_ms,
+            });
+            if let Some(game) = &fr.game {
+                value["game"] = json!(game);
+                value["game_scale"] = json!(scale);
+            }
+            frames.insert(format!("{stem} {i}"), value);
         }
         let frame_tags: Vec<Value> = self
             .meta

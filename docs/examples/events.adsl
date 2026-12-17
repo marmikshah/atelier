@@ -1,0 +1,7 @@
+new 8 8 courier
+pal set #342941 #ec6047 #ffbc6a #ffdc9d #b46245 #3266b3 #65c1da #162133
+grid L0 F0 @0,0 H:0 R:1 L:2 Y:3 S:4 B:5 C:6 K:7 | ..RRR.../.HRLLRR./.HHYYKY./..SYYY../.CCRBBCY/.YBCRB../..B.KB../.KK.KK..
+frame game frame=0 game={"pivot":[4,7],"sockets":{"hand":[6,4]},"boxes":{"body":[2,1,4,6]},"events":["step"]}
+frame duplicate frame=0
+frame game frame=1 game={"pivot":[4,7],"sockets":{"hand":[5,3]},"boxes":{"body":[2,1,4,6]},"events":["wave"]}
+tag 0..1 greet

@@ -340,8 +340,10 @@ pub(crate) struct DocLayer {
 pub(crate) struct DocFrame {
     pub(crate) doc_id: DocumentId,
     /// add (append) | duration (set frame timing) | delete | insert | duplicate |
-    /// move.
+    /// move | game (replace metadata).
     pub(crate) op: FrameOp,
+    /// Use with op=game. An empty object removes all game data from the frame.
+    pub(crate) game: Option<atelier_core::document::FrameGame>,
     /// Target frame index (for duration/delete/insert/duplicate/move).
     pub(crate) frame: Option<usize>,
     /// For `add`: duplicate this frame's cels into the new frame.

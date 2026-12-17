@@ -349,6 +349,7 @@ named_control_enum! {
     pub enum FrameOp {
         Add => "add",
         Duration => "duration",
+        Game => "game",
         Delete => "delete",
         Insert => "insert",
         Duplicate => "duplicate",

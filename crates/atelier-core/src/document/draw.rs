@@ -452,6 +452,10 @@ impl Document {
                 .map(|_| (u64::from(new_w), u64::from(new_h))),
         )?;
 
+        let mut frames = self.meta.frames.clone();
+        for data in frames.iter_mut().filter_map(|f| f.game.as_deref_mut()) {
+            data.rescale(mode.is_upscale(), factor as i32)?;
+        }
         let keys: Vec<(usize, usize)> = self.cels.keys().copied().collect();
         for (layer, frame) in keys {
             let full = self.cel_full(layer, frame);
@@ -486,6 +490,7 @@ impl Document {
             self.cels.insert((layer, frame), (0, 0, resized));
             self.mark_dirty(layer, frame);
         }
+        self.meta.frames = frames;
         self.meta.w = new_w;
         self.meta.h = new_h;
         Ok(())

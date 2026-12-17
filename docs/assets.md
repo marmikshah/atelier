@@ -209,3 +209,19 @@ python3 tools/review_art.py --binary target/debug/atelier --base HEAD^ --head HE
 ~~~
 
 The report shows up to 24 files with a combined 32 MiB data budget. It reports omissions and keeps successful previews when one source fails. A rendering error returns a nonzero status. A visual change alone is a normal review result.
+
+## Author game data
+
+The [courier example](examples/events.adsl) reuses one drawing across two poses. Its hand position and entry event change independently of the pixels.
+
+~~~text
+frame game frame=0 game={"pivot":[4,7],"sockets":{"hand":[6,4]},"boxes":{"body":[2,1,4,6]},"events":["step"]}
+~~~
+
+Use the same fields in a recipe or editing pass with tool ID `doc_frame` and `op` set to `game`. This replaces the frame’s record. Pass `game={}` to clear it. Duplicating a frame copies its data. Moving a frame keeps it attached. Rescaling a document rescales coordinates and rounds collision edges outwards.
+
+All coordinates are relative to the top left of the untrimmed source. A pivot defines the origin, sockets locate attachments, boxes use `[x,y,width,height]` with positive extents, and events fire in order on entry. Coordinates may extend beyond the sprite up to ±65536. Each frame allows up to 32 entries in total across boxes, sockets and events. Use names of 1–96 bytes without control characters.
+
+`atelier pack` preserves each frame’s optional `game` record through trimming and deduplication. Native and standard PNG sheets also include `game_scale`, the multiplier from source coordinates to sheet pixels. GIF, APNG, Godot resources and Aseprite exports omit these records. Older Atelier builds cannot open documents with game data.
+
+`atelier diff` compares game data by default between recipes, A-DSL and JSON editing passes. Changed frames include `game.before` and `game.after`. Use `--playback` to require matching metadata across formats or `--render-only` to ignore it.

@@ -842,6 +842,7 @@ fn aggregate_cel_pixels_are_rejected_before_decoding() {
 
     let frames = vec![
         FrameMeta {
+            game: None,
             duration_ms: DEFAULT_FRAME_MS,
         };
         CEL_COUNT
@@ -3022,4 +3023,30 @@ fn export_aseprite_and_godot_tres_write_spec_compliant_linked_cels_and_sprite_fr
     assert!(tres.contains("Rect2(32, 0, 32, 32)"));
     assert!(tres.contains("&\"hop\""));
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn game_data_moves_and_rescales_with_frames() {
+    let mut doc = Document::new("courier", 8, 8);
+    let game: FrameGame = serde_json::from_value(serde_json::json!({
+        "pivot":[4,7],"sockets":{"hand":[6,4]},"boxes":{"body":[-1,1,1,6]},"events":["step"]
+    }))
+    .unwrap();
+    doc.set_frame_game(0, game.clone()).unwrap();
+    doc.frame_ops(FrameAction::Duplicate, 0, None, None)
+        .unwrap();
+    doc.set_frame_game(0, FrameGame::default()).unwrap();
+    doc.frame_ops(FrameAction::Move, 1, Some(0), None).unwrap();
+    assert_eq!(doc.meta().frames[0].game.as_deref(), Some(&game));
+    assert!(doc.meta().frames[1].game.is_none());
+    doc.rescale(Rescale::UpNearest, 2).unwrap();
+    assert_eq!(
+        doc.meta().frames[0].game.as_ref().unwrap().sockets["hand"],
+        [12, 8]
+    );
+    doc.rescale(Rescale::DownNearest, 4).unwrap();
+    let scaled = doc.meta().frames[0].game.as_ref().unwrap();
+    assert_eq!(scaled.pivot, Some([2, 3]));
+    assert_eq!(scaled.boxes["body"], [-1, 0, 1, 4]);
+    assert_eq!(scaled.events, ["step"]);
 }
