@@ -7,5 +7,10 @@
 !crates/
 !crates/**
 
+# Embedded by atelier init --template godot.
+!docs/examples/coin.adsl
+!docs/examples/spark.json
+!docs/examples/game.toml
+
 !showcase/replays/opus-5.5-xhigh/*.recipe
 !showcase/projects/the-saffron-line/the-saffron-line.json

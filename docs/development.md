@@ -155,9 +155,10 @@ cmp "$bench_dir/beam.gif" showcase/gifs/sonnet-5.5-xhigh/beam.gif
 
 ## CI and publishing
 
-CI checks native builds on Ubuntu and macOS and the showcase tooling. A separate workflow verifies replay bytes. Linux container
-checks run on pushes to `master` and non-draft PRs targeting `master`. Pull
-requests that change [install.sh](../install.sh) or
+CI checks native builds and the showcase tooling. A separate workflow verifies replay bytes.
+The Linux container check runs on pushes to `master` and every non-draft pull request,
+including stacked changes. It builds the Godot starter inside the image and tests MCP
+over stdio and HTTP. Pull requests that change [install.sh](../install.sh) or
 [binaries.yml](../.github/workflows/binaries.yml) build the release binaries
 and install each one through the installer, on its own platform and on fresh
 Ubuntu 22.04, 24.04, and 26.04 images.
