@@ -79,6 +79,7 @@ ASSETS:
     atelier check [--strict] [--json]  validate project exports and budgets
     atelier build [--watch] [--json]   build game assets from atelier.toml
     atelier diff BEFORE AFTER          compare renders, timing and frame counts
+    atelier tiles INPUT --out STEM    create connected terrain and a Tiled map
     atelier pack INPUT... --out STEM   create texture atlases and a JSON index
     atelier import FILE [--home DIR]   import Aseprite, PNG, GIF or APNG
 
@@ -214,7 +215,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(cmd @ ("demo" | "new" | "preview" | "export" | "doctor")) => {
             std::process::exit(quick::run(cmd, &args[2..]).await)
         }
-        Some("check" | "build" | "diff" | "pack" | "import") => {
+        Some("check" | "build" | "diff" | "pack" | "tiles" | "import") => {
             std::process::exit(assets::run(&args).await)
         }
         Some("list") => std::process::exit(library::run_list(&args[2..])),

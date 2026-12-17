@@ -101,6 +101,8 @@ impl Outputs {
                                 suffix,
                                 ".gif" | ".apng" | ".aseprite" | ".png" | ".tres" | ".ttf"
                             )
+                    } else if owner.strip_prefix("tiles-") == Some(key.as_str()) {
+                        matches!(suffix, ".png" | "-base.png" | "-preview.png" | ".tmj")
                     } else {
                         owner.strip_prefix("pack-") == Some(key.as_str()) && atlas
                     };
