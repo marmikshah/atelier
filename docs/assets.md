@@ -2,7 +2,7 @@
 
 [Getting started](getting-started.md) · [Running Atelier](running.md) · [Development](development.md)
 
-These commands are available in the development checkout. From the repository root, run `cargo build --locked -p atelier` and use `./target/debug/atelier` in place of `atelier` below. They also work with `--no-default-features`.
+Use [Atelier 0.5.0 or later](../README.md#install). The [Godot starter](#build-a-game-atlas-with-one-command) works in an empty folder. Run examples that use `docs/examples/` from the repository root. These commands also work in builds made with `--no-default-features`.
 
 ## Build a project
 

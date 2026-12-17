@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "atelier"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "atelier-core",
  "atelier-mcp",
@@ -80,7 +80,7 @@ dependencies = [
 
 [[package]]
 name = "atelier-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "ab_glyph",
  "flate2",
@@ -96,7 +96,7 @@ dependencies = [
 
 [[package]]
 name = "atelier-mcp"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "atelier-core",
  "atelier-studio",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "atelier-studio"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "atelier-core",
  "crc32fast",
