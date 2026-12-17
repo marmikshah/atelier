@@ -1,9 +1,10 @@
 use atelier_core::{
-    document::Document,
+    document::{DocMeta, Document, TagDirection},
     raster::{MAX_OUTPUT_PIXELS, compare_pixels},
 };
 use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(clap::Args)]
@@ -13,6 +14,12 @@ pub(super) struct Options {
     /// New directory for before, after and highlighted PNGs.
     #[arg(long)]
     out: Option<PathBuf>,
+    /// Require matching animation tags even for flat formats such as GIF.
+    #[arg(long, conflicts_with = "render_only")]
+    playback: bool,
+    /// Compare just the rendered frames, dimensions and frame delays.
+    #[arg(long)]
+    render_only: bool,
     /// Print a versioned comparison report.
     #[arg(long)]
     json: bool,
@@ -41,12 +48,22 @@ pub(super) async fn run(opts: Options) -> i32 {
                 if result["equal"] == true {
                     println!("Identical renders");
                 } else {
-                    println!(
-                        "{} changed pixels · first difference at frame {}",
-                        result["changed_pixels"], result["first_difference"]
-                    );
+                    if let Some(frame) = result["first_difference"].as_u64() {
+                        println!(
+                            "{} changed pixels · first difference at frame {frame}",
+                            result["changed_pixels"]
+                        );
+                    }
                     if result["timing_changed"] == true {
                         println!("Frame timing changed");
+                    }
+                    for change in result["tag_changes"].as_array().into_iter().flatten() {
+                        println!(
+                            "Tag {} · {} → {}",
+                            change["name"],
+                            label(&change["before"]),
+                            label(&change["after"])
+                        );
                     }
                 }
             }
@@ -55,9 +72,76 @@ pub(super) async fn run(opts: Options) -> i32 {
     }
 }
 
+fn label(v: &Value) -> String {
+    if v.is_null() {
+        return "absent".into();
+    }
+    format!(
+        "{}..{} {} ({} ms)",
+        v["from"],
+        v["to"],
+        v["direction"].as_str().unwrap_or_default(),
+        v["loop_ms"]
+    )
+}
+
+fn supports_tags(path: &Path) -> bool {
+    matches!(
+        super::extension(path).as_str(),
+        "adsl" | "recipe" | "json" | "ase" | "aseprite"
+    )
+}
+
+// Compare clips by name, preserving the occurrence order of repeated names.
+// A duration prefix sum keeps thousands of overlapping tags linear in space.
+fn clips(meta: &DocMeta) -> BTreeMap<(&str, usize), Value> {
+    let mut times = vec![0u64];
+    for frame in &meta.frames {
+        times.push(times[times.len() - 1] + u64::from(frame.duration_ms));
+    }
+    let mut occurrences = BTreeMap::new();
+    let mut result = BTreeMap::new();
+    for tag in &meta.tags {
+        let n = occurrences.entry(tag.name.as_str()).or_insert(0);
+        let mut ms = times[tag.to + 1] - times[tag.from];
+        if tag.direction == TagDirection::Pingpong && tag.to > tag.from + 1 {
+            ms += times[tag.to] - times[tag.from + 1];
+        }
+        result.insert(
+            (tag.name.as_str(), *n),
+            json!({"from":tag.from,"to":tag.to,"direction":tag.direction,"loop_ms":ms}),
+        );
+        *n += 1;
+    }
+    result
+}
+
+fn tag_changes(a: &DocMeta, b: &DocMeta) -> Vec<Value> {
+    let (a, b) = (clips(a), clips(b));
+    a.keys()
+        .chain(b.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|k| {
+            let (before, after) = (a.get(k), b.get(k));
+            (before != after)
+                .then(|| json!({"name":k.0,"occurrence":k.1,"before":before,"after":after}))
+        })
+        .collect()
+}
+
+fn new_report(out: &Path) -> Result<(), String> {
+    if let Some(parent) = out.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir(out)
+        .map_err(|e| format!("--out requires a new directory {}: {e}", out.display()))
+}
+
 fn describe(doc: &Document) -> Value {
     let m = doc.meta();
-    json!({"width":m.w,"height":m.h,"frames":m.frames.len()})
+    let ms: u64 = m.frames.iter().map(|f| u64::from(f.duration_ms)).sum();
+    json!({"width":m.w,"height":m.h,"frames":m.frames.len(),"duration_ms":ms})
 }
 
 async fn load(path: &Path) -> Result<Document, String> {
@@ -122,12 +206,7 @@ async fn compare(opts: &Options) -> Result<Value, String> {
             "duration_ms":dt,"timing_changed":time,"missing":missing});
         if let (Some(out), Some(highlight)) = (&opts.out, mask) {
             if written == 0 {
-                if let Some(parent) = out.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-                }
-                std::fs::create_dir(out).map_err(|e| {
-                    format!("--out requires a new directory {}: {e}", out.display())
-                })?;
+                new_report(out)?;
             }
             for (name, im) in [("before", before), ("after", after), ("diff", highlight)] {
                 let filename = format!("{i:04}-{name}.png");
@@ -143,8 +222,25 @@ async fn compare(opts: &Options) -> Result<Value, String> {
         }
         changes.push(item);
     }
+    let compare_tags = opts.playback
+        || (!opts.render_only && supports_tags(&opts.before) && supports_tags(&opts.after));
+    let tags = if compare_tags {
+        tag_changes(am, bm)
+    } else {
+        Vec::new()
+    };
+    if let Some(out) = &opts.out
+        && !tags.is_empty()
+    {
+        if written == 0 {
+            new_report(out)?;
+        }
+        let file = std::fs::File::create_new(out.join("tags.json")).map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(file, &tags).map_err(|e| e.to_string())?;
+    }
     Ok(
-        json!({"version":1,"ok":true,"equal":changes.is_empty(),"before":describe(&a),"after":describe(&b),
+        json!({"version":1,"ok":true,"equal":changes.is_empty()&&tags.is_empty(),
+        "tags_compared":compare_tags,"tag_changes":tags,"before":describe(&a),"after":describe(&b),
         "dimensions_changed":shape,"timing_changed":timing,"changed_pixels":total,
         "first_difference":changes.first().map(|v|&v["frame"]),"changes":changes,"omitted_images":omitted}),
     )

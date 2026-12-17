@@ -84,7 +84,7 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
             COMPREPLY=( $(compgen -f -W "--manifest-path --watch --release --json --help" -- "$cur") )
             ;;
         diff)
-            COMPREPLY=( $(compgen -f -W "--out --json --help" -- "$cur") )
+            COMPREPLY=( $(compgen -f -W "--playback --render-only --out --json --help" -- "$cur") )
             ;;
         pack)
             COMPREPLY=( $(compgen -f -W "--out --max-size --padding --extrude --trim --deduplicate --power-of-two --json --help" -- "$cur") )
@@ -203,7 +203,7 @@ _atelier() {{
             _arguments '*:source:_files' '--manifest-path:manifest-path:_files' '--watch' '--release' '--json' '--help'
             ;;
         diff)
-            _arguments '*:source:_files' '--out:out:_files' '--json' '--help'
+            _arguments '*:source:_files' '--playback' '--render-only' '--out:out:_files' '--json' '--help'
             ;;
         pack)
             _arguments '*:source:_files' '--out:out:_files' '--max-size' '--padding' '--extrude' '--trim' '--deduplicate' '--power-of-two' '--json' '--help'
@@ -268,7 +268,7 @@ _atelier "$@"
                  complete -c atelier -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from dsl' -a 'encode decode score decompile corrupt'\n\
                  complete -c atelier -n '__fish_seen_subcommand_from build' -F -l manifest-path -l watch -l release -l json -l help\n\
-                 complete -c atelier -n '__fish_seen_subcommand_from diff' -F -l out -l json -l help\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from diff' -F -l playback -l render-only -l out -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from pack' -F -l out -l max-size -l padding -l extrude -l trim -l deduplicate -l power-of-two -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from import' -F -l name -l tile-w -l tile-h -l auto -l duration-ms -l transparent -l preview -l home -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from tools' -l markdown -l json -l schema -l help\n",
