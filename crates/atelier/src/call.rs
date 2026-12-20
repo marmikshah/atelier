@@ -41,10 +41,11 @@ Add repeat with count and step to increment integer arguments across frames.
 --image-out saves one contact sheet. Stdout contains doc_id, applied and revision.";
 
 const MAX_CLI_INPUT_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_EDIT_PASS_BYTES: u64 = 1024 * 1024;
 
 fn read_json(reader: impl Read, source: &str, tool: ToolName) -> Result<String, String> {
     let limit = if tool == ToolName::DocApply {
-        1024 * 1024
+        MAX_EDIT_PASS_BYTES
     } else {
         MAX_CLI_INPUT_BYTES
     };

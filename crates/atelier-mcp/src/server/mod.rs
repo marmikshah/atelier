@@ -593,8 +593,21 @@ impl Atelier {
         {
             schema.as_object_mut().unwrap().remove("$schema");
         }
-        if t.name == "doc_font" || t.name == "doc_frame" {
+        // The optional model schema shares the same discovery budget. In
+        // that build omit repeated prose on the typed layer controls.
+        if t.name == "doc_font"
+            || t.name == "doc_frame"
+            || (cfg!(feature = "voxel") && t.name == "doc_layer")
+        {
             compact_metadata_schema(&mut schema);
+        }
+        #[cfg(feature = "voxel")]
+        if t.name == "doc_apply"
+            && let Some(description) = &mut t.description
+        {
+            description
+                .to_mut()
+                .push_str(" Or use one voxel_character edit without doc_id.");
         }
         if let Ok(tool) = t.name.parse::<ToolName>()
             && supports_expected_revision(tool)

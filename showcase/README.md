@@ -1,8 +1,10 @@
 # Artwork and model runs
 
+Open the [voxel gallery](voxel-gallery.html) in a browser to rotate four 3D pixel artworks offline. Drag a model to change the angle, or pause and step through the frames. Switch **Scene** off to save a transparent PNG. **Recipe** downloads the full animation as a JSON pass you can edit and run with `atelier apply`.
+
 ## Standalone projects
 
-[The Saffron Line](projects/the-saffron-line/) is an editable 48-frame train animation. [Physics Fight](projects/physics-fight/) pairs a physics simulation with Atelier drawing tools. Each project has its own source and export instructions.
+[The Saffron Line](projects/the-saffron-line/) is an editable 48-frame train animation. [Physics Fight](projects/physics-fight/) pairs a physics simulation with Atelier drawing tools. [Sprig](projects/sprig/) uses the same robot for a turntable and a walk cycle with animated joints. Each project has its own source and export instructions.
 
 To add a project, create `showcase/projects/<name>/`. Include the preview, the editable inputs you can share, and a README that explains how the piece was made and which command reproduces it. Link the project here. A project can have any canvas size, timeline, or set of inputs.
 

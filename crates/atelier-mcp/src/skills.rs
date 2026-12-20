@@ -47,11 +47,27 @@ pub const FONT: Skill = Skill {
     body: include_str!("../skills/font.md"),
 };
 
+#[cfg(feature = "voxel")]
+pub const VOXEL: Skill = Skill {
+    name: "atelier-voxel",
+    short: "voxel",
+    title: "Atelier Voxel Game Art",
+    description: "Build 3D pixel art, rig joints and bake directional game sprites with Atelier.",
+    body: include_str!("../skills/voxel.md"),
+};
+
 /// Every shipped skill.
-pub const ALL: &[&Skill] = &[&SPRITE, &SCENE, &REVIEW, &FONT];
+pub const ALL: &[&Skill] = &[
+    &SPRITE,
+    &SCENE,
+    &REVIEW,
+    &FONT,
+    #[cfg(feature = "voxel")]
+    &VOXEL,
+];
 
 impl Skill {
-    /// Resolve a short selector (`sprite`/`scene`/`review`/`font`) to a skill.
+    /// Resolve a short selector (e.g. `sprite`) to a skill.
     pub fn by_short(short: &str) -> Option<&'static Skill> {
         ALL.iter().copied().find(|s| s.short == short)
     }

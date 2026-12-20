@@ -13,10 +13,15 @@ mod import;
 mod pack;
 mod publish;
 mod tiles;
+#[cfg(feature = "voxel")]
+mod voxel;
 
 #[derive(Parser)]
 #[command(name = "atelier", disable_help_subcommand = true)]
 enum Command {
+    /// Generate an editable directional sprite pass from a voxel character.
+    #[cfg(feature = "voxel")]
+    Voxel(voxel::Options),
     /// Rebuild game assets from a versioned atelier.toml.
     Build(build::Options),
     /// Validate exports, palettes and atlas membership without publishing.
@@ -40,6 +45,8 @@ pub(super) async fn run(args: &[String]) -> i32 {
         }
     };
     let (name, as_json, result) = match command {
+        #[cfg(feature = "voxel")]
+        Command::Voxel(opts) => ("voxel", opts.json, voxel::run(opts)),
         Command::Check(opts) => return build::check::run(opts).await,
         Command::Build(opts) => return build::run(opts).await,
         Command::Diff(opts) => return diff::run(opts).await,
@@ -89,8 +96,14 @@ impl Render {
         let home = tempfile::tempdir().map_err(|e| e.to_string())?;
         let studio = Studio::with_home(home.path().to_path_buf());
         let id = if extension(source) == "json" {
-            let pass =
+            let pass: Value =
                 serde_json::from_str(text).map_err(|e| format!("invalid editing pass: {e}"))?;
+            #[cfg(feature = "voxel")]
+            let pass = if pass["op"] == "voxel_character" {
+                atelier_core::character_pass(&pass)?
+            } else {
+                pass
+            };
             let result = Atelier::with_studio(studio.clone())
                 .dispatch(ToolName::DocApply, pass, "cli")
                 .await

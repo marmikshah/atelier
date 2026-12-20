@@ -25,9 +25,12 @@ COPY crates/ crates/
 COPY docs/examples/coin.adsl docs/examples/spark.json docs/examples/game.toml docs/examples/
 COPY showcase/replays/opus-5.5-xhigh/ showcase/replays/opus-5.5-xhigh/
 COPY showcase/projects/the-saffron-line/the-saffron-line.json showcase/projects/the-saffron-line/
+COPY showcase/projects/sprig/rooftop.json showcase/projects/sprig/
+# Only an explicitly requested build includes voxel tools and their guide.
+ARG ATELIER_FEATURES=""
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
-    cargo build --release --locked -p atelier
+    cargo build --release --locked -p atelier --features "$ATELIER_FEATURES"
 
 # ---- runtime -----------------------------------------------------------------
 FROM alpine:3.25

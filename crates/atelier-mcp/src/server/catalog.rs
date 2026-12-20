@@ -1,7 +1,6 @@
 //! MCP Prompts and MCP Resources exposed by [`super::Atelier`].
 //!
-//! Prompts expose the bundled pixel-art skills (`atelier-sprite`,
-//! `atelier-scene`, `atelier-review`, `atelier-font`) as parameterised workflow
+//! Prompts expose the bundled pixel-art skills as parameterised workflow
 //! templates. Resources expose those same skills as `text/markdown`, plus
 //! read-only live inspection of stored documents (`info`, `recipe`, and
 //! `preview.png`) under `atelier://`.

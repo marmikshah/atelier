@@ -28,7 +28,7 @@ impl Document {
         // `Document` is a public core API, not merely an implementation detail
         // behind Studio. Enforce the same strict contract here so direct users
         // cannot bypass validation and reach the lossy parsing helpers below.
-        validate_op(op)?;
+        validate_op_at(op, frame)?;
         let expanded = resolve_op_colours(op, &self.meta.palette)?;
         let op = expanded.as_ref().unwrap_or(op);
         let opacity = op.get("opacity").and_then(|v| v.as_u64()).map(|v| v as u8);
@@ -289,6 +289,14 @@ pub(crate) static OPS: &[OpSpec] = &[
         optional: &[],
         side: OpSide::Draw,
         run: op_clear_cel,
+    },
+    #[cfg(feature = "voxel")]
+    OpSpec {
+        name: "voxel",
+        required: &["x", "y", "boxes", "colors"],
+        optional: &["size", "angle_deg", "period", "rig", "game"],
+        side: OpSide::Draw,
+        run: op_voxel,
     },
     OpSpec {
         name: "particles",
@@ -667,6 +675,32 @@ fn operation_param_schema(op: &str, key: &str) -> Value {
     match key {
         "color" | "light" | "dark" | "color_a" | "color_b" | "from" | "to" | "colorize" => color(),
         "colors" | "ramp" => colors(),
+        // Keep the tuple conventions in the optional voxel guide. The model
+        // parser checks individual elements and the aggregate geometry limits.
+        #[cfg(feature = "voxel")]
+        "boxes" => json!({
+            "type": "array", "maxItems": super::voxel::MAX_BOXES,
+            "items": {"type": "array", "minItems": 7, "maxItems": 8}
+        }),
+        #[cfg(feature = "voxel")]
+        "rig" => json!({
+            "type": "object", "required": ["joints"], "additionalProperties": false,
+            "properties": {
+                "start": integer(),
+                "period": integer(),
+                "joints": {
+                    "type": "object", "maxProperties": super::voxel::MAX_JOINTS,
+                    "additionalProperties": {
+                        "type": "array", "items": {"type": "array", "minItems": 4, "maxItems": 4}
+                    }
+                },
+                "bones": {
+                    "type": "array", "items": {"type": "array", "minItems": 4, "maxItems": 4}
+                }
+            }
+        }),
+        #[cfg(feature = "voxel")]
+        "game" => json!({"type": "object"}),
         // Across the vocabulary points are integer pairs, numeric pairs, or
         // numeric triples (stroke width). The operation validator enforces the
         // narrower per-discriminator shape.
@@ -761,6 +795,30 @@ fn gb(op: &Value, k: &str, d: bool) -> bool {
 
 fn col(op: &Value, k: &str) -> [u8; 4] {
     rgba_val(op.get(k))
+}
+
+#[cfg(feature = "voxel")]
+fn op_voxel(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
+    let (boxes, game) = super::voxel::parse_boxes(op, f)?;
+    let mut colors = colors_val(op.get("colors"));
+    let img = d.cel_canvas(l, f)?;
+    if gb(op, "erase", false) {
+        colors.fill(Document::unused_colour(img));
+    }
+    super::voxel::draw(
+        img,
+        &boxes,
+        &colors,
+        gi(op, "x", 0),
+        gi(op, "y", 0),
+        op["angle_deg"].as_f64().unwrap_or(45.0),
+        gi(op, "period", 0),
+        f,
+    );
+    if let Some(game) = game {
+        d.set_frame_game(f, game)?;
+    }
+    Ok(())
 }
 
 fn op_pencil(d: &mut Document, l: usize, f: usize, op: &Value) -> Result<(), String> {
@@ -1674,6 +1732,10 @@ fn validate_tip(kind: &str, value: &Value) -> Result<(), String> {
 /// a known kind, every required key must be present, and no unrecognized keys
 /// may appear (typos / wrong-shape params would otherwise be silently defaulted).
 pub fn validate_op(op: &Value) -> Result<(), String> {
+    validate_op_at(op, 0)
+}
+
+fn validate_op_at(op: &Value, _frame: usize) -> Result<(), String> {
     let obj = op.as_object().ok_or("operation must be a JSON object")?;
     let kind = obj
         .get("op")
@@ -1991,6 +2053,12 @@ pub fn validate_op(op: &Value) -> Result<(), String> {
                 ));
             }
         }
+    }
+    #[cfg(feature = "voxel")]
+    if kind == "voxel" {
+        // Animated bones can grow between keys. Check the actual pose before
+        // any compositing wrapper materialises a destination cel.
+        super::voxel::parse_boxes(op, _frame)?;
     }
     if let Some(value) = obj.get("source_layers") {
         let arr = value.as_array().ok_or_else(|| {

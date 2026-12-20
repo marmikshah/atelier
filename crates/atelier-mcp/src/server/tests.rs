@@ -26,6 +26,92 @@ fn a_stamp_larger_than_a_palette_is_advertised_and_drawn() {
     assert_eq!(result_json(&result).unwrap()["pixels_changed"], 289);
 }
 
+#[cfg(not(feature = "voxel"))]
+#[test]
+fn default_build_excludes_voxel_from_discovery_and_dispatch() {
+    let definition = Atelier::tool_definition("doc_draw").unwrap();
+    let schema = &definition.input_schema;
+    assert!(schema["properties"].get("rig").is_none());
+    assert!(schema["properties"].get("boxes").is_none());
+    assert!(schema["properties"].get("game").is_none());
+    assert!(
+        !serde_json::to_string(&Atelier::registry_tools())
+            .unwrap()
+            .contains("voxel")
+    );
+    assert!(crate::skills::Skill::by_short("voxel").is_none());
+    assert!(!atelier_core::document::draw_ops().contains(&"voxel"));
+    assert!(
+        atelier_core::document::validate_op(&json!({"op":"voxel"}))
+            .unwrap_err()
+            .contains("unknown operation")
+    );
+}
+
+#[cfg(feature = "voxel")]
+#[test]
+fn voxel_draw_renders_a_turn_across_the_requested_frames() {
+    let guide = crate::skills::Skill::by_short("voxel").unwrap();
+    assert!(guide.body.contains("atelier voxel"));
+    assert!(
+        Atelier::tool_definition("doc_apply")
+            .unwrap()
+            .description
+            .as_deref()
+            .unwrap()
+            .contains("voxel_character")
+    );
+    let definition = Atelier::tool_definition("doc_draw").unwrap();
+    let rig = &definition.input_schema["properties"]["rig"];
+    assert_eq!(rig["required"], json!(["joints"]));
+    assert_eq!(rig["properties"]["bones"]["items"]["minItems"], 4);
+    let atelier = temp_atelier("voxel-turn");
+    let pass = json!({"ops": [
+        {"name": "doc_new", "arguments": {"name": "turn", "width": 24, "height": 24}},
+        {"name": "doc_frame", "arguments": {"op": "add", "count": 4}},
+        {"name": "doc_draw", "arguments": {
+            "layer": 0, "frame": 0, "frame_to": 4, "op": "voxel",
+            "x": 12, "y": 14, "size": 2, "period": 4, "angle_deg": 0,
+            "colors": ["#311c4a", "#975bb2", "#edb6ff"],
+            "boxes": [[0, 0, 0, 4, 1, 3, 0, "tip"]],
+            "game": {
+                "sockets": {"grip": "tip"}, "collision": [-2, -1, 4, 2],
+                "events": {"2": ["reach"]}
+            },
+            "rig": {
+                "period": 4,
+                "joints": {"root": [[0, 0, 0, 0]], "tip": [[0, 0, 0, 1], [2, 0, 0, 4]]},
+                "bones": [["root", "tip", 1, 0]]
+            }
+        }}
+    ]});
+    let result = atelier.invoke(ToolName::DocApply, pass).unwrap();
+    assert!(!is_error_result(&result), "{result:?}");
+    let report = result_json(&result).unwrap();
+    let id = report["doc_id"].as_str().unwrap();
+    let info = atelier.studio().doc_info(id).unwrap();
+    let frames = &info["frames"];
+    assert_eq!(frames[0]["game"]["sockets"]["grip"], json!([12, 12]));
+    assert_eq!(frames[0]["game"], frames[4]["game"]);
+    assert_eq!(
+        frames[2]["game"],
+        json!({
+            "pivot": [12, 14], "sockets": {"grip": [12, 6]},
+            "boxes": {"feet": [10, 13, 4, 2]}, "events": ["reach"]
+        })
+    );
+    let png = |frame| {
+        atelier
+            .studio()
+            .look(id, frame, &Default::default())
+            .unwrap()
+            .0
+    };
+    let first = png(0);
+    assert_ne!(first, png(1));
+    assert_eq!(first, png(4));
+}
+
 #[test]
 fn advertised_schemas_carry_no_rust_integer_formats() {
     // Ajv-based clients (most Node MCP hosts) warn on every
@@ -340,7 +426,10 @@ fn the_shipped_skills_name_only_real_tools() {
             );
         }
     }
-    assert_eq!(crate::skills::ALL.len(), 4);
+    assert_eq!(
+        crate::skills::ALL.len(),
+        4 + usize::from(cfg!(feature = "voxel"))
+    );
 }
 
 #[test]
@@ -1359,7 +1448,10 @@ async fn prompts_and_resources_work_without_creating_an_absent_store() {
     let _ = std::fs::remove_dir_all(&dir);
     let atelier = Atelier::with_studio(studio);
 
-    assert_eq!(atelier.list_prompts_catalog().prompts.len(), 4);
+    assert_eq!(
+        atelier.list_prompts_catalog().prompts.len(),
+        crate::skills::ALL.len()
+    );
     assert!(
         atelier
             .get_prompt_catalog(GetPromptRequestParams::new("unknown-prompt"))
@@ -1376,7 +1468,7 @@ async fn prompts_and_resources_work_without_creating_an_absent_store() {
     );
 
     let listed = atelier.list_resources_catalog().await.unwrap();
-    assert_eq!(listed.resources.len(), 5); // 4 skills + atelier://documents
+    assert_eq!(listed.resources.len(), crate::skills::ALL.len() + 1);
     assert!(
         !dir.exists(),
         "resources/list must not create an absent documents dir"

@@ -129,6 +129,13 @@ impl Edit {
 
 impl Atelier {
     pub(super) fn apply_edits(&self, pass: DocApply) -> CallToolResult {
+        // A character supplies its own doc_new. Expand before the usual batch
+        // limits and validation, and journal only replayable primitive edits.
+        #[cfg(feature = "voxel")]
+        let pass = match expand_character(pass) {
+            Ok(pass) => pass,
+            Err(error) => return failed(0, 0, error),
+        };
         if pass.ops.is_empty() {
             return res(Err("doc_apply needs at least one edit".into()));
         }
@@ -311,6 +318,26 @@ impl Atelier {
             p.replace.unwrap_or(false),
         )))
     }
+}
+
+#[cfg(feature = "voxel")]
+fn expand_character(mut pass: DocApply) -> Result<DocApply, String> {
+    let [edit] = pass.ops.as_mut_slice() else {
+        return Ok(pass);
+    };
+    if edit.name != "voxel_character" {
+        return Ok(pass);
+    }
+    if pass.doc_id.is_some() || edit.repeat.is_some() || edit.arguments.contains_key("op") {
+        return Err("voxel_character creates one document, omit doc_id, repeat and op".into());
+    }
+    let mut source = Value::Object(std::mem::take(&mut edit.arguments));
+    source["op"] = json!("voxel_character");
+    let expanded = atelier_core::character_pass(&source)?;
+    pass.ops = serde_json::from_value::<DocApply>(expanded)
+        .map_err(|e| e.to_string())?
+        .ops;
+    Ok(pass)
 }
 
 #[cfg(test)]

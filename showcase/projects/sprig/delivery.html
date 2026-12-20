@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Starlight delivery · Atelier</title>
+  <style>
+    :root { color-scheme: dark; --peach: #ffbb85; --dim: #c1bfce; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #14141e; color: #fff7e9; font: 15px/1.5 system-ui, sans-serif; }
+    main { width: min(94%, 1000px, max(720px, 160vh - 260px)); margin: 3vh auto; }
+    header, footer, fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+    header, footer { justify-content: space-between; gap: 8px 18px; }
+    header { margin: 14px 0; }
+    h1 { margin: 0; font-size: clamp(22px, 4vw, 32px); letter-spacing: -.04em; }
+    #pose { min-width: 16ch; font: 14px monospace; color: var(--peach); text-align: right; }
+    canvas { display: block; width: 100%; image-rendering: pixelated; cursor: crosshair; touch-action: manipulation; }
+    section { overflow: hidden; border-radius: 14px; background: #222231; }
+    fieldset { margin: 0; border: 0; padding: 15px; }
+    button { padding: 0 16px; background: #343446; border: 1px solid transparent; border-radius: 8px; font: inherit; font-weight: 600; height: 44px; }
+    button, label, input { cursor: pointer; touch-action: manipulation; }
+    :focus-visible { outline: 3px solid #96e7e0; outline-offset: 2px; }
+    button:hover { border-color: var(--peach); }
+    #task { background: var(--peach); color: #271c1b; min-width: 148px; }
+    button[aria-pressed=true] { background: #9dffdc; color: #122f2e; }
+    label { margin-left: auto; display: flex; align-items: center; gap: 6px; height: 44px; }
+    input { accent-color: var(--peach); width: 18px; height: 18px; }
+    footer { margin: 14px 0 0; font-size: 14px; color: var(--dim); }
+    #status { color: #9dffdc; margin: 0; }
+    @media(max-width: 710px) {
+      fieldset { display: grid; grid-template-columns: repeat(4,1fr); padding: 10px; gap: 6px; }
+      #task, label { grid-column: span 2; min-width: 0; }
+      label { grid-area: 1 / 3 / 2 / 5; margin: auto; }
+      button { padding: 0 5px; font-size: 14px; }
+    }
+    @media(max-width: 415px) { #pose { text-align: left; width: 100%; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header><h1>Starlight delivery</h1><span id="pose"></span></header>
+    <section aria-label="Sprig’s hilltop garden">
+      <canvas width="640" height="360" aria-label="Tap the ground to move Sprig. Collect the potion, light the shrine and return to the van."></canvas>
+      <fieldset disabled aria-label="Controls">
+        <button id="task">Collect potion</button>
+        <button id="run" aria-pressed="false">Run</button>
+        <button data-clip="jump">Jump</button>
+        <button data-clip="attack">Punch</button>
+        <button data-clip="damage">Hurt</button>
+        <label><input type="checkbox" id="debug">Hitboxes</label>
+      </fieldset>
+    </section>
+    <footer>
+      <span>Tap to move or use the arrow keys. Hold Shift to run.</span>
+      <p id="status" role="status">Loading sprites…</p>
+    </footer>
+  </main>
+  <script>
+    if (location.protocol === 'file:') {
+      document.getElementById('status').textContent = 'Serve this folder over HTTP to load the game.'
+    }
+  </script>
+  <script type="module" src="delivery.mjs"></script>
+</body>
+</html>

@@ -16,3 +16,6 @@
 pub mod atlas;
 pub mod document;
 pub mod raster;
+
+#[cfg(feature = "voxel")]
+pub use document::character_pass;

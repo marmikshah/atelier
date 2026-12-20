@@ -38,6 +38,8 @@ mod publication;
 mod region;
 mod render;
 mod timeline;
+#[cfg(feature = "voxel")]
+mod voxel;
 
 #[cfg(test)]
 mod tests;
@@ -56,6 +58,8 @@ pub use operation::{
 pub use publication::write_export_bytes;
 pub use render::{ValueView, seam_axis_img};
 pub use timeline::FrameAction;
+#[cfg(feature = "voxel")]
+pub use voxel::character_pass;
 
 /// Current persisted `doc.json` format.
 pub const DOCUMENT_SCHEMA: u32 = 1;

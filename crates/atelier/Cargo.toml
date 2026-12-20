@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [features]
 default = ["research"]
+voxel = ["atelier-core/voxel", "atelier-mcp/voxel"]
 research = ["atelier-studio/research"]
 
 [dependencies]

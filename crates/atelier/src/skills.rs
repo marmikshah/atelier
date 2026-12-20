@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(Skill::by_short("scene").unwrap().name, "atelier-scene");
         assert_eq!(Skill::by_short("font").unwrap().name, "atelier-font");
         assert!(Skill::by_short("nope").is_none());
-        assert_eq!(ALL.len(), 4);
+        assert_eq!(ALL.len(), 4 + usize::from(cfg!(feature = "voxel")));
     }
 
     #[test]

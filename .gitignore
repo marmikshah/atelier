@@ -30,3 +30,4 @@ __pycache__/
 
 # Generated outputs for the game asset example.
 /docs/examples/generated/
+/showcase/projects/sprig/generated/

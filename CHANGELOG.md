@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- [Optional voxel game art](docs/voxel.md) adds joint animation, directional sprites, projected attachment points and game metadata to builds with `--features voxel`. Try the [Sprig game](showcase/projects/sprig/) or use the [Canvas renderer](integrations/voxel/) for live and mixed playback. Default builds keep the existing tools and guides.
+
 ## [0.5.0] - 2026-12-17
 
 Build game assets from source and review changes before they reach your game. To try the [Godot starter](docs/assets.md#build-a-game-atlas-with-one-command), run `atelier init --template godot` in an empty folder, then `atelier build`. Open `generated/coin.tres` in Godot or inspect the packed atlas in `generated/items.json`.

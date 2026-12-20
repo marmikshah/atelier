@@ -63,20 +63,32 @@ class Quickstart(unittest.TestCase):
             self.assertGreater((self.root / output).stat().st_size, 0)
 
     def test_demos_and_recipes(self):
-        for name in ["cat", "torch", "potion", "train"]:
+        demos = ["cat", "torch", "potion", "train"]
+        if "voxel" in self.cli("skills").stdout:
+            demos.append("sprig")
+        else:
+            self.cli("demo", "sprig", ok=False)
+        for name in demos:
             with self.subTest(name=name):
                 args = ["--palette", "blue-fire"] if name == "torch" else []
                 doc = self.report("demo", name, *args)
                 gif = (self.root / doc["gif"]).read_bytes()
                 self.assertTrue(gif.startswith(b"GIF"))
+                scale = []
+                if name == "sprig":
+                    expected = ROOT / "showcase/projects/sprig/rooftop.gif"
+                    self.assertEqual(gif, expected.read_bytes())
+                    scale = ["--scale", "2"]
                 replay = self.report(
-                    "replay", doc["recipe"], "--export", "copy-" + doc["gif"]
+                    "replay", doc["recipe"], "--export", "copy-" + doc["gif"], *scale
                 )
                 self.assertNotEqual(replay["doc_id"], doc["doc_id"])
                 self.assertEqual(gif, (self.root / ("copy-" + doc["gif"])).read_bytes())
         self.cli("demo", "cat", ok=False)
         self.cli("preview", "cat", ok=False)
-        self.assertEqual(self.report("doctor")["documents"], 8)
+        doctor = self.report("doctor")
+        self.assertEqual(doctor["demos"], len(demos))
+        self.assertEqual(doctor["documents"], 2 * len(demos))
         self.assertIn(
             "#38263a", (self.root / "torch.recipe").read_text().splitlines()[-1]
         )

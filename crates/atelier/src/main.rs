@@ -159,6 +159,19 @@ STORE:
     keeps documents that are only in another format.
 ";
 
+fn help() -> std::borrow::Cow<'static, str> {
+    #[cfg(feature = "voxel")]
+    return HELP
+        .replace("potion|train]", "potion|train|sprig]")
+        .replace(
+            "ASSETS:",
+            "ASSETS:\n    atelier voxel INPUT --out FILE     generate a directional character pass",
+        )
+        .into();
+    #[cfg(not(feature = "voxel"))]
+    HELP.into()
+}
+
 /// Value following `flag` in `args`, if present.
 #[allow(dead_code)]
 fn flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
@@ -215,6 +228,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(cmd @ ("demo" | "new" | "preview" | "export" | "doctor")) => {
             std::process::exit(quick::run(cmd, &args[2..]).await)
         }
+        #[cfg(feature = "voxel")]
+        Some("voxel") => std::process::exit(assets::run(&args).await),
         Some("check" | "build" | "diff" | "pack" | "tiles" | "import") => {
             std::process::exit(assets::run(&args).await)
         }
@@ -273,14 +288,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("dsl") => std::process::exit(dsl::run(&args[2..])),
         Some("completions") => std::process::exit(completions::run(&args[2..])),
         Some("--help") | Some("-h") => {
-            println!("{HELP}");
+            println!("{}", help());
             return Ok(());
         }
         // Any other first token that isn't a known server flag is a mistake —
         // erroring beats silently starting the stdio server (which then blocks
         // on stdin) under a typo like `atelier serve`.
         Some(other) if !matches!(other, "--http" | "--compact") => {
-            eprintln!("atelier: unknown argument '{other}'\n\n{HELP}");
+            eprintln!("atelier: unknown argument '{other}'\n\n{}", help());
             std::process::exit(2);
         }
         _ => {}

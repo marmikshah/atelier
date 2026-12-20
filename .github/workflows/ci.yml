@@ -43,6 +43,14 @@ jobs:
       - name: Check the editor without research tools
         if: matrix.os == 'ubuntu-24.04'
         run: cargo test --locked -p atelier --no-default-features --test assets
+      - name: Check the optional voxel install
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          cargo clippy --locked --workspace --all-targets --features voxel -- -D warnings
+          cargo test --locked --workspace --features voxel
+          cargo build --locked -p atelier --features voxel
+          python3 -m unittest tools.tests.test_quickstart.Quickstart.test_demos_and_recipes
+          python3 showcase/projects/sprig/character.py | cmp - showcase/projects/sprig/character.json
       - name: Build the release binary
         run: cargo build --release --locked -p atelier
       - name: Test showcase tooling against the built editor
@@ -122,6 +130,10 @@ jobs:
         run: |
           site/node_modules/.bin/tsc -p integrations/typescript
           node --test integrations/typescript/test.mjs
+      - name: Check optional live voxel playback and the offline gallery
+        run: |
+          node --test integrations/voxel/test.mjs
+          node integrations/voxel/update-gallery.mjs --check
       - name: Check types, comparisons, and guide links
         run: npm --prefix site run check
       - name: Build the Atelier site

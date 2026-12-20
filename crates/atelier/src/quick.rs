@@ -12,15 +12,38 @@ const TORCH: &str = include_str!("../../../showcase/replays/opus-5.5-xhigh/torch
 const POTION: &str = include_str!("../../../showcase/replays/opus-5.5-xhigh/potion.recipe");
 const TRAIN: &str =
     include_str!("../../../showcase/projects/the-saffron-line/the-saffron-line.json");
-const USAGE: &str = "usage:
-  atelier demo [cat|torch|potion|train] [--palette blue-fire|autumn] [--out NAME.gif]
+#[cfg(feature = "voxel")]
+const SPRIG: &str = include_str!("../../../showcase/projects/sprig/rooftop.json");
+
+enum Demo {
+    Sprite(&'static str),
+    Scene(&'static str),
+}
+
+// Name, embedded source and GIF scale used by its showcase preview.
+const DEMOS: &[(&str, Demo, u32)] = &[
+    ("cat", Demo::Sprite(CAT), 4),
+    ("torch", Demo::Sprite(TORCH), 4),
+    ("potion", Demo::Sprite(POTION), 4),
+    ("train", Demo::Scene(TRAIN), 4),
+    #[cfg(feature = "voxel")]
+    ("sprig", Demo::Scene(SPRIG), 2),
+];
+fn usage() -> String {
+    format!("usage:
+  atelier demo [{}] [--palette blue-fire|autumn] [--out NAME.gif]
   atelier new NAME [--size N]
   atelier preview [NAME] [--out FILE.png | --watch]
   atelier export NAME FILE.gif|FILE.apng|FILE.png|FILE.aseprite|FILE.recipe|FILE.atelierpack
   atelier doctor
 All accept --home DIR and --json (except --watch). NAME can be an exact name, UUID or unique ID prefix.
-Demo writes a GIF and recipe to the current directory. Presets are for the three sprites.
-Preview saves the first frame as preview.png by default. Output paths must be new.";
+Demo writes a GIF and recipe to the current directory. Presets are for cat, torch and potion.
+Preview saves the first frame as preview.png by default. Output paths must be new.", demo_names().collect::<Vec<_>>().join("|"))
+}
+
+pub(crate) fn demo_names() -> impl Iterator<Item = &'static str> {
+    DEMOS.iter().map(|d| d.0)
+}
 
 #[derive(Default)]
 struct Options<'a> {
@@ -113,7 +136,7 @@ fn available(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn export(studio: &Studio, id: &str, path: &Path) -> Result<(), String> {
+fn export(studio: &Studio, id: &str, path: &Path, scale: u32) -> Result<(), String> {
     available(path)?;
     let ext = path
         .extension()
@@ -145,7 +168,7 @@ fn export(studio: &Studio, id: &str, path: &Path) -> Result<(), String> {
                     id,
                     ExportOp::Anim,
                     output,
-                    Some(4),
+                    Some(scale),
                     None,
                     Some(format),
                     None,
@@ -182,13 +205,12 @@ fn export(studio: &Studio, id: &str, path: &Path) -> Result<(), String> {
     std::fs::hard_link(&file, path).map_err(|e| format!("cannot publish {}: {e}", path.display()))
 }
 
-fn sprite(name: &str, preset: Option<&str>) -> Result<atelier_studio::ParsedJournal, String> {
-    let mut recipe = parse_journal(match name {
-        "cat" => CAT,
-        "torch" => TORCH,
-        "potion" => POTION,
-        _ => return Err("choose cat, torch, potion or train".into()),
-    })?;
+fn sprite(
+    name: &str,
+    source: &str,
+    preset: Option<&str>,
+) -> Result<atelier_studio::ParsedJournal, String> {
+    let mut recipe = parse_journal(source)?;
     let first = &mut recipe.entries[0];
     first.args.insert("name".into(), json!(name));
     let id = first.args["doc_id"].clone();
@@ -225,13 +247,16 @@ fn sprite(name: &str, preset: Option<&str>) -> Result<atelier_studio::ParsedJour
 }
 
 async fn demo(studio: &Studio, name: &str, options: &Options<'_>) -> Result<Value, String> {
+    let Some((_, demo, scale)) = DEMOS.iter().find(|d| d.0 == name) else {
+        return Err(format!(
+            "choose one of {}",
+            demo_names().collect::<Vec<_>>().join(", ")
+        ));
+    };
     let file = options
         .out
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(format!("{name}.gif")));
-    if !matches!(name, "cat" | "torch" | "potion" | "train") {
-        return Err("choose cat, torch, potion or train".into());
-    }
     if file
         .extension()
         .is_none_or(|v| !v.eq_ignore_ascii_case("gif"))
@@ -241,26 +266,29 @@ async fn demo(studio: &Studio, name: &str, options: &Options<'_>) -> Result<Valu
     let source = file.with_extension("recipe");
     available(&file)?;
     available(&source)?;
-    let id = if name == "train" {
-        if options.palette.is_some() {
-            return Err("train uses its original landscape palette".into());
+    let id = match demo {
+        Demo::Sprite(recipe) => {
+            crate::replay::restore(&sprite(name, recipe, options.palette)?, studio)?
         }
-        let mut pass: Value = serde_json::from_str(TRAIN).map_err(|e| e.to_string())?;
-        pass["ops"][0]["arguments"]["name"] = json!("train");
-        let result = Atelier::with_studio(studio.clone())
-            .dispatch(ToolName::DocApply, pass, "cli")
-            .await
-            .map_err(|e| e.to_string())?;
-        let report = server::result_json(&result).unwrap_or_default();
-        report["doc_id"]
-            .as_str()
-            .ok_or_else(|| format!("cannot build train: {report}"))?
-            .to_string()
-    } else {
-        crate::replay::restore(&sprite(name, options.palette)?, studio)?
+        Demo::Scene(scene) => {
+            if options.palette.is_some() {
+                return Err(format!("{name} uses its original palette"));
+            }
+            let mut pass: Value = serde_json::from_str(scene).map_err(|e| e.to_string())?;
+            pass["ops"][0]["arguments"]["name"] = json!(name);
+            let result = Atelier::with_studio(studio.clone())
+                .dispatch(ToolName::DocApply, pass, "cli")
+                .await
+                .map_err(|e| e.to_string())?;
+            let report = server::result_json(&result).unwrap_or_default();
+            report["doc_id"]
+                .as_str()
+                .ok_or_else(|| format!("cannot build {name}: {report}"))?
+                .to_string()
+        }
     };
     for path in [&file, &source] {
-        export(studio, &id, path)
+        export(studio, &id, path, *scale)
             .map_err(|error| format!("saved document {id}, export failed: {error}"))?;
     }
     Ok(json!({"doc_id":id,"name":name,"gif":file,"recipe":source}))
@@ -282,12 +310,18 @@ async fn execute(cmd: &str, o: &Options<'_>) -> Result<Value, String> {
         }
         "doctor" => {
             let report = studio.verify_store()?;
-            for n in ["cat", "potion", "torch"] {
-                sprite(n, None)?;
+            for (name, demo, _) in DEMOS {
+                match demo {
+                    Demo::Sprite(recipe) => {
+                        sprite(name, recipe, None)?;
+                    }
+                    Demo::Scene(scene) => {
+                        serde_json::from_str::<Value>(scene).map_err(|e| e.to_string())?;
+                    }
+                }
             }
-            serde_json::from_str::<Value>(TRAIN).map_err(|e| e.to_string())?;
             Ok(
-                json!({"version":env!("CARGO_PKG_VERSION"),"store":studio.documents_dir(),"ok":report.ok,"documents":report.documents,"warnings":report.warnings,"errors":report.errors,"issues":report.issues,"demos":4,"research":cfg!(feature="research")}),
+                json!({"version":env!("CARGO_PKG_VERSION"),"store":studio.documents_dir(),"ok":report.ok,"documents":report.documents,"warnings":report.warnings,"errors":report.errors,"issues":report.issues,"demos":DEMOS.len(),"research":cfg!(feature="research")}),
             )
         }
         _ => {
@@ -303,7 +337,7 @@ async fn execute(cmd: &str, o: &Options<'_>) -> Result<Value, String> {
             if cmd == "preview" && !file.to_ascii_lowercase().ends_with(".png") {
                 return Err("preview requires a PNG path".into());
             }
-            export(&studio, &id, Path::new(file))?;
+            export(&studio, &id, Path::new(file), 4)?;
             Ok(json!({"doc_id":id,"path":file}))
         }
     }
@@ -311,13 +345,13 @@ async fn execute(cmd: &str, o: &Options<'_>) -> Result<Value, String> {
 
 pub(crate) async fn run(cmd: &str, args: &[String]) -> i32 {
     if matches!(args,[arg] if arg=="--help"||arg=="-h") {
-        println!("{USAGE}");
+        println!("{}", usage());
         return 0;
     }
     let o = match parse(cmd, args) {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("{cmd}: {e}\n{USAGE}");
+            eprintln!("{cmd}: {e}\n{}", usage());
             return 2;
         }
     };

@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern walk · Atelier</title>
+<style>
+  :root { color-scheme: dark; background: #13131d; color: #fff2d9; font: 16px system-ui, sans-serif; }
+  body { margin: 0; min-height: 100svh; display: grid; place-items: center; }
+  main { width: min(672px, 94vw); padding-block: 24px; }
+  h1 { margin: 0; font-size: clamp(24px, 6vw, 32px); letter-spacing: -.04em; }
+  p { color: #c7bfd5; margin: 8px 0 20px; line-height: 1.5; }
+  canvas { display: block; width: 100%; image-rendering: pixelated; border-radius: 12px; }
+  form, label { display: flex; align-items: center; gap: 12px; accent-color: #ffb478; }
+  form { margin-top: 16px; flex-wrap: wrap; gap: 12px 22px; }
+  label:first-child { flex: 1 0 min(100%, 250px); }
+  input, button { cursor: pointer; margin: 0; }
+  input[type=range] { min-width: 50px; width: 100%; }
+  output { min-width: 4em; font-variant-numeric: tabular-nums; text-align: right; }
+  button { background: #ffb478; border: 0; border-radius: 10px; color: #221728; font: inherit; padding: 10px 22px; }
+  @media (max-width: 556px) { label:first-child { flex-basis: 100%; } button { margin-left: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Lantern walk</h1>
+  <p>Rotate Sprig or change the gear mid-stride. The finch uses a sprite sheet.</p>
+  <canvas width="224" height="144" aria-label="Sprig walking on a rooftop while a finch circles overhead"></canvas>
+  <form>
+    <label>Facing <input type="range" min="0" max="359.5" step=".5" value="35" id="angle"><output for="angle"></output></label>
+    <label><input type="checkbox" id="gear" checked>Lantern</label>
+    <button type="button" disabled>Loading</button>
+  </form>
+</main>
+<script type="module">
+import { VoxelSprite } from './index.mjs'
+
+async function json(url) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Cannot load ' + url)
+  return response.json()
+}
+
+async function play() {
+  const [{ops}, atlas] = await Promise.all([
+    json('../../showcase/projects/sprig/rooftop.json'), json('../fixtures/birds.json')
+  ])
+  const pages = await Promise.all(atlas.pages.map(async ({file}) => {
+    const image = new Image()
+    image.src = '../fixtures/' + file
+    await image.decode()
+    return image
+  }))
+  const args = name => ops.find(op => op.name === 'doc_' + name).arguments
+  const model = args('draw'), palette = args('palette').colors
+  const sprig = new VoxelSprite(model, {...args('new'), palette, outline: args('fx').color, cacheSize: 24})
+  const ctx = document.querySelector('canvas').getContext('2d')
+  ctx.imageSmoothingEnabled = false
+  const {rows, legend} = args('paint_grid')
+  rows.forEach((row, y) => [...row].forEach((key, x) => {
+    ctx.fillStyle = palette[legend[key]]
+    ctx.fillRect(x, y, 1, 1)
+  }))
+  const sky = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height)
+  const angle = document.querySelector('#angle'), gear = document.querySelector('#gear')
+  const button = document.querySelector('button'), output = document.querySelector('output')
+
+  // A handle and glass lamp follow the animated wrist and share its depth pass.
+  const lantern = [
+    [2, 0, 1, 26, 3, 3, 0], [25, 0, 1, 3, 3, 12, 0],
+    [19, -6, 10, 15, 15, 3, 0], [21, -4, 13, 11, 11, 12, 11],
+    [23, -5, 15, 7, 13, 8, 4], [20, -2, 15, 13, 7, 8, 4],
+    [19, -6, 25, 15, 15, 3, 0], [22, -3, 28, 9, 9, 3, 3],
+    [25, 0, 31, 3, 3, 3, 4]
+  ].map(box => [...box, 'handR'])
+  function equip() {
+    sprig.update({boxes: gear.checked ? model.boxes.concat(lantern) : model.boxes})
+  }
+
+  const frames = atlas.sprites.finch.frames
+  const loop = [frames[0], frames[1], frames[2], frames[1]]
+  const duration = loop.reduce((sum, f) => sum + f.duration_ms, 0)
+  function finch(ms, t) {
+    let phase = ms % duration
+    const {rect, page, offset} = loop.find(f => (phase -= f.duration_ms) < 0)
+    ctx.save()
+    ctx.translate(Math.round(112 + 76 * Math.sin(t)), Math.round(66 + 16 * Math.cos(t) + 3 * Math.sin(8*t)))
+    ctx.scale(Math.cos(t) < 0 ? -3 : 3, 3)
+    ctx.drawImage(pages[page], ...rect, offset[0] - 6, offset[1] - 5, rect[2], rect[3])
+    ctx.restore()
+  }
+
+  let elapsed = 0, last, playing = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  function paint() {
+    const t = 1.2 + elapsed / 950
+    const frame = Math.floor(elapsed / args('frame').duration_ms)
+    output.value = angle.value + '°'
+    ctx.putImageData(sky, 0, 0)
+    if (Math.cos(t) < 0) finch(elapsed, t)
+    sprig.draw(ctx, model.x, model.y, {angle: angle.valueAsNumber, frame})
+    if (Math.cos(t) >= 0) finch(elapsed, t)
+  }
+  let next
+  function tick(now) {
+    if (last !== undefined) elapsed += now - last
+    last = now
+    paint()
+    next = requestAnimationFrame(tick)
+  }
+  function playback() {
+    button.textContent = playing ? 'Pause' : 'Play'
+    cancelAnimationFrame(next)
+    last = undefined
+    if (playing) next = requestAnimationFrame(tick)
+  }
+  gear.onchange = () => { equip(); paint() }
+  angle.oninput = paint
+  button.onclick = () => { playing = !playing; playback() }
+  button.disabled = false
+  equip()
+  paint()
+  playback()
+}
+play().catch(error => {
+  document.querySelector('p').textContent = error.message
+  document.querySelector('form').hidden = true
+  console.error(error)
+})
+</script>
+</body>
+</html>

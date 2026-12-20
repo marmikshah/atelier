@@ -58,6 +58,17 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     let tools = tool_words();
     let agents = agent_words();
     let skills = skill_words();
+    let extra = if cfg!(feature = "voxel") {
+        "voxel "
+    } else {
+        ""
+    };
+    let demos = crate::quick::demo_names().collect::<Vec<_>>().join(" ");
+    let voxel = if cfg!(feature = "voxel") {
+        "'voxel:Generate a directional character pass' "
+    } else {
+        ""
+    };
     match shell {
         "bash" => Some(format!(
             r#"_atelier() {{
@@ -68,11 +79,20 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     cmd="${{COMP_WORDS[1]:-}}"
 
     if [[ $COMP_CWORD -eq 1 ]]; then
-        COMPREPLY=( $(compgen -W "demo new list preview export doctor build check diff pack tiles import call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
+        COMPREPLY=( $(compgen -W "{extra}demo new list preview export doctor build check diff pack tiles import call apply replay dsl library init tools skills connect install status uninstall completions --http --compact --version --help" -- "$cur") )
         return 0
     fi
 
     case "$cmd" in
+        demo)
+            if [[ $COMP_CWORD -eq 2 ]]; then
+                COMPREPLY=( $(compgen -W "{demos}" -- "$cur") )
+            elif [[ "$prev" == "--palette" ]]; then
+                COMPREPLY=( $(compgen -W "blue-fire autumn" -- "$cur") )
+            else
+                COMPREPLY=( $(compgen -f -W "--palette --out --home --json --help" -- "$cur") )
+            fi
+            ;;
         call)
             if [[ $COMP_CWORD -eq 2 ]]; then
                 COMPREPLY=( $(compgen -W "{tools}" -- "$cur") )
@@ -167,7 +187,7 @@ complete -F _atelier atelier
 _atelier() {{
     local -a commands tools agents skills
     commands=(
-        'build:Build assets from atelier.toml'
+        {voxel}'build:Build assets from atelier.toml'
         'check:Validate asset exports'
         'tiles:Create terrain tiles and Tiled maps'
         'diff:Compare sprites'
@@ -203,6 +223,9 @@ _atelier() {{
     fi
 
     case "${{words[2]}}" in
+        demo)
+            _arguments '2:demo:({demos})' '--palette:preset:(blue-fire autumn)' '--out:gif:_files' '--home:dir:_files -/' '--json' '--help'
+            ;;
         call)
             if (( CURRENT == 3 )); then
                 compadd -a tools
@@ -274,10 +297,13 @@ _atelier "$@"
 "#
         )),
         "fish" => {
-            let mut out = String::from(
+            let mut out = format!(
                 "complete -c atelier -f\n\
-                 complete -c atelier -n '__fish_use_subcommand' -a 'demo new list preview export doctor build check diff pack tiles import call apply replay dsl library init tools skills connect install status uninstall completions'\n",
+                 complete -c atelier -n '__fish_use_subcommand' -a '{extra}demo new list preview export doctor build check diff pack tiles import call apply replay dsl library init tools skills connect install status uninstall completions'\n",
             );
+            out.push_str(&format!(
+                "complete -c atelier -n '__fish_seen_subcommand_from demo; and not __fish_seen_subcommand_from {demos}' -a '{demos}'\n"
+            ));
             for tool in ToolName::ALL {
                 out.push_str(&format!(
                     "complete -c atelier -n '__fish_seen_subcommand_from call; and not __fish_seen_subcommand_from {tools}' -a '{tool}'\n"
@@ -318,6 +344,13 @@ mod tests {
             let script = generate(shell).expect(shell);
             assert!(script.contains("doc_paint_grid"), "{shell} missing tools");
             assert!(script.contains("doc_apply"), "{shell} missing doc_apply");
+            for name in ["sprig", "voxel"] {
+                assert_eq!(
+                    script.contains(name),
+                    cfg!(feature = "voxel"),
+                    "{shell} {name}"
+                );
+            }
             for word in ["manifest-path", "power-of-two", "tile-w"] {
                 assert!(script.contains(word), "{shell} missing {word}");
             }

@@ -1,0 +1,33 @@
+version = 1
+
+[project]
+output = "generated"
+
+[[assets]]
+name = "sprig"
+source = "character.json"
+export = ["godot"]
+
+[[assets]]
+name = "van"
+source = "van.json"
+export = ["png"]
+
+[[assets]]
+name = "potion"
+source = "potion.json"
+export = ["png"]
+
+[[assets]]
+name = "sakura"
+source = "sakura.json"
+export = ["png"]
+
+[[atlases]]
+name = "game"
+assets = ["sprig", "van", "potion", "sakura"]
+max_size = 2048
+padding = 1
+extrude = 1
+trim = true
+deduplicate = true

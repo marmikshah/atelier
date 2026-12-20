@@ -247,7 +247,7 @@ fn stdio_server_handshakes_lists_and_calls() {
     assert_ne!(rgb["isError"], true, "RGB export: {rgb}");
     assert_eq!(std::fs::read(out.join("rgb.png")).unwrap()[25], 2);
 
-    // MCP Prompts: list all 4 skills and fetch `atelier-font` with arguments
+    // MCP Prompts: list all bundled skills and fetch `atelier-font` with arguments
     let prompts = s.request("prompts/list", json!({}));
     let prompt_names: Vec<&str> = prompts["prompts"]
         .as_array()
@@ -261,7 +261,9 @@ fn stdio_server_handshakes_lists_and_calls() {
             "atelier-sprite",
             "atelier-scene",
             "atelier-review",
-            "atelier-font"
+            "atelier-font",
+            #[cfg(feature = "voxel")]
+            "atelier-voxel",
         ]
     );
     let got_prompt = s.request(
