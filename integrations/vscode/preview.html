@@ -125,10 +125,10 @@
     const compare = find('compare'), diff = find('diff'), refSprites = find('refSprite'), refClip = find('refClip')
     const refCanvas = find('refArt'), refCtx = refCanvas.getContext('2d', {willReadFrequently: true})
     const load = find('load'), refError = find('referenceError')
-    let atlas, sprite, reference, clips = [], steps = [], order = [], step = 0, timer, request = 0
+    let atlas, sprite, reference, clips = [], steps = [], order = [], step = 0, cancelStep, request = 0
     function stop() {
-      clearTimeout(timer)
-      timer = undefined
+      cancelStep?.()
+      cancelStep = undefined
       find('play').textContent = 'Play'
     }
     function resize() {
@@ -292,13 +292,13 @@
     }
     function play() {
       find('play').textContent = 'Pause'
-      timer = setTimeout(() => {
+      cancelStep = scheduleStep(steps[step].duration, Number(speed.value), () => {
         step = (step + 1) % order.length
         paint()
         play()
-      }, Math.min(0x7fffffff, steps[step].duration / Number(speed.value)))
+      })
     }
-    find('play').onclick = () => timer === undefined ? play() : stop()
+    find('play').onclick = () => cancelStep ? stop() : play()
     find('prev').onclick = () => jump(step - 1)
     find('next').onclick = () => jump(step + 1)
     find('refresh').onclick = () => api.postMessage({ action: 'refresh' })
@@ -307,7 +307,7 @@
     sprites.onchange = () => selectSprite()
     onion.onchange = paint
     zoom.onchange = resize
-    speed.onchange = () => { if (timer !== undefined) { stop(); play() } }
+    speed.onchange = () => { if (cancelStep !== undefined) { stop(); play() } }
     find('background').onchange = e => { document.querySelector('section').className = e.target.value }
     new ResizeObserver(() => { if (sprite) { resize(); thumbnails() } }).observe(viewport)
     document.addEventListener('visibilitychange', () => { if (document.hidden) stop() })
@@ -370,7 +370,7 @@
         if (data.error) throw new Error(data.error)
         const decoded = await decodeAtlas(data)
         if (key !== request) return
-        const resume = data.live && timer !== undefined
+        const resume = data.live && cancelStep !== undefined
         stop()
         atlas = decoded
         failure.hidden = true

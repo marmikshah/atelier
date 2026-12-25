@@ -69,6 +69,18 @@ function playbackAt(steps, elapsed) {
   return { time, current: step.current, reference: step.reference }
 }
 
+// Browser timers accept at most a signed 32-bit delay. Slow playback can
+// cross that limit even when the original frame duration fits.
+function scheduleStep(duration, speed, advance) {
+  let timer
+  function wait(remaining) {
+    const delay = Math.min(remaining, 0x7fffffff)
+    timer = setTimeout(remaining > delay ? () => wait(remaining - delay) : advance, delay)
+  }
+  wait(duration / speed)
+  return () => clearTimeout(timer)
+}
+
 // Highlight changed pixels in the current RGBA buffer. Invisible RGB values
 // carry no visual information. Count an alpha-only change as a difference.
 function highlightChanges(current, reference) {
@@ -90,5 +102,5 @@ function highlightChanges(current, reference) {
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  clipChoices, clipIndex, clipFrames, playbackSteps, loopDuration, playbackAt, highlightChanges
+  clipChoices, clipIndex, clipFrames, playbackSteps, loopDuration, playbackAt, scheduleStep, highlightChanges
 }

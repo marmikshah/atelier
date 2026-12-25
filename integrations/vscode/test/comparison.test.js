@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { clipChoices, clipIndex, clipFrames, playbackSteps, playbackAt, highlightChanges } = require('../comparison')
+const { clipChoices, clipIndex, clipFrames, playbackSteps, playbackAt, scheduleStep, highlightChanges } = require('../comparison')
 
 function clip(durations, tag) {
   return clipFrames({ frames: durations.map(duration_ms => ({ duration_ms })) }, tag)
@@ -60,6 +60,46 @@ test('combines reverse and ping-pong clips from their own bounds without duplica
   assert.deepEqual(playbackSteps(current, reference).map(s => [s.current, s.reference, s.duration]),
     [[1, 2, 60], [2, 1, 30], [3, 1, 50], [3, 0, 10], [2, 0, 90]])
   assert.deepEqual(clip([30], { from: 0, to: 0, direction: 'pingpong' }), [{ frame: 0, end: 30 }])
+})
+
+test('a frame at the browser timer limit ends exactly on the boundary', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const limit = 0x7fffffff
+  let advances = 0
+  scheduleStep(limit, 1, () => advances++)
+  t.mock.timers.tick(limit - 1)
+  assert.equal(advances, 0)
+  t.mock.timers.tick(1)
+  assert.equal(advances, 1)
+})
+
+test('the longest atlas hold advances once, after the full unsigned duration', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const limit = 0x7fffffff
+  let advances = 0
+  scheduleStep(0xffffffff, 1, () => advances++)
+  t.mock.timers.tick(limit)
+  assert.equal(advances, 0)
+  t.mock.timers.tick(limit)
+  assert.equal(advances, 0)
+  t.mock.timers.tick(1)
+  assert.equal(advances, 1)
+})
+
+test('pausing or changing speed cancels the pending part of a slow frame', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let advances = 0
+  const advance = () => advances++
+  const limit = 0x7fffffff
+  const cancel = scheduleStep((limit + 1) / 4, 0.25, advance)
+  t.mock.timers.tick(limit)
+  assert.equal(advances, 0)
+  cancel()
+  scheduleStep(100, 2, advance)
+  t.mock.timers.tick(49)
+  assert.equal(advances, 0)
+  t.mock.timers.tick(1)
+  assert.equal(advances, 1)
 })
 
 test('difference overlay counts changes in either direction and ignores transparent RGB', () => {
