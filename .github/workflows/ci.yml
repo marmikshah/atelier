@@ -50,7 +50,7 @@ jobs:
         if: steps.changes.outputs.editor_only == 'true'
         with:
           toolchain: 1.98.0
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         if: steps.changes.outputs.editor_only == 'true'
       - name: Test VS Code and the offline reports against the debug editor
         id: preview
@@ -86,7 +86,7 @@ jobs:
         with:
           toolchain: 1.98.0
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - run: tools/check.sh
       - name: Check the editor without research tools
         if: matrix.os == 'ubuntu-24.04'
@@ -139,7 +139,7 @@ jobs:
         with:
           toolchain: 1.98.0
           components: clippy
-      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked --lib --bins
       - name: Verify game asset workflows on Windows
