@@ -15,8 +15,56 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  rust:
+  scope:
+    name: Check changes and test extension-only PRs
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      editor_only: ${{ steps.changes.outputs.editor_only }}
+      editor_tests: ${{ steps.preview.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: changes
+        name: Check the exact PR merge against its base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          # Default to full CI for pushes, releases, stale merges and incomplete diffs.
+          [[ "$GITHUB_EVENT_NAME" == pull_request ]] || exit 0
+          [[ "$(git log -1 --format=%P)" == "$BASE_SHA $HEAD_SHA" ]] || exit 0
+          git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/paths" || exit 0
+          mapfile -d '' -t paths < "$RUNNER_TEMP/paths"
+          [[ ${#paths[@]} != 0 && ${#paths[@]} == "$CHANGED_FILES" ]] || exit 0
+          for path in "${paths[@]}"; do
+            [[ "$path" == integrations/vscode/* ]] || exit 0
+          done
+          echo "editor_only=true" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4 # stable
+        if: steps.changes.outputs.editor_only == 'true'
+        with:
+          toolchain: 1.98.0
+      - uses: Swatinem/rust-cache@eedcf2fb1c22f010a0eb66b92f378c110977f266 # v2
+        if: steps.changes.outputs.editor_only == 'true'
+      - name: Test VS Code and the offline reports against the debug editor
+        id: preview
+        if: steps.changes.outputs.editor_only == 'true'
+        env:
+          ATELIER_BIN: ${{ github.workspace }}/target/debug/atelier
+        run: |
+          cargo build --locked -p atelier
+          node --test integrations/vscode/test/*.test.js
+          python3 -m unittest tools.tests.test_review_art tools.tests.test_visual_bench
+
+  rust:
+    needs: scope
+    if: needs.scope.outputs.editor_only != 'true'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
@@ -78,7 +126,8 @@ jobs:
         run: node --test integrations/vscode/test/*.test.js
 
   windows:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: scope
+    if: needs.scope.outputs.editor_only != 'true'
     name: Rust (Windows)
     runs-on: windows-2025
     timeout-minutes: 25
@@ -169,8 +218,8 @@ jobs:
         run: npm --prefix site run build
 
   container:
-    # Stacked PRs can introduce new compile-time inputs on non-default bases.
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: scope
+    if: needs.scope.outputs.editor_only != 'true'
     name: Alpine container
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -210,12 +259,15 @@ jobs:
   gate:
     name: ci / gate
     if: ${{ always() && !cancelled() }}
-    needs: [rust, windows, tooling, site, container]
+    needs: [scope, rust, windows, tooling, site, container]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Require all active CI jobs to pass
         env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          EDITOR_ONLY: ${{ needs.scope.outputs.editor_only }}
+          EDITOR_TESTS: ${{ needs.scope.outputs.editor_tests }}
           RUST_RESULT: ${{ needs.rust.result }}
           WINDOWS_RESULT: ${{ needs.windows.result }}
           TOOLING_RESULT: ${{ needs.tooling.result }}
@@ -227,9 +279,23 @@ jobs:
           if [ "$IS_DRAFT" = "true" ]; then
             exit 0
           fi
-          for res in "$RUST_RESULT" "$WINDOWS_RESULT" "$TOOLING_RESULT" "$SITE_RESULT" "$CONTAINER_RESULT"; do
-            if [ "$res" != "success" ]; then
+          for res in "$SCOPE_RESULT" "$TOOLING_RESULT" "$SITE_RESULT"; do
+            if [ "$res" != success ]; then
               echo "::error::Required CI job did not succeed (got '$res')"
+              exit 1
+            fi
+          done
+          expected=success
+          if [ "$EDITOR_ONLY" = true ]; then
+            if [ "$GITHUB_EVENT_NAME" != pull_request ] || [ "$EDITOR_TESTS" != success ]; then
+              echo "::error::Extension-only checks did not pass on this PR"
+              exit 1
+            fi
+            expected=skipped
+          fi
+          for res in "$RUST_RESULT" "$WINDOWS_RESULT" "$CONTAINER_RESULT"; do
+            if [ "$res" != "$expected" ]; then
+              echo "::error::Expected platform job result '$expected', got '$res'"
               exit 1
             fi
           done
