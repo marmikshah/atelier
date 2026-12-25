@@ -6,11 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+Watch an agent draw in VS Code, pin a frame sequence and compare the next edit against it. Install `atelier-preview.vsix` from [GitHub Releases](https://github.com/marmikshah/atelier/releases) to get Atelier Sprite Preview 0.4.3. It updates the existing extension in place.
+
 ### Added
 
-- [Animate from keyframes](docs/running.md#animate-from-keyframes) with the optional `motion` Cargo feature. Use `repeat.motion` for looping integer tracks, gravity and spring follow-through. The build also includes the `atelier-motion` agent guide. Exported recipes replay on standard builds.
-- Install [Atelier Sprite Preview](integrations/vscode/README.md) from the VSIX attached to CI builds and releases. Preview sources with a local binary or Docker, follow a live document and compare two animations in one extension.
-- Run [visual regression benchmarks](tools/visuals/README.md) with `python3 tools/visual_bench.py --out target/visual-bench`. The offline report shows timing changes, clip changes and pixel differences.
+- [Play packed atlases](integrations/vscode/README.md#play-a-packed-atlas) without a CLI. Use a local binary or Docker to preview unsaved source files and [follow live documents](integrations/vscode/README.md#watch-an-agent-work).
+- [Compare two animations](integrations/vscode/README.md#compare-two-animations) on a shared timeline and highlight changed pixels. Offline reports use the same playback rules.
+- [Animate from keyframes](docs/running.md#animate-from-keyframes) with looping tracks, gravity and spring follow-through. Build from source with `--features motion` to enable `repeat.motion` and the `atelier-motion` agent guide. Exported recipes replay on standard builds.
+- Run [visual regression benchmarks](tools/visuals/README.md) from a checkout with `python3 tools/visual_bench.py --out target/visual-bench`. The offline report shows timing changes, clip changes and pixel differences.
+
+### Changed
+
+- The [native installers](docs/running.md#agent-skills) now preserve existing MCP registrations, including compact mode, custom library paths and HTTP settings. They add missing registrations and refresh skills. To replace a registration deliberately, run `atelier connect` with the client name.
+- Live preview reads metadata only for the requested page when listing documents by ID. Following a known document now looks it up directly.
+
+### Fixed
+
+- Rebuild existing atlases with `atelier build` or rerun `atelier pack` to give zero-duration frames a 1 ms playback hold. Source timing stays unchanged. Unity now accepts the full range of positive atlas durations.
+- Comparisons distinguish repeated clip names and keep playback and seeking in sync across unequal loops. VS Code honours long frame holds at every speed.
+- Scoring, replay and packing agree on layer counts and UTF-8 name limits. An invalid layer edit leaves the existing layers and pixels intact.
+- Native VS Code live sessions use stdio even when the parent process has `ATELIER_HTTP` set. Windows agent setup recognises npm launchers.
 
 ## [0.5.0] - 2026-12-17
 
