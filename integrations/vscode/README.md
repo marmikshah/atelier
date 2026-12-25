@@ -2,6 +2,8 @@
 
 Play sprites directly from an Atelier atlas or preview unsaved artwork beside its source. The extension also highlights A-DSL operations, comments, colours and layer or frame selectors.
 
+![Playing a robot animation, switching to a fox and stepping through its sword swing with onion skin enabled](player.gif)
+
 ## Play a packed atlas
 
 1. Install the local VSIX with **Extensions: Install from VSIX…** in VS Code 1.95 or later.

@@ -6,6 +6,7 @@
   "icon": "icon.png",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/marmikshah/atelier.git", "directory": "integrations/vscode" },
+  "vsce": { "baseImagesUrl": "https://raw.githubusercontent.com/marmikshah/atelier/master/integrations/vscode/" },
   "private": true,
   "publisher": "atelier-local",
   "engines": { "vscode": "^1.95.0" },
