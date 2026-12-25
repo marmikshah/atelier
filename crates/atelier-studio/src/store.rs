@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use atelier_core::document::{AnalysisDocument, Document};
+use atelier_core::document::{AnalysisDocument, DocMeta, Document};
 
 use super::journal::ParsedJournal;
 use super::{
@@ -287,13 +287,21 @@ impl Studio {
                 .is_ok_and(|metadata| metadata.file_type().is_file())
     }
 
-    /// All document ids on disk (directories with a doc.json), sorted.
-    pub(crate) fn doc_ids(&self) -> Vec<String> {
+    /// Sorted document IDs matching a prefix. A full UUID can only match itself.
+    fn doc_ids(&self, prefix: &str) -> Vec<String> {
+        if Self::valid_id(prefix) {
+            return self
+                .exists(prefix)
+                .then(|| prefix.to_owned())
+                .into_iter()
+                .collect();
+        }
         let mut out = Vec::new();
         if let Ok(rd) = fs::read_dir(&self.docs_dir) {
             for e in rd.flatten() {
                 let id = e.file_name().to_string_lossy().to_string();
-                if Self::valid_id(&id)
+                if id.starts_with(prefix)
+                    && Self::valid_id(&id)
                     && e.file_type().is_ok_and(|kind| kind.is_dir())
                     && fs::symlink_metadata(e.path().join("doc.json"))
                         .is_ok_and(|metadata| metadata.file_type().is_file())
@@ -318,10 +326,7 @@ impl Studio {
         if !plausible {
             return Ok(None);
         }
-        let mut matches = self
-            .doc_ids()
-            .into_iter()
-            .filter(|id| id.starts_with(given));
+        let mut matches = self.doc_ids(given).into_iter();
         match (matches.next(), matches.next()) {
             (Some(id), None) => Ok(Some(id)),
             (None, _) => Err(format!("no document id starts with '{given}'")),
@@ -338,7 +343,7 @@ impl Studio {
         }
         let dir = self.doc_dir(id);
         if !self.exists(id) {
-            let existing = self.doc_ids().join(", ");
+            let existing = self.doc_ids("").join(", ");
             return Err(format!(
                 "no document '{}'. existing: {}",
                 id,
@@ -518,7 +523,7 @@ impl Studio {
     }
 
     pub fn list_docs(&self) -> Value {
-        self.list_docs_inner(None, None, None, usize::MAX)
+        self.list_docs_inner(None, None, None, usize::MAX, Document::load_metadata)
     }
 
     /// `prefix` keeps opaque ids starting with it; `contains` searches either
@@ -540,7 +545,7 @@ impl Studio {
         {
             return Err(format!("invalid list cursor '{cursor}'"));
         }
-        Ok(self.list_docs_inner(prefix, contains, cursor, limit))
+        Ok(self.list_docs_inner(prefix, contains, cursor, limit, Document::load_metadata))
     }
 
     fn list_docs_inner(
@@ -549,19 +554,15 @@ impl Studio {
         contains: Option<&str>,
         cursor: Option<&str>,
         limit: usize,
+        mut load_metadata: impl FnMut(&Path) -> Result<DocMeta, String>,
     ) -> Value {
         let mut items = Vec::new();
         let mut total = 0usize;
         let mut has_more = false;
-        for id in self.doc_ids() {
-            if let Some(p) = prefix
-                && !id.starts_with(p)
-            {
-                continue;
-            }
-            // Share the normal open path's bounded, symlink-refusing metadata
-            // loader without decoding cel images just to list documents.
-            let meta = Document::load_metadata(&self.doc_dir(&id));
+        for id in self.doc_ids(prefix.unwrap_or_default()) {
+            // Only a name search needs metadata outside the requested page.
+            // Reuse that read when a matching document also appears on the page.
+            let meta = std::cell::LazyCell::new(|| load_metadata(&self.doc_dir(&id)));
             if let Some(c) = contains
                 && !id.contains(c)
                 && !meta
@@ -574,7 +575,11 @@ impl Studio {
             if cursor.is_some_and(|cursor| id.as_str() <= cursor) {
                 continue;
             }
-            let item = match meta {
+            if items.len() == limit {
+                has_more = true;
+                continue;
+            }
+            let item = match &*meta {
                 Ok(meta) => match self.document_revision(&id) {
                     Ok(revision) => json!({
                         "doc_id": id,
@@ -595,21 +600,13 @@ impl Studio {
                     "error": format!("invalid doc.json: {error}"),
                 }),
             };
-            if items.len() < limit {
-                items.push(item);
-            } else {
-                has_more = true;
-            }
+            items.push(item);
         }
-        let next_cursor = has_more
-            .then(|| {
-                items
-                    .last()
-                    .and_then(|item| item.get("doc_id"))
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
-            .flatten();
+        let next_cursor = if has_more {
+            items.last().map(|item| &item["doc_id"])
+        } else {
+            None
+        };
         json!({
             "count": items.len(),
             "total": total,
@@ -1080,6 +1077,57 @@ mod tests {
         assert!(s.list_docs_page(None, None, Some("not-a-uuid"), 1).is_err());
     }
 
+    #[test]
+    fn listing_only_reads_the_page_unless_a_name_search_needs_more() {
+        let s = studio("listing-reads");
+        for name in ["hero", "hero", "hero", "tile"] {
+            s.doc_new(name, 4, 4).unwrap();
+        }
+        let ids = s.doc_ids("");
+        let list = |prefix, contains, cursor| {
+            let mut reads = Vec::new();
+            let page = s.list_docs_inner(prefix, contains, cursor, 1, |dir| {
+                reads.push(dir.to_owned());
+                Document::load_metadata(dir)
+            });
+            (page, reads)
+        };
+
+        let (page, reads) = list(None, None, Some(&ids[0]));
+        assert_eq!(page["total"], 4);
+        assert_eq!(page["next_cursor"], ids[1]);
+        assert_eq!(reads, [s.doc_dir(&ids[1])]);
+
+        let (page, reads) = list(Some(&ids[0][..4]), None, None);
+        assert_eq!(page["documents"][0]["doc_id"], ids[0]);
+        assert_eq!(reads, [s.doc_dir(&ids[0])]);
+
+        let (page, reads) = list(None, Some("hero"), None);
+        assert_eq!(page["total"], 3);
+        assert_eq!(page["count"], 1);
+        assert_eq!(
+            reads,
+            ids.iter().map(|id| s.doc_dir(id)).collect::<Vec<_>>()
+        );
+
+        fs::write(s.doc_dir(&ids[2]).join("doc.json"), b"{").unwrap();
+        let (page, reads) = list(Some(&ids[2]), Some(&ids[2]), None);
+        assert_eq!(page["total"], 1);
+        assert!(
+            page["documents"][0]["error"]
+                .as_str()
+                .unwrap()
+                .contains("invalid doc.json")
+        );
+        assert_eq!(reads, [s.doc_dir(&ids[2])]);
+        assert_eq!(list(Some(&ids[2]), Some("hero"), None).0["total"], 0);
+
+        let (page, reads) = list(Some(&ids[2]), None, Some(&ids[2]));
+        assert_eq!(page["total"], 1);
+        assert_eq!(page["count"], 0);
+        assert!(reads.is_empty());
+    }
+
     #[cfg(unix)]
     #[test]
     fn normal_store_access_refuses_symlinked_documents_and_files() {
@@ -1094,7 +1142,8 @@ mod tests {
         fs::rename(&document, &held).unwrap();
         symlink(&held, &document).unwrap();
         assert!(!s.exists(id));
-        assert!(!s.doc_ids().iter().any(|candidate| candidate == id));
+        assert!(s.doc_ids(id).is_empty());
+        assert!(!s.doc_ids("").iter().any(|candidate| candidate == id));
         assert!(s.open(id).is_err());
         assert!(s.delete_doc(id).is_err());
 
@@ -1105,6 +1154,7 @@ mod tests {
         fs::rename(&metadata, &held_metadata).unwrap();
         symlink(&held_metadata, &metadata).unwrap();
         assert!(!s.exists(id));
+        assert!(s.doc_ids(id).is_empty());
         assert!(s.open(id).is_err());
 
         fs::remove_file(&metadata).unwrap();

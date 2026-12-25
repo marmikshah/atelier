@@ -2,7 +2,7 @@
   "name": "atelier-preview",
   "displayName": "Atelier Sprite Preview",
   "description": "Play Atelier sprite atlases and preview unsaved A-DSL, recipes and JSON editing passes.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "icon": "icon.png",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/marmikshah/atelier.git", "directory": "integrations/vscode" },

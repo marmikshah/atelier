@@ -118,6 +118,8 @@ async function openLibrary({ executable, dockerImage = '', dockerVolume = '', ho
       client = session('docker', dockerArgs(output, dockerImage, dockerVolume), { cwd: dir })
     } else {
       const env = { ...process.env, ATELIER_LOG: 'off' }
+      // This private session always speaks MCP over stdin and stdout.
+      delete env.ATELIER_HTTP
       if (home) env.ATELIER_HOME = home
       client = session(executable, [], { cwd: cwd || dir, env })
     }
