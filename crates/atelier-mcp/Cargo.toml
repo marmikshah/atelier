@@ -9,6 +9,9 @@ repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
 
+[features]
+motion = ["atelier-core/motion"]
+
 [dependencies]
 atelier-core.workspace = true
 base64.workspace = true

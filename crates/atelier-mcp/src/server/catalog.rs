@@ -1,7 +1,6 @@
 //! MCP Prompts and MCP Resources exposed by [`super::Atelier`].
 //!
-//! Prompts expose the bundled pixel-art skills (`atelier-sprite`,
-//! `atelier-scene`, `atelier-review`, `atelier-font`) as parameterised workflow
+//! Prompts expose the bundled pixel-art skills as parameterised workflow
 //! templates. Resources expose those same skills as `text/markdown`, plus
 //! read-only live inspection of stored documents (`info`, `recipe`, and
 //! `preview.png`) under `atelier://`.
@@ -108,12 +107,19 @@ impl Atelier {
     }
 
     pub(super) fn list_resource_templates_catalog(&self) -> ListResourceTemplatesResult {
+        let (last, others) = skills::ALL.split_last().expect("bundled skills");
+        let selectors = others
+            .iter()
+            .map(|skill| skill.short)
+            .collect::<Vec<_>>()
+            .join("`, `");
         ListResourceTemplatesResult::with_all_items(vec![
             ResourceTemplate::new("atelier://skills/{skill}", "atelier-skill")
                 .with_title("Atelier Workflow Skill")
-                .with_description(
-                    "Bundled pixel-art workflow guide (`sprite`, `scene`, `review`, or `font`).",
-                )
+                .with_description(format!(
+                    "Bundled pixel-art workflow guide (`{selectors}`, or `{}`).",
+                    last.short
+                ))
                 .with_mime_type("text/markdown"),
             ResourceTemplate::new("atelier://documents/{doc_id}/info", "document-info")
                 .with_title("Document Structure & Metadata")

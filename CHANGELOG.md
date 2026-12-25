@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- [Animate from keyframes](docs/running.md#animate-from-keyframes) with the optional `motion` Cargo feature. Use `repeat.motion` for looping integer tracks, gravity and spring follow-through. The build also includes the `atelier-motion` agent guide. Exported recipes replay on standard builds.
+
 ## [0.5.0] - 2026-12-17
 
 Build game assets from source and review changes before they reach your game. To try the [Godot starter](docs/assets.md#build-a-game-atlas-with-one-command), run `atelier init --template godot` in an empty folder, then `atelier build`. Open `generated/coin.tres` in Godot or inspect the packed atlas in `generated/items.json`.

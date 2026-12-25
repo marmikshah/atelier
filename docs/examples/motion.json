@@ -1,0 +1,145 @@
+{
+  "ops": [
+    {"name": "doc_new", "arguments": {"name": "dew", "width": 48, "height": 48}},
+    {"name": "doc_frame", "arguments": {"op": "add", "count": 15}},
+    {"name": "doc_frame", "arguments": {"op": "duration", "frame": 0, "count": 16, "duration_ms": 70}},
+    {"name": "doc_layer", "arguments": {"op": "rename", "index": 0, "name": "Shadow"}},
+    {"name": "doc_layer", "arguments": {"op": "add", "name": "Berry"}},
+    {"name": "doc_layer", "arguments": {"op": "add", "name": "Face"}},
+    {"name": "doc_layer", "arguments": {"op": "add", "name": "Sprout"}},
+    {
+      "name": "doc_draw",
+      "arguments": {
+        "layer": 0, "frame": 0, "op": "ellipse", "fill": true,
+        "cx": 24, "cy": 42, "ry": 2, "color": "#685075"
+      },
+      "repeat": {
+        "count": 16, "step": {"frame": 1},
+        "motion": {"rx": {"keys": [[0, 12], [2, 15], [8, 7], [14, 15]]}}
+      }
+    },
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 1, "frame": 0, "x": 11,
+        "legend": {
+          "K": "#321d3d", "B": "#922452", "P": "#c63761", "R": "#ef4a70",
+          "r": "#ff7990", "a": "#ffac98", "w": "#fff8d2"
+        },
+        "rows": [
+          ".........KKKKKKKKK.........",
+          "......KKKraaaaaaarKKK......",
+          "....KKraaaaarrrrrrrrRKK....",
+          "...KrawwwarrrrrrrrrrrRRK...",
+          "..KrawwwarrrrrrrrrrrrrRPK..",
+          "..KrawarrrrrrrrrrrrrrrRPK..",
+          ".KrarrrrrrrrrrrrrrrrrrRRPK.",
+          ".KRrwarrrrrrrrrrrrrrrrrRPK.",
+          "KPrraarrrrrrrrrrrrrrrrrRaPK",
+          "KPRrrrrrrrrrrrrrrrrrrrrRaPK",
+          "KPRrrrrrrrrrrrrrrrrrrrrRaPK",
+          "KPRrrrrrrrrrrrrrrrrrrrRRrPK",
+          "KPRRrrrrrrrrrrrrrrrrrRRrPBK",
+          ".KBPRRRrrrrrrrrrrrrRRRrrBK.",
+          ".KBPPrrRRRrrrRRRRrrrPPPPBK.",
+          "..KKBPPPPPPPPPPPPPPPPPBKK..",
+          "....KKKBBBBBBBBBBBBBKKK....",
+          ".......KKKKKKKKKKKKK......."
+        ]
+      },
+      "repeat": {
+        "count": 16, "step": {"frame": 1},
+        "motion": {"y": {"keys": [[3, 25], [8, 11], [13, 25]], "gravity": [3, 8, 13]}}
+      }
+    },
+    {
+      "name": "doc_fx",
+      "arguments": {
+        "layer": 1, "frame": 1, "op": "rotsprite", "pivot_y": 42, "squash": -0.1
+      },
+      "repeat": {"count": 2, "step": {"frame": 14}}
+    },
+    {
+      "name": "doc_fx",
+      "arguments": {
+        "layer": 1, "frame": 2, "op": "rotsprite", "pivot_y": 42, "squash": -0.22
+      },
+      "repeat": {"count": 2, "step": {"frame": 12}}
+    },
+    {
+      "name": "doc_fx",
+      "arguments": {
+        "layer": 1, "frame": 3, "op": "rotsprite", "pivot_y": 42, "squash": 0.06
+      },
+      "repeat": {"count": 2, "step": {"frame": 10}}
+    },
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 2, "frame": 0, "x": 17,
+        "legend": {"K": "#321d3d", "B": "#922452", "R": "#ef4a70", "a": "#ffac98", "w": "#fff8d2"},
+        "rows": [
+          "...KKK......KKK...",
+          "...KwK......KwK...",
+          "...KKK......KKK...",
+          "...KBK......KBK...",
+          "RRRR...KKKK...RRRR",
+          "aaa....KaaK....aaa",
+          "........KK........"
+        ]
+      },
+      "repeat": {
+        "count": 16, "step": {"frame": 1},
+        "motion": {"y": {"keys": [[0, 31], [2, 33], [3, 30], [8, 16], [13, 30], [14, 33]], "gravity": [3, 8, 13]}}
+      }
+    },
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 2, "frame": 2, "x": 17, "y": 33, "replace": true,
+        "legend": {"K": "#321d3d", "R": "#ef4a70", "a": "#ffac98"},
+        "rows": [
+          "..................",
+          "..................",
+          "...KKK......KKK...",
+          "..K...K....K...K..",
+          "RRRR...K..K...RRRR",
+          "aaa.....KK.....aaa",
+          ".................."
+        ]
+      },
+      "repeat": {"count": 2, "step": {"frame": 12}}
+    },
+    {
+      "name": "doc_paint_grid",
+      "arguments": {
+        "layer": 3, "frame": 0, "frame_to": 15, "x": 15, "y": 17,
+        "legend": {"K": "#321d3d", "F": "#176054", "G": "#52be62", "L": "#ceee70"},
+        "rows": [
+          ".............KKKKK.",
+          "..........KKKLLLGK.",
+          "KKKKKK...KLLLGGGGK.",
+          "KLLLGGKK.KLGGGGGFK.",
+          "KFGGLGGKKLGGGGFFK..",
+          ".KFFGGGFKGFGFFKK...",
+          "..KKFFFFKGFKKK.....",
+          "....KKKKKGFK.......",
+          "........KGFK.......",
+          "........KFKK.......",
+          ".........KK........"
+        ]
+      }
+    },
+    {
+      "name": "doc_fx",
+      "arguments": {"layer": 3, "frame": 0, "op": "rotsprite", "pivot_x": 24, "pivot_y": 27},
+      "repeat": {
+        "count": 16, "step": {"frame": 1},
+        "motion": {
+          "dy": {"keys": [[0, 0], [2, 4], [3, -1], [8, -14], [13, -1], [14, 4]], "gravity": [3, 8, 13]},
+          "angle_deg": {"keys": [[2, 16], [4, -19], [10, 14], [13, -8]], "spring": {"stiffness": 0.35, "damping": 0.42}}
+        }
+      }
+    }
+  ]
+}

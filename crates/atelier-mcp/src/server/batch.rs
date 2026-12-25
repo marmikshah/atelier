@@ -12,6 +12,7 @@ use super::{
 
 const MAX_EDITS: usize = 256;
 const MAX_EXPANDED_ARG_BYTES: usize = 8 * 1024 * 1024;
+const RESERVED_ARGUMENTS: [&str; 3] = ["doc_id", "set_doc", "expected_revision"];
 
 fn failed(index: usize, iteration: u16, error: String) -> CallToolResult {
     CallToolResult::structured_error(json!({
@@ -50,6 +51,54 @@ impl super::params::PassInspection {
 }
 
 impl Edit {
+    // Sample once per track. The normal repeat and journal paths then see
+    // only concrete values, so exported recipes need no motion support.
+    #[cfg(feature = "motion")]
+    fn expand_motion(&mut self, bytes: &mut usize) -> Result<(), String> {
+        let Some(repeat) = &mut self.repeat else {
+            return Ok(());
+        };
+        for (field, track) in std::mem::take(&mut repeat.motion) {
+            if RESERVED_ARGUMENTS.contains(&field.as_str()) {
+                return Err(format!("'{field}' is not allowed inside an edit"));
+            }
+            if repeat.step.contains_key(&field)
+                || repeat.values.contains_key(&field)
+                || repeat.curves.contains_key(&field)
+            {
+                return Err(format!(
+                    "repeat.motion['{field}'] cannot also use step, values or curves"
+                ));
+            }
+            if self.arguments.get(&field).is_some_and(|v| !v.is_i64()) {
+                return Err(format!(
+                    "repeat.motion requires an integer argument '{field}'"
+                ));
+            }
+            let samples = atelier_core::keyframes::sample(
+                repeat.count,
+                &track.keys,
+                track.gravity,
+                track.spring,
+            )
+            .map_err(|e| format!("repeat.motion['{field}']: {e}"))?;
+            // Bound the generated values and repeated field name, even when
+            // the caller supplied no base argument for this track.
+            let key_len = serde_json::to_vec(&field).expect("JSON string").len();
+            let value_len = serde_json::to_vec(&samples).expect("integer samples").len();
+            *bytes = bytes
+                .saturating_add((key_len + 1).saturating_mul(samples.len()))
+                .saturating_add(value_len);
+            if *bytes > MAX_EXPANDED_ARG_BYTES {
+                return Err("expanded edit arguments exceed 8 MiB".into());
+            }
+            repeat
+                .values
+                .insert(field, samples.into_iter().map(Value::from).collect());
+        }
+        Ok(())
+    }
+
     fn arguments_at(&self, iteration: u16) -> Result<Map<String, Value>, String> {
         let mut args = self.arguments.clone();
         if let Some(repeat) = &self.repeat {
@@ -158,10 +207,16 @@ impl Atelier {
                 Ok(_) => return failed(index, 0, format!("'{}' is not a recipe edit", op.name)),
                 Err(error) => return failed(index, 0, error),
             };
-            for field in ["doc_id", "set_doc", "expected_revision"] {
+            for field in RESERVED_ARGUMENTS {
                 if op.arguments.contains_key(field) {
                     return failed(index, 0, format!("'{field}' is not allowed inside an edit"));
                 }
+            }
+            #[cfg(feature = "motion")]
+            let mut op = op;
+            #[cfg(feature = "motion")]
+            if let Err(error) = op.expand_motion(&mut bytes) {
+                return failed(index, 0, error);
             }
             for iteration in 0..count {
                 let args = match op.arguments_at(iteration) {

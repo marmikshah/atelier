@@ -47,11 +47,27 @@ pub const FONT: Skill = Skill {
     body: include_str!("../skills/font.md"),
 };
 
-/// Every shipped skill.
-pub const ALL: &[&Skill] = &[&SPRITE, &SCENE, &REVIEW, &FONT];
+#[cfg(feature = "motion")]
+pub const MOTION: Skill = Skill {
+    name: "atelier-motion",
+    short: "motion",
+    title: "Atelier Motion Workflow",
+    description: "Animate pixel art with 2D keyframe interpolation in Atelier. Use `repeat.motion` in `doc_apply` to fill the frames between poses, optionally adding gravity or spring motion.",
+    body: include_str!("../skills/motion.md"),
+};
+
+/// Every skill bundled in this build.
+pub const ALL: &[&Skill] = &[
+    &SPRITE,
+    &SCENE,
+    &REVIEW,
+    &FONT,
+    #[cfg(feature = "motion")]
+    &MOTION,
+];
 
 impl Skill {
-    /// Resolve a short selector (`sprite`/`scene`/`review`/`font`) to a skill.
+    /// Resolve a short selector (e.g. `sprite`) to a skill.
     pub fn by_short(short: &str) -> Option<&'static Skill> {
         ALL.iter().copied().find(|s| s.short == short)
     }

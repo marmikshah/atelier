@@ -255,6 +255,10 @@ impl Asset {
         let mut hash = blake3::Hasher::new();
         // Bump the cache revision for rendering changes between package releases.
         hash.update(concat!("atelier-render-v2/", env!("CARGO_PKG_VERSION")).as_bytes());
+        // A standard build must still reject a source pass using repeat.motion.
+        if atelier_mcp::MOTION_ENABLED {
+            hash.update(b"/motion-v1");
+        }
         hash.update(&serde_json::to_vec(self).map_err(|e| e.to_string())?);
         if let Some(map) = palette {
             hash.update(b"palette-v1");

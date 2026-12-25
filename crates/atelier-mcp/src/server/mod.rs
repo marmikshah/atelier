@@ -596,6 +596,17 @@ impl Atelier {
         if t.name == "doc_font" || t.name == "doc_frame" {
             compact_metadata_schema(&mut schema);
         }
+        // Preserve both discovery budgets with the extra typed tracks.
+        // Describe pass and export options once instead of per property.
+        #[cfg(feature = "motion")]
+        if matches!(t.name.as_ref(), "doc_apply" | "doc_export") {
+            compact_metadata_schema(&mut schema);
+            t.description = Some(if t.name == "doc_apply" {
+                "Apply up to 256 edits atomically. Start with doc_new or supply doc_id. Use dry_run to discard, preview for a sheet, inspect for checks. repeat.motion uses [iteration,absolute value] keys, optional gravity [launch,apex,landing] and spring lag."
+            } else {
+                "Export PNG sheet with meta sidecar (RGBA default, rgb needs opacity), GIF/APNG anim (optional tag), layered .aseprite or TrueType pixel font. Sheet/anim scale 1–16, default 4."
+            }.into());
+        }
         if let Ok(tool) = t.name.parse::<ToolName>()
             && supports_expected_revision(tool)
             && let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut)

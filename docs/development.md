@@ -68,6 +68,8 @@ cargo doc --locked --no-deps --open
 
 The standard CLI includes the full [Atelier-VL workflow](atelier-vl.md). Run `cargo build --locked -p atelier --no-default-features` for the editor without the research-only decompiler, scoring and corruption commands. A-DSL encoding, decoding and replay remain available. Rust library users opt into `atelier-studio/research` explicitly.
 
+For [keyframe animation](running.md#animate-from-keyframes), add `--features motion` to either build. Run `cargo test --locked --workspace --features motion` to include the sampler, editing pass and agent guide tests.
+
 ## Test game assets
 
 The [asset workflows](assets.md) run against the built CLI in temporary projects. Run `cargo test --locked -p atelier --test assets`. Add `--no-default-features` to cover the smaller editor build. The integration tests include a watch process, failed builds, atlas pages and importing into a fresh library.
