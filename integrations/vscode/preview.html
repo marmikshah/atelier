@@ -52,9 +52,14 @@
       nav label { margin-left: auto; }
       main { height: clamp(160px,calc(100vh - 330px),70vh); }
     }
+    #live { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    #live strong { color: var(--vscode-testing-iconPassed,#6eddb3); }
+    #liveName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #revision { flex-shrink: 0; color: var(--vscode-descriptionForeground,#b0b1bf); }
   </style>
 </head>
 <body>
+  <div id="live" hidden><strong>● Live</strong><span id="liveName"></span><span id="revision"></span></div>
   <header>
     <label class="picker" id="spritePicker" hidden>Sprite <select id="sprite"></select></label>
     <label class="picker">Clip <select id="clip" disabled><option>All frames</option></select></label>
@@ -209,7 +214,14 @@
     })
     window.addEventListener('message', async ({data}) => {
       const key = ++request
-      stop()
+      if (data.waiting) {
+        find('live').hidden = false
+        failure.hidden = true
+        find('liveName').textContent = 'Waiting for a new document…'
+        find('status').textContent = 'Create artwork in the same Atelier library to see it here.'
+        return
+      }
+      if (!data.live) stop()
       try {
         if (data.error) throw new Error(data.error)
         const pages = await Promise.all(data.pages.map(async encoded => {
@@ -219,6 +231,8 @@
           return image
         }))
         if (key !== request) return
+        const resume = data.live && timer !== undefined
+        const previousStep = step, previousClip = clip.value
         stop()
         atlas = {sprite: data.sprite, sprites: data.sprites, pages}
         failure.hidden = true
@@ -230,6 +244,17 @@
           if (Object.hasOwn(atlas.sprites, previous)) sprites.value = previous
         }
         selectSprite()
+        if (data.live) {
+          find('live').hidden = false
+          find('liveName').textContent = data.live.name
+          find('revision').textContent = 'Revision ' + data.live.revision
+          if (sprite.tags.some(tag => tag.name === previousClip)) {
+            clip.value = previousClip
+            select()
+          }
+          jump(Math.min(previousStep, order.length - 1))
+          if (resume && order.length > 1 && !document.hidden) play()
+        }
       } catch (e) {
         if (key !== request) return
         failure.hidden = false

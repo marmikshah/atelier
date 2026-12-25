@@ -2,7 +2,7 @@
   "name": "atelier-preview",
   "displayName": "Atelier Sprite Preview",
   "description": "Play Atelier sprite atlases and preview unsaved A-DSL, recipes and JSON editing passes.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "icon": "icon.png",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/marmikshah/atelier.git", "directory": "integrations/vscode" },
@@ -11,7 +11,7 @@
   "publisher": "atelier-local",
   "engines": { "vscode": "^1.95.0" },
   "main": "./extension.js",
-  "files": ["LICENSE", "icon.png", "extension.js", "render.js", "atlas.js", "preview.html", "language-configuration.json", "syntaxes/"],
+  "files": ["LICENSE", "icon.png", "extension.js", "render.js", "live.js", "atlas.js", "preview.html", "language-configuration.json", "syntaxes/"],
   "devDependencies": { "@vscode/vsce": "4.1.1" },
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -21,7 +21,7 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Syntax highlighting stays available. Preview requires a trusted workspace.",
-      "restrictedConfigurations": ["atelier.executable", "atelier.dockerImage"]
+      "restrictedConfigurations": ["atelier.executable", "atelier.dockerImage", "atelier.home", "atelier.dockerVolume"]
     }
   },
   "contributes": {
@@ -37,6 +37,9 @@
       "command": "atelier.preview", "title": "Atelier: Open Preview",
       "icon": "$(play-circle)",
       "enablement": "isWorkspaceTrusted && (editorLangId == adsl || resourceExtname == .recipe || resourceExtname == .json || editorLangId == json)"
+    }, {
+      "command": "atelier.follow", "title": "Atelier: Follow Live Document",
+      "enablement": "isWorkspaceTrusted"
     }],
     "menus": {
       "editor/title": [{
@@ -50,6 +53,14 @@
     "configuration": {
       "title": "Atelier",
       "properties": {
+        "atelier.home": {
+          "type": "string", "default": "", "scope": "machine",
+          "description": "Absolute path to the library to follow with the local binary. Leave empty for Atelier's normal store selection."
+        },
+        "atelier.dockerVolume": {
+          "type": "string", "default": "", "scope": "machine",
+          "description": "Existing local Docker volume holding the agent's Atelier library, used only by Follow Live Document."
+        },
         "atelier.executable": {
           "type": "string", "default": "atelier", "scope": "machine",
           "description": "Absolute path to the Atelier binary, or atelier on PATH. Used when Docker Image is empty."

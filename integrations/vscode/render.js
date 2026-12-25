@@ -6,14 +6,25 @@ const { tmpdir } = require('node:os')
 const path = require('node:path')
 const { loadAtlas } = require('./atlas')
 
-function dockerArgs(dir, image) {
+function validateRunner(executable, dockerImage) {
+  if (dockerImage !== '') {
+    if (typeof dockerImage !== 'string' || !/^[a-zA-Z0-9][\w./:@-]*$/.test(dockerImage) || dockerImage.includes('://')) {
+      throw new Error('Set atelier.dockerImage to a local image name such as ghcr.io/marmikshah/atelier:latest.')
+    }
+  } else if (typeof executable !== 'string' || (executable !== 'atelier' && !path.isAbsolute(executable))) {
+    throw new Error('Set atelier.executable to an absolute path or use atelier on PATH.')
+  }
+}
+
+function dockerArgs(dir, image, volume) {
   // Docker parses --mount as CSV. Quote the source field even for paths with commas.
   const mount = 'type=bind,"source=' + dir.replaceAll('"', '""') + '",target=/preview'
   const args = ['run', '--rm', '--init', '--pull=never', '--network=none',
-    '--mount', mount, '--workdir', '/preview', '--env', 'ATELIER_HOME=/tmp/atelier',
+    '--mount', mount, '--workdir', '/preview', '--env', volume ? 'ATELIER_HOME=/data' : 'ATELIER_HOME=/tmp/atelier',
     '--env', 'ATELIER_LOG=off']
   // The image's default UID cannot write to a private host temp directory.
-  if (process.getuid) args.push('--user', process.getuid() + ':' + process.getgid())
+  if (volume) args.push('-i', '--mount', 'type=volume,source=' + volume + ',target=/data')
+  else if (process.getuid) args.push('--user', process.getuid() + ':' + process.getgid())
   return [...args, image]
 }
 
@@ -42,13 +53,7 @@ async function render({ executable, dockerImage = '', source, recipe, frame, jso
       source = JSON.stringify(data)
     }
   }
-  if (dockerImage !== '') {
-    if (typeof dockerImage !== 'string' || !/^[a-zA-Z0-9][\w./:@-]*$/.test(dockerImage) || dockerImage.includes('://')) {
-      throw new Error('Set atelier.dockerImage to a local image name such as ghcr.io/marmikshah/atelier:latest.')
-    }
-  } else if (typeof executable !== 'string' || (executable !== 'atelier' && !path.isAbsolute(executable))) {
-    throw new Error('Set atelier.executable to an absolute path or use atelier on PATH.')
-  }
+  validateRunner(executable, dockerImage)
   const dir = await mkdtemp(path.join(tmpdir(), 'atelier-preview-'))
   try {
     // Both launchers work inside the same temporary folder, at different absolute paths.
@@ -148,4 +153,4 @@ function scheduler(work, success, failure, delay = 180) {
     dispose() { disposed = true; cancel() }
   }
 }
-module.exports = { render, scheduler }
+module.exports = { render, scheduler, validateRunner, dockerArgs }
