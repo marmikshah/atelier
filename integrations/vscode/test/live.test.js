@@ -20,16 +20,17 @@ test('live sessions require an explicit Docker volume or a valid local runner', 
 
 test('a native live session ignores the parent HTTP transport setting', async () => {
   const home = await fs.mkdtemp(path.join(tmpdir(), 'live transport '))
-  const previous = process.env.ATELIER_HTTP
+  const key = process.platform === 'win32' ? 'Atelier_Http' : 'ATELIER_HTTP'
+  const previous = process.env[key]
   let library
   try {
-    process.env.ATELIER_HTTP = 'invalid-address'
+    process.env[key] = 'invalid-address'
     library = await openLibrary({ executable, home })
     assert.deepEqual(await library.list(), [])
-    assert.equal(process.env.ATELIER_HTTP, 'invalid-address')
+    assert.equal(process.env[key], 'invalid-address')
   } finally {
-    if (previous === undefined) delete process.env.ATELIER_HTTP
-    else process.env.ATELIER_HTTP = previous
+    if (previous === undefined) delete process.env[key]
+    else process.env[key] = previous
     await library?.close()
     await fs.rm(home, { recursive: true, force: true })
   }
