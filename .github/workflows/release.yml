@@ -130,7 +130,7 @@ jobs:
           tools/check-version.sh "$VERSION"
           [ "$TAG" = "v$VERSION" ] || fail "tag $TAG does not name version $VERSION"
           tools/release-vacancy.sh "$GITHUB_REPOSITORY" "$TAG"
-      - name: Collect the binaries
+      - name: Collect the binaries and the CI-tested VS Code extension
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: atelier-*
@@ -145,8 +145,9 @@ jobs:
             || { echo "::error::expected four POSIX binary archives" >&2; ls -l "$DIST" >&2; exit 1; }
           [ -f "$DIST/atelier-x86_64-pc-windows-msvc.zip" ] \
             || { echo "::error::expected Windows x86_64 zip archive" >&2; ls -l "$DIST" >&2; exit 1; }
+          python3 tools/check_vsix.py "$DIST/atelier-preview.vsix"
           cp install.sh install.ps1 "$DIST/"
-          (cd "$DIST" && sha256sum atelier-*.tar.gz atelier-*.zip install.sh install.ps1 > SHA256SUMS)
+          (cd "$DIST" && sha256sum atelier-*.tar.gz atelier-*.zip atelier-preview.vsix install.sh install.ps1 > SHA256SUMS)
           cat "$DIST/SHA256SUMS"
       - name: Test the packaged Linux CLI and every gallery recipe
         run: |
@@ -230,7 +231,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Download and verify the installers and all five archives
+      - name: Download and verify the installers, VSIX and all five archives
         env:
           TAG: ${{ needs.preflight.outputs.tag }}
           CHECKSUMS: ${{ needs.prepare.outputs.checksums }}

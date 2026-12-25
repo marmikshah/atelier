@@ -159,6 +159,7 @@ def publish(directory, env):
             f"[Quick start](https://github.com/{repo}/blob/{tag}/docs/getting-started.md)\n\n"
             f"Install on macOS or Linux\n\n```sh\ncurl -fsSL https://github.com/{repo}/releases/download/{tag}/install.sh | ATELIER_VERSION={tag} sh\n```\n\n"
             f"Install on Windows x64 in PowerShell\n\n```powershell\n$env:ATELIER_VERSION = '{tag}'\nirm https://github.com/{repo}/releases/download/{tag}/install.ps1 | iex\n```\n\n"
+            f"Install [Atelier Sprite Preview for VS Code](https://github.com/{repo}/releases/download/{tag}/atelier-preview.vsix) with **Extensions: Install from VSIX…**.\n\n"
             "Try an offline animation in an empty folder\n\n```sh\natelier demo torch --palette blue-fire\n```\n\n"
             f"Commit `{commit}`\n\nImage `{image}:{version}` at `{expected}`\n"
         )

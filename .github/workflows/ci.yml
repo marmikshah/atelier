@@ -59,7 +59,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         env:
           ATELIER_BIN: ${{ github.workspace }}/target/release/atelier
-        run: node --test integrations/vscode/test/preview.test.js
+        run: node --test integrations/vscode/test/*.test.js
 
   windows:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
@@ -107,6 +107,26 @@ jobs:
           "$RUNNER_TEMP/atelier-lint/bin/ruff" format --check tools
       - name: GitHub Actions workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: integrations/vscode/package-lock.json
+      - name: Package and verify the VS Code extension
+        run: |
+          set -euo pipefail
+          npm --prefix integrations/vscode ci --ignore-scripts
+          SOURCE_DATE_EPOCH=$(git show -s --format=%ct)
+          export SOURCE_DATE_EPOCH
+          npm --prefix integrations/vscode run package -- \
+            --baseImagesUrl "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/integrations/vscode/"
+          python3 tools/check_vsix.py integrations/vscode/atelier-preview.vsix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: atelier-preview
+          path: integrations/vscode/atelier-preview.vsix
+          if-no-files-found: error
+          overwrite: true
 
   site:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false

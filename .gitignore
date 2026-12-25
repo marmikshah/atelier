@@ -30,3 +30,7 @@ __pycache__/
 
 # Generated outputs for the game asset example.
 /docs/examples/generated/
+
+# Build tools and local installer for the optional VS Code extension.
+/integrations/vscode/node_modules/
+/integrations/vscode/*.vsix
