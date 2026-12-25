@@ -2,7 +2,7 @@
   "name": "atelier-preview",
   "displayName": "Atelier Sprite Preview",
   "description": "Play Atelier sprite atlases and preview unsaved A-DSL, recipes and JSON editing passes.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "icon": "icon.png",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/marmikshah/atelier.git", "directory": "integrations/vscode" },
@@ -11,7 +11,7 @@
   "publisher": "atelier-local",
   "engines": { "vscode": "^1.95.0" },
   "main": "./extension.js",
-  "files": ["LICENSE", "icon.png", "extension.js", "render.js", "live.js", "atlas.js", "preview.html", "language-configuration.json", "syntaxes/"],
+  "files": ["LICENSE", "icon.png", "extension.js", "render.js", "live.js", "comparison.js", "atlas.js", "preview.html", "language-configuration.json", "syntaxes/"],
   "devDependencies": { "@vscode/vsce": "4.1.1" },
   "scripts": {
     "test": "node --test test/*.test.js",

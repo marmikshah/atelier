@@ -44,6 +44,16 @@ Open the source and run **Atelier: Open Preview**. A-DSL, recipe and `*.atelier.
 - Set **Speed** to 0.25× for fine movement. Use **Fit** or a fixed zoom, change the background for contrast or enable **Onion skin** to see neighbouring poses. Events on the current frame appear below the controls.
 - Edit a colour in the buffer. A valid render starts at the first frame. A failed edit keeps the last valid sprite visible. Click a diagnostic with a line number to jump to the source. Closing the document or preview cancels its render.
 
+## Compare two animations
+
+![Two versions of a robot turning a flywheel play together. Pixel diff highlights changes to the robot’s arm and wheel in pink.](comparison.gif)
+
+Click **Compare** to pin the current render on the left. Edit the source, let an agent update the live document or choose another sprite on the right. **Pin current** replaces the reference. **Load file…** takes a snapshot from another source file or atlas. Use the reference menus to choose a different sprite or clip. Click **Compare** again to release the reference.
+
+Both clips start together. Playback, the scrubber and the arrow keys visit every frame change in either clip, including reverse and ping-pong steps. The shorter clip holds its last pose until both restart together.
+
+Enable **Pixel diff** to highlight changed pixels in pink and see the count for the current step. The comparison restores trimmed frame offsets and aligns both canvases at the top left, padding missing space with transparency. It counts colour or opacity changes, ignoring hidden colours in fully transparent pixels. Zoom and the canvas background have no effect on the result.
+
 ## Development
 
 From the repository root, run `cargo build --locked -p atelier` and `node --test integrations/vscode/test/*.test.js`. Open **integrations/vscode** as a folder in VS Code and press F5. The development host opens the example folder. Set the absolute executable path and try `coin.adsl` and `spark.json`.
