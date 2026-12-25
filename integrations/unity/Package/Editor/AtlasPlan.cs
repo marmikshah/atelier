@@ -20,7 +20,8 @@ namespace Atelier.Import
         {
             public string Name;
             public int Page, Width, Height, SourceWidth, SourceHeight;
-            public int Left, Bottom, DestinationX, DestinationY, Milliseconds;
+            public int Left, Bottom, DestinationX, DestinationY;
+            public long Milliseconds;
         }
 
         public sealed class Clip
@@ -38,12 +39,17 @@ namespace Atelier.Import
             if (!ok) throw new InvalidDataException("Invalid Atelier " + field);
         }
 
-        static int Number(JToken token, string field, int min = 0, int max = 8192)
+        static long Integer(JToken token, string field, long min, long max)
         {
             Require(token?.Type == JTokenType.Integer, field);
             long n = (long)token;
             Require(n >= min && n <= max, field);
-            return (int)n;
+            return n;
+        }
+
+        static int Number(JToken token, string field, int min = 0, int max = 8192)
+        {
+            return (int)Integer(token, field, min, max);
         }
 
         static int[] Vector(JToken token, string field, int size)
@@ -96,7 +102,7 @@ namespace Atelier.Import
                         SourceWidth = size[0], SourceHeight = size[1], Width = r[2], Height = r[3],
                         Left = r[0], Bottom = page.Height - r[1] - r[3],
                         DestinationX = offset[0], DestinationY = size[1] - offset[1] - r[3],
-                        Milliseconds = Number(item["duration_ms"], "duration", 1, int.MaxValue)
+                        Milliseconds = Integer(item["duration_ms"], "duration", 1, uint.MaxValue)
                     });
                 }
                 int count = plan.Frames.Count - start;

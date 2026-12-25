@@ -113,7 +113,7 @@ animations = [{
 "speed": 1000.0
 }, {
 "frames": [{
-"duration": 100.0,
+"duration": 1.0,
 "texture": SubResource("AtlasTexture_bqgdh")
 }],
 "loop": 1,

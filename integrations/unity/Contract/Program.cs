@@ -22,12 +22,30 @@ Check(Order("finch__rewind").SequenceEqual(new[] { 2, 1, 0 }), "Reverse order");
 Check(Order("finch__hover").SequenceEqual(new[] { 1 }), "Hold order");
 Check(Order("star").SequenceEqual(new[] { 4 }), "Untagged fallback");
 
+Check(plan.Frames[4].Milliseconds == 1, "Minimum atlas hold");
+
 var changed = JObject.Parse(restored.Index);
-changed["sprites"]["finch"]["frames"][0]["page"] = 9;
-try
+void ExpectInvalid(string field)
 {
-    AtlasPlan.Parse(changed.ToString());
-    throw new Exception("Expected rejection of absent page");
+    try
+    {
+        AtlasPlan.Parse(changed.ToString());
+        throw new Exception("Expected rejection of " + field);
+    }
+    catch (InvalidDataException) { }
 }
-catch (InvalidDataException) { }
+var frame = changed["sprites"]["finch"]["frames"][0];
+foreach (long ms in new long[] { 2147483648, uint.MaxValue })
+{
+    frame["duration_ms"] = ms;
+    Check(AtlasPlan.Parse(changed.ToString()).Frames[0].Milliseconds == ms, "Long frame");
+}
+foreach (long ms in new long[] { 0, 4294967296 })
+{
+    frame["duration_ms"] = ms;
+    ExpectInvalid("out-of-range duration");
+}
+frame["duration_ms"] = 100;
+frame["page"] = 9;
+ExpectInvalid("absent page");
 Console.WriteLine("Unity snapshot, placement, timing and clip order passed");

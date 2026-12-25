@@ -201,6 +201,8 @@ impl Writer {
                 .insert(doc.flatten(i))
                 .map_err(|e| format!("{name} frame {i}: {e}"))?;
             let mut value = json!(frame);
+            // Source frames can be instantaneous. Atlas players need a positive hold.
+            value["duration_ms"] = json!(frame.duration_ms.max(1));
             value["page"] = json!(p.page);
             value["rect"] = json!(p.rect);
             value["offset"] = json!(p.offset);

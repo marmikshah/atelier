@@ -71,9 +71,6 @@ namespace Atelier.Tests
         [Test]
         public void OneMillisecondHoldIsNotExtended()
         {
-            var data = JObject.Parse(File.ReadAllText(index));
-            data["sprites"]["star"]["frames"][0]["duration_ms"] = 1;
-            File.WriteAllText(index, data.ToString());
             var clip = AtelierImporter.Import(index).clips.Single(c => c.name == "star");
             Assert.AreEqual(1, Mathf.RoundToInt(clip.length * 1000));
         }

@@ -130,6 +130,8 @@ Padding and extrusion default to zero. The other layout options are opt-in. Plac
 
 ### Draw a packed frame
 
+Atlas frames use a positive `duration_ms` from 1 to 4,294,967,295. Both `pack` and project builds give a zero-duration frame a 1 ms hold in the atlas. The source document keeps its original timing.
+
 The version 1 index maps a name to `source_size`, `frames` and `tags`. Page numbers and frame indices start at zero. Coordinates begin at the top left. Load each page's `file` relative to the JSON index. With the decoded page images in `images`, draw a frame on an HTML canvas like this.
 
 ```js
