@@ -6,7 +6,18 @@ const { tmpdir } = require('node:os')
 const path = require('node:path')
 const { loadAtlas } = require('./atlas')
 
-async function render({ executable, source, recipe, frame, json, fileName }, signal) {
+function dockerArgs(dir, image) {
+  // Docker parses --mount as CSV. Quote the source field even for paths with commas.
+  const mount = 'type=bind,"source=' + dir.replaceAll('"', '""') + '",target=/preview'
+  const args = ['run', '--rm', '--init', '--pull=never', '--network=none',
+    '--mount', mount, '--workdir', '/preview', '--env', 'ATELIER_HOME=/tmp/atelier',
+    '--env', 'ATELIER_LOG=off']
+  // The image's default UID cannot write to a private host temp directory.
+  if (process.getuid) args.push('--user', process.getuid() + ':' + process.getgid())
+  return [...args, image]
+}
+
+async function render({ executable, dockerImage = '', source, recipe, frame, json, fileName }, signal) {
   signal.throwIfAborted()
   if (json) {
     if (Buffer.byteLength(source) > 64 * 1024 * 1024) throw new Error('JSON preview exceeds 64 MiB.')
@@ -31,18 +42,25 @@ async function render({ executable, source, recipe, frame, json, fileName }, sig
       source = JSON.stringify(data)
     }
   }
-  if (typeof executable !== 'string' || (executable !== 'atelier' && !path.isAbsolute(executable))) {
+  if (dockerImage !== '') {
+    if (typeof dockerImage !== 'string' || !/^[a-zA-Z0-9][\w./:@-]*$/.test(dockerImage) || dockerImage.includes('://')) {
+      throw new Error('Set atelier.dockerImage to a local image name such as ghcr.io/marmikshah/atelier:latest.')
+    }
+  } else if (typeof executable !== 'string' || (executable !== 'atelier' && !path.isAbsolute(executable))) {
     throw new Error('Set atelier.executable to an absolute path or use atelier on PATH.')
   }
   const dir = await mkdtemp(path.join(tmpdir(), 'atelier-preview-'))
   try {
-    const file = path.join(dir, json ? 'buffer.json' : recipe ? 'buffer.recipe' : 'buffer.adsl')
-    const png = path.join(dir, 'frame.png')
-    await writeFile(file, source)
+    // Both launchers work inside the same temporary folder, at different absolute paths.
+    const file = json ? 'buffer.json' : recipe ? 'buffer.recipe' : 'buffer.adsl'
+    const png = 'frame.png'
+    await writeFile(path.join(dir, file), source)
     signal.throwIfAborted()
+    const command = dockerImage ? 'docker' : executable
+    const prefix = dockerImage ? dockerArgs(dir, dockerImage) : []
     async function invoke(args) {
       try {
-        const result = await promisify(execFile)(executable, args, {
+        const result = await promisify(execFile)(command, [...prefix, ...args], {
           cwd: dir, windowsHide: true, signal, timeout: 30000, maxBuffer: 4 * 1024 * 1024,
           env: { ...process.env, ATELIER_HOME: path.join(dir, 'library'), ATELIER_LOG: 'off',
             TMPDIR: dir, TEMP: dir, TMP: dir }
@@ -50,8 +68,15 @@ async function render({ executable, source, recipe, frame, json, fileName }, sig
         return result.stdout
       } catch (error) {
         signal.throwIfAborted()
-        if (error.code === 'ENOENT') throw new Error('Atelier CLI missing. Build it and set atelier.executable.')
         if (error.killed) throw new Error('Atelier preview timed out.')
+        if (dockerImage && (typeof error.code === 'string' || error.code >= 125 || !error.stdout)) {
+          if (error.stderr?.includes('No such image')) {
+            throw new Error('Image missing. Run docker pull ' + dockerImage + ' or set atelier.dockerImage to a local image.')
+          }
+          const detail = error.stderr?.trim().slice(0, 500) || 'Check that Docker is running and on PATH.'
+          throw new Error('Cannot run Atelier in Docker. ' + detail)
+        }
+        if (error.code === 'ENOENT') throw new Error('Atelier CLI missing. Set atelier.executable or atelier.dockerImage.')
         if (typeof error.code === 'string') throw new Error('Cannot run atelier.executable. Check the path and permissions.')
         return error.stdout
       }
@@ -91,7 +116,7 @@ async function render({ executable, source, recipe, frame, json, fileName }, sig
       throw Object.assign(new Error(report.error), { line: report.line })
     }
     if (frame === undefined) throw new Error(packError || 'Timeline unavailable. Check the CLI supports atelier pack.')
-    const image = await readFile(png, 'base64')
+    const image = await readFile(path.join(dir, png), 'base64')
     return { image, frame: report.frame, frames: report.frames, duration: report.duration_ms,
       width: report.width, height: report.height }
   } finally {

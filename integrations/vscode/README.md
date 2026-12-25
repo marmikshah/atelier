@@ -14,7 +14,16 @@ An atlas plays without the Atelier CLI. Keep all pages beside the JSON file. **R
 
 ## Preview artwork while editing
 
-For `.adsl`, `.recipe` and JSON editing passes, set **Atelier › Executable** in user settings to the absolute path of your local Atelier binary. The default is `atelier` on PATH. A pass must create its own document with `doc_new`. Preview uses an isolated temporary library, including for dry runs. It leaves the source and your library untouched.
+For `.adsl`, `.recipe` and JSON editing passes, choose how VS Code runs Atelier in **User Settings**.
+
+| Run with | How to configure |
+| --- | --- |
+| Local binary (default) | Put `atelier` on PATH or set **Atelier › Executable** (`atelier.executable`) to its absolute path. |
+| Local Docker image | Run `docker pull ghcr.io/marmikshah/atelier:latest` once. Set **Atelier › Docker Image** (`atelier.dockerImage`) to `ghcr.io/marmikshah/atelier:latest` or another local Atelier image. Clear it to switch back to the binary. |
+
+Docker mode needs `docker` on PATH and a local engine that can mount the extension host’s temporary directory. Enter an image name, leaving out any `docker run` command or MCP server URL. Each invocation starts a disposable container with networking disabled and mounts only the temporary preview folder. The extension never pulls images automatically.
+
+A JSON pass must create its own document with `doc_new`. Preview uses an isolated temporary library, including for dry runs. It leaves the source and your library untouched.
 
 Open the source and run **Atelier: Open Preview**. A-DSL, recipe and `*.atelier.json` files also have a play icon in the editor title bar. Use strict JSON for passes and atlases.
 
@@ -25,6 +34,8 @@ Open the source and run **Atelier: Open Preview**. A-DSL, recipe and `*.atelier.
 ## Development
 
 From the repository root, run `cargo build --locked -p atelier` and `node --test integrations/vscode/test/preview.test.js`. Open **integrations/vscode** as a folder in VS Code and press F5. The development host opens the example folder. Set the absolute executable path and try `coin.adsl` and `spark.json`.
+
+Set `ATELIER_DOCKER_IMAGE` to a local image built from the same Atelier version to run the optional Docker comparison test.
 
 To build a local installer, run `npx @vscode/vsce package --no-dependencies --out ../../target/atelier-preview.vsix` from `integrations/vscode`. Installing this VSIX updates the existing `atelier-local.atelier-preview` extension.
 

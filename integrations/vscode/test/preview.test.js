@@ -8,6 +8,7 @@ const { scheduler, render } = require('../render')
 
 const root = path.resolve(__dirname, '../../..')
 const binary = process.env.ATELIER_BIN || path.join(root, 'target/debug/atelier' + (process.platform === 'win32' ? '.exe' : ''))
+const dockerImage = process.env.ATELIER_DOCKER_IMAGE
 const birds = path.join(root, 'integrations/fixtures/birds.json')
 
 test('packages the Atelier mark with the existing preview extension', async () => {
@@ -100,12 +101,34 @@ test('previews an untitled dry run in the temporary library', async () => {
   assert.equal(sprite.frames.length, 4)
 })
 
+test('accepts only an image reference for Docker and keeps the binary as default', async () => {
+  const settings = require('../package.json').contributes.configuration.properties
+  assert.equal(settings['atelier.dockerImage'].scope, 'machine')
+  assert.equal(settings['atelier.dockerImage'].default, '')
+  for (const value of ['--privileged', 'docker run atelier', 'http://localhost:8765/mcp', 123]) {
+    await assert.rejects(render({ source: '', dockerImage: value }, new AbortController().signal), /atelier.dockerImage/)
+  }
+  await assert.rejects(render({ source: '', executable: 'docker run atelier', dockerImage: '' },
+    new AbortController().signal), /atelier.executable/)
+})
+
+test('Docker and binary previews agree on frames, pixels and source diagnostics', { skip: !dockerImage }, async () => {
+  const run = options => render(options, new AbortController().signal)
+  const source = await fs.readFile(path.join(root, 'docs/examples/coin.adsl'), 'utf8')
+  const pass = await fs.readFile(path.join(root, 'docs/examples/spark.json'), 'utf8')
+  const recipe = await fs.readFile(path.join(root, 'tools/tests/fixtures/showcase/replays/fixture/tiny.recipe'), 'utf8')
+  for (const input of [{ source }, { source: pass, json: true }, { source: recipe, recipe: true, frame: 1 }]) {
+    assert.deepEqual(await run({ ...input, dockerImage }), await run({ ...input, executable: binary }))
+  }
+  await assert.rejects(run({ source: source + '\nunknown_op\n', dockerImage }), e => e.line === 11)
+})
+
 test('previews unsaved atlas metadata and all sibling pages without the CLI', async () => {
   const index = JSON.parse(await fs.readFile(birds, 'utf8'))
   index.sprites.finch.frames[1].duration_ms = 137
   index.sprites.finch.frames[1].game = { events: ['flap'] }
   const source = JSON.stringify(index)
-  const data = await previewJson(source, { fileName: birds })
+  const data = await previewJson(source, { fileName: birds, dockerImage: 'unused even if invalid' })
   assert.deepEqual(data.sprites, index.sprites)
   assert.deepEqual(data.pages, await Promise.all(index.pages.map(page =>
     fs.readFile(path.join(path.dirname(birds), page.file), 'base64'))))

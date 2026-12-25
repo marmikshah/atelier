@@ -2,7 +2,7 @@
   "name": "atelier-preview",
   "displayName": "Atelier Sprite Preview",
   "description": "Play Atelier sprite atlases and preview unsaved A-DSL, recipes and JSON editing passes.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "icon": "icon.png",
   "license": "MIT",
   "repository": { "type": "git", "url": "https://github.com/marmikshah/atelier.git", "directory": "integrations/vscode" },
@@ -17,7 +17,7 @@
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "Syntax highlighting stays available. Preview requires a trusted workspace.",
-      "restrictedConfigurations": ["atelier.executable"]
+      "restrictedConfigurations": ["atelier.executable", "atelier.dockerImage"]
     }
   },
   "contributes": {
@@ -48,7 +48,11 @@
       "properties": {
         "atelier.executable": {
           "type": "string", "default": "atelier", "scope": "machine",
-          "description": "Absolute path to the Atelier executable, or atelier on PATH."
+          "description": "Absolute path to the Atelier binary, or atelier on PATH. Used when Docker Image is empty."
+        },
+        "atelier.dockerImage": {
+          "type": "string", "default": "", "scope": "machine",
+          "description": "Local Docker image for source previews, for example ghcr.io/marmikshah/atelier:latest. Pull it first. Leave empty to use the Atelier binary."
         }
       }
     }

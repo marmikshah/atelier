@@ -21,8 +21,9 @@ function activate(context) {
     panels.set(key, panel)
     function refresh() {
       if (!vscode.workspace.isTrusted || doc.isClosed) return
+      const config = vscode.workspace.getConfiguration('atelier', doc.uri)
       queue.update({
-        executable: vscode.workspace.getConfiguration('atelier', doc.uri).get('executable'),
+        executable: config.get('executable'), dockerImage: config.get('dockerImage'),
         source: doc.getText(), recipe, json,
         fileName: doc.uri.scheme === 'file' ? doc.uri.fsPath : undefined
       })
@@ -41,7 +42,7 @@ function activate(context) {
         if (event.document === doc) refresh()
       }),
       vscode.workspace.onDidChangeConfiguration(event => {
-        if (event.affectsConfiguration('atelier.executable')) refresh()
+        if (event.affectsConfiguration('atelier')) refresh()
       }),
       vscode.workspace.onDidCloseTextDocument(closed => { if (doc === closed) panel.dispose() }),
       panel.webview.onDidReceiveMessage(message => {
