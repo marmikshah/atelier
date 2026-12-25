@@ -1,0 +1,22 @@
+[
+  {
+    "name": "Coin spin",
+    "reference": "coin.aseprite",
+    "candidate": "../../docs/examples/coin.adsl"
+  },
+  {
+    "name": "Finch · timing and clip directions",
+    "reference": "finch.aseprite",
+    "candidate": "../../integrations/fixtures/src/finch.adsl"
+  },
+  {
+    "name": "Spark · repeated grid",
+    "reference": "spark.apng",
+    "candidate": "../../docs/examples/spark.json"
+  },
+  {
+    "name": "Torch · layered animation",
+    "reference": "torch.aseprite",
+    "candidate": "../../showcase/replays/opus-5.5-xhigh/torch.recipe"
+  }
+]

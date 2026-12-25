@@ -101,6 +101,14 @@ def compare(binary, before, after, name):
         )
 
 
+def write_html(destination, payload):
+    html = Path(__file__).with_name("review_art.html").read_text()
+    (destination / "index.html").write_text(
+        html.replace("@@REPORT@@", json.dumps(payload).replace("<", r"\u003c")),
+        encoding="utf-8",
+    )
+
+
 def review(binary, base, head, destination):
     before, after = revision(base), revision(head)
     files = changed(before, after)
@@ -121,12 +129,8 @@ def review(binary, base, head, destination):
     payload = dict(
         before=before[:10], after=after[:10], rows=rows, omitted=len(files) - len(rows)
     )
-    html = Path(__file__).with_name("review_art.html").read_text()
     destination.mkdir(parents=True, exist_ok=False)
-    (destination / "index.html").write_text(
-        html.replace("@@REPORT@@", json.dumps(payload).replace("<", r"\u003c")),
-        encoding="utf-8",
-    )
+    write_html(destination, payload)
     print(f"Reviewed {len(rows)} changed files, {payload['omitted']} omitted")
     return failed
 
