@@ -123,7 +123,9 @@ mod tests {
     fn frame_batch_counts_cels_across_every_layer() {
         let mut document = Document::new("layers", 1, 1);
         for _ in 1..MAX_DOCUMENT_LAYERS {
-            document.add_layer(None, 255, raster::Blend::Normal);
+            document
+                .add_layer(None, 255, raster::Blend::Normal)
+                .unwrap();
         }
         for layer in 0..MAX_DOCUMENT_LAYERS {
             document.fill_cel(layer, 0, [1, 2, 3, 255]).unwrap();

@@ -8,6 +8,24 @@ use atelier_core::document::Rescale;
 
 use super::{RegionOp, RescaleMethod, RescaleOp, Studio};
 
+impl RescaleOp {
+    pub(super) fn mode(self, method: Option<RescaleMethod>) -> Result<Rescale, String> {
+        match (self, method) {
+            (Self::Up, None | Some(RescaleMethod::Nearest)) => Ok(Rescale::UpNearest),
+            (Self::Up, Some(RescaleMethod::Epx)) => Ok(Rescale::UpEpx),
+            (Self::Down, None | Some(RescaleMethod::Majority)) => Ok(Rescale::DownMajority),
+            (Self::Down, Some(RescaleMethod::Nearest)) => Ok(Rescale::DownNearest),
+            (Self::Down, Some(RescaleMethod::Average)) => Ok(Rescale::DownAverage),
+            (Self::Up, Some(other)) => Err(format!(
+                "method '{other}' only scales down; op 'up' takes nearest or epx"
+            )),
+            (Self::Down, Some(other)) => Err(format!(
+                "method '{other}' only scales up; op 'down' takes majority, nearest, or average"
+            )),
+        }
+    }
+}
+
 impl Studio {
     /// Read one pixel — RGBA plus a `#rrggbbaa` value.
     ///
@@ -79,23 +97,7 @@ impl Studio {
         factor: u32,
         method: Option<RescaleMethod>,
     ) -> Result<Value, String> {
-        let mode = match (op, method) {
-            (RescaleOp::Up, None | Some(RescaleMethod::Nearest)) => Rescale::UpNearest,
-            (RescaleOp::Up, Some(RescaleMethod::Epx)) => Rescale::UpEpx,
-            (RescaleOp::Down, None | Some(RescaleMethod::Majority)) => Rescale::DownMajority,
-            (RescaleOp::Down, Some(RescaleMethod::Nearest)) => Rescale::DownNearest,
-            (RescaleOp::Down, Some(RescaleMethod::Average)) => Rescale::DownAverage,
-            (RescaleOp::Up, Some(other)) => {
-                return Err(format!(
-                    "method '{other}' only scales down; op 'up' takes nearest or epx"
-                ));
-            }
-            (RescaleOp::Down, Some(other)) => {
-                return Err(format!(
-                    "method '{other}' only scales up; op 'down' takes majority, nearest, or average"
-                ));
-            }
-        };
+        let mode = op.mode(method)?;
         let (dir, mut doc) = self.open(id)?;
         let (from_w, from_h) = (doc.meta().w, doc.meta().h);
         doc.rescale(mode, factor)?;
@@ -183,6 +185,27 @@ mod tests {
 
     fn dump(studio: &Studio, id: &str) -> image::RgbaImage {
         studio.open(id).unwrap().1.cel_full(0, 0)
+    }
+
+    #[test]
+    fn rescale_methods_and_defaults_match_each_direction() {
+        use RescaleMethod::{Average, Epx, Majority, Nearest};
+        use RescaleOp::{Down, Up};
+
+        for (op, method, expected) in [
+            (Up, None, Some(Rescale::UpNearest)),
+            (Up, Some(Nearest), Some(Rescale::UpNearest)),
+            (Up, Some(Epx), Some(Rescale::UpEpx)),
+            (Up, Some(Majority), None),
+            (Up, Some(Average), None),
+            (Down, None, Some(Rescale::DownMajority)),
+            (Down, Some(Majority), Some(Rescale::DownMajority)),
+            (Down, Some(Nearest), Some(Rescale::DownNearest)),
+            (Down, Some(Average), Some(Rescale::DownAverage)),
+            (Down, Some(Epx), None),
+        ] {
+            assert_eq!(op.mode(method).ok(), expected, "{op} {method:?}");
+        }
     }
 
     #[test]

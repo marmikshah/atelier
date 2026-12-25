@@ -156,7 +156,7 @@ impl Document {
             Some(part.meta.name.clone()),
             255,
             crate::raster::Blend::Normal,
-        );
+        )?;
         for (frame, (index, [x, y])) in placements.into_iter().enumerate() {
             self.set_cel(layer, frame, x, y, part.flatten(index))?;
         }

@@ -312,7 +312,7 @@ impl Studio {
         blend: Blend,
     ) -> Result<Value, String> {
         let (dir, mut doc) = self.open(id)?;
-        let idx = doc.add_layer(name, opacity, blend);
+        let idx = doc.add_layer(name, opacity, blend)?;
         doc.save(&dir)?;
         // Slim ack — echoing the whole structure() grew O(layers×frames) per
         // call; doc_info still serves the full picture on demand.

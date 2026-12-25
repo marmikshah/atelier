@@ -394,6 +394,18 @@ fn ensure_real_directory(path: &Path, label: &str) -> Result<(), String> {
     }
 }
 
+fn check_layer_count(count: usize) -> Result<(), String> {
+    if count == 0 {
+        return Err("document must contain at least one layer".into());
+    }
+    if count > MAX_DOCUMENT_LAYERS {
+        return Err(format!(
+            "document has {count} layers; limit is {MAX_DOCUMENT_LAYERS}"
+        ));
+    }
+    Ok(())
+}
+
 fn check_name_size(kind: &str, name: &str) -> Result<(), String> {
     if name.len() > MAX_DOCUMENT_NAME_BYTES {
         return Err(format!(
@@ -533,15 +545,7 @@ fn validate_meta(meta: &DocMeta) -> Result<(), String> {
             meta.palette.len()
         ));
     }
-    if meta.layers.is_empty() {
-        return Err("document must contain at least one layer".into());
-    }
-    if meta.layers.len() > MAX_DOCUMENT_LAYERS {
-        return Err(format!(
-            "document has {} layers; limit is {MAX_DOCUMENT_LAYERS}",
-            meta.layers.len()
-        ));
-    }
+    check_layer_count(meta.layers.len())?;
     for layer in &meta.layers {
         check_name_size("layer name", &layer.name)?;
     }
@@ -1013,15 +1017,13 @@ impl Document {
     // -- structure ----------------------------------------------------------
 
     /// Append a new layer on top; returns its index.
-    pub fn add_layer(&mut self, name: Option<String>, opacity: u8, blend: raster::Blend) -> usize {
-        let idx = self.meta.layers.len();
-        self.meta.layers.push(LayerMeta {
-            name: name.unwrap_or_else(|| format!("Layer {}", idx + 1)),
-            opacity,
-            visible: true,
-            blend,
-        });
-        idx
+    pub fn add_layer(
+        &mut self,
+        name: Option<String>,
+        opacity: u8,
+        blend: raster::Blend,
+    ) -> Result<usize, String> {
+        self.insert_layer(self.meta.layers.len(), name, opacity, blend)
     }
 
     /// Patch a layer's visibility / opacity / blend (each optional).
@@ -1093,20 +1095,26 @@ impl Document {
         name: Option<String>,
         opacity: u8,
         blend: raster::Blend,
-    ) -> usize {
+    ) -> Result<usize, String> {
+        let layer = LayerMeta {
+            name: name.unwrap_or_else(|| format!("Layer {}", self.meta.layers.len() + 1)),
+            opacity,
+            visible: true,
+            blend,
+        };
+        self.insert_layer_meta(index, layer)
+    }
+
+    fn insert_layer_meta(&mut self, index: usize, layer: LayerMeta) -> Result<usize, String> {
         let n = self.meta.layers.len();
+        check_layer_count(n + 1)?;
+        check_name_size("layer name", &layer.name)?;
         let index = index.min(n);
-        self.meta.layers.insert(
-            index,
-            LayerMeta {
-                name: name.unwrap_or_else(|| format!("Layer {}", n + 1)),
-                opacity,
-                visible: true,
-                blend,
-            },
-        );
-        self.remap_cel_layers(|old| Some(if old >= index { old + 1 } else { old }));
-        index
+        self.meta.layers.insert(index, layer);
+        if index < n {
+            self.remap_cel_layers(|old| Some(if old >= index { old + 1 } else { old }));
+        }
+        Ok(index)
     }
 
     /// Delete a layer and its cels (cannot remove the last remaining layer).
@@ -1134,6 +1142,7 @@ impl Document {
             .layers
             .get_mut(index)
             .ok_or_else(|| format!("no layer {}", index))?;
+        check_name_size("layer name", &name)?;
         l.name = name;
         Ok(())
     }
@@ -1144,17 +1153,10 @@ impl Document {
         if index >= n {
             return Err(format!("no layer {} (layers={})", index, n));
         }
-        if n >= MAX_DOCUMENT_LAYERS {
-            return Err(format!("document layer limit is {MAX_DOCUMENT_LAYERS}"));
-        }
         self.check_cel_copies(|layer, _| layer == index, 1)?;
-        let mut lm = self.meta.layers[index].clone();
-        lm.name = format!("{} copy", lm.name);
-        let new_index = index + 1;
-        self.meta.layers.insert(new_index, lm);
-        // Shift cels at/above the insertion point up; the source (at `index <
-        // new_index`) is untouched, so we can then copy it into `new_index`.
-        self.remap_cel_layers(|old| Some(if old >= new_index { old + 1 } else { old }));
+        let mut layer = self.meta.layers[index].clone();
+        layer.name.push_str(" copy");
+        let new_index = self.insert_layer_meta(index + 1, layer)?;
         let src: Vec<(usize, (i32, i32, RgbaImage))> = self
             .cels
             .iter()

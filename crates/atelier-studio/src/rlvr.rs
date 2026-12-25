@@ -9,19 +9,18 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use atelier_core::document::{
-    AlphaSnap, DitherAxis, DitherPattern, Document, FontMeta, FrameAction, Rescale, TagDirection,
+    AlphaSnap, DitherAxis, DitherPattern, Document, FontMeta, FrameAction, TagDirection,
     color_array, color_or_index, draw_ops, fx_ops, seam_axis_img,
 };
-use atelier_core::raster::{self, Blend, SaturationCurve};
+use atelier_core::raster::{self, Blend};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::control::{
-    AlphaMode, DocumentId, FontOp, FrameOp, LayerOp, PaletteOp, PaletteScheme, RegionOp,
-    RescaleMethod, RescaleOp, ToolName,
+    AlphaMode, DocumentId, FontOp, FrameOp, LayerOp, PaletteOp, RegionOp, RescaleOp, ToolName,
 };
-use crate::craft::critique_image;
+use crate::craft::{critique_image, palette_ramps};
 use crate::dsl::{entries_to_dsl, parse_program, prune_dead_ops};
 use crate::journal::JournalEntry;
 
@@ -282,42 +281,19 @@ impl MemorySession {
                 let base_v = a
                     .get("base")
                     .ok_or("doc_palette op=generate needs `base`")?;
-                let base = parse_rgba(base_v)?;
-                let scheme: PaletteScheme = opt_deser(a, "scheme")?.unwrap_or_default();
-                let count = opt_usize(a, "count")?.unwrap_or(5);
-                let min_c = if scheme == PaletteScheme::Mono { 1 } else { 2 };
-                if !(min_c..=256).contains(&count) {
-                    return Err(format!("palette count {count} out of range"));
-                }
-                let offsets: &[f32] = match scheme {
-                    PaletteScheme::Mono => &[0.0],
-                    PaletteScheme::Complementary => &[0.0, 180.0],
-                    PaletteScheme::Triadic => &[0.0, 120.0, 240.0],
-                    PaletteScheme::Analogous => &[0.0, 30.0, -30.0],
-                    PaletteScheme::Split => &[0.0, 150.0, 210.0],
-                    PaletteScheme::Tetradic => &[0.0, 90.0, 180.0, 270.0],
-                };
-                let (lb, cb, hb) = raster::oklab_to_oklch(raster::srgb_to_oklab(base));
-                let lo = opt_f32(a, "value_lo")?.unwrap_or((lb - 0.32).max(0.04));
-                let hi = opt_f32(a, "value_hi")?.unwrap_or((lb + 0.32).min(0.97));
-                let hue_shift = opt_f32(a, "hue_shift")?.unwrap_or(20.0);
-                let sat_curve: SaturationCurve = opt_deser(a, "sat_curve")?.unwrap_or_default();
-                let anchor_mid = opt_bool(a, "anchor_midtone")?.unwrap_or(false);
-                let mut flat = Vec::new();
-                for off in offsets {
-                    let rgb = raster::oklab_to_srgb(raster::oklch_to_oklab((lb, cb, hb + off)));
-                    flat.extend(raster::make_ramp_oklch(
-                        [rgb[0], rgb[1], rgb[2], 255],
-                        count,
-                        lo,
-                        hi,
-                        hue_shift,
-                        sat_curve,
-                        anchor_mid,
-                    ));
-                }
+                let ramps = palette_ramps(
+                    parse_rgba(base_v)?,
+                    opt_deser(a, "scheme")?.unwrap_or_default(),
+                    opt_usize(a, "count")?.unwrap_or(5),
+                    opt_f32(a, "value_lo")?,
+                    opt_f32(a, "value_hi")?,
+                    opt_f32(a, "hue_shift")?.unwrap_or(20.0),
+                    opt_deser(a, "sat_curve")?.unwrap_or_default(),
+                    opt_bool(a, "anchor_midtone")?.unwrap_or(false),
+                )?;
                 if a.get("set_doc").and_then(Value::as_str).is_some() {
-                    self.doc.set_palette(flat)?;
+                    self.doc
+                        .set_palette(ramps.into_iter().flatten().collect())?;
                 }
             }
             PaletteOp::Report => {}
@@ -336,7 +312,7 @@ impl MemorySession {
         match op {
             LayerOp::Add => {
                 self.doc
-                    .add_layer(name, opacity.unwrap_or(255), blend.unwrap_or_default());
+                    .add_layer(name, opacity.unwrap_or(255), blend.unwrap_or_default())?;
             }
             LayerOp::Set => {
                 let idx = index.ok_or("op 'set' needs an explicit index")?;
@@ -349,8 +325,12 @@ impl MemorySession {
             }
             LayerOp::Insert => {
                 let idx = index.ok_or("op 'insert' needs an explicit index")?;
-                self.doc
-                    .insert_layer(idx, name, opacity.unwrap_or(255), blend.unwrap_or_default());
+                self.doc.insert_layer(
+                    idx,
+                    name,
+                    opacity.unwrap_or(255),
+                    blend.unwrap_or_default(),
+                )?;
             }
             LayerOp::Delete => {
                 let idx = index.ok_or("op 'delete' needs an explicit index")?;
@@ -589,20 +569,7 @@ impl MemorySession {
     fn apply_rescale(&mut self, a: &Map<String, Value>) -> Result<(), String> {
         let op: RescaleOp = req_deser(a, "op")?;
         let factor = req_u32(a, "factor")?;
-        let method: Option<RescaleMethod> = opt_deser(a, "method")?;
-        let mode = match (op, method) {
-            (RescaleOp::Up, None | Some(RescaleMethod::Nearest)) => Rescale::UpNearest,
-            (RescaleOp::Up, Some(RescaleMethod::Epx)) => Rescale::UpEpx,
-            (RescaleOp::Down, None | Some(RescaleMethod::Majority)) => Rescale::DownMajority,
-            (RescaleOp::Down, Some(RescaleMethod::Nearest)) => Rescale::DownNearest,
-            (RescaleOp::Down, Some(RescaleMethod::Average)) => Rescale::DownAverage,
-            (RescaleOp::Up, Some(other)) => {
-                return Err(format!("method '{other}' only scales down"));
-            }
-            (RescaleOp::Down, Some(other)) => {
-                return Err(format!("method '{other}' only scales up"));
-            }
-        };
+        let mode = op.mode(opt_deser(a, "method")?)?;
         self.doc.rescale(mode, factor)
     }
 }

@@ -298,7 +298,9 @@ fn duplicate_frame_persists_copied_cels_over_existing_successor_files() {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     let mut document = Document::new("duplicate", 2, 2);
-    document.add_layer(None, 255, raster::Blend::Normal);
+    document
+        .add_layer(None, 255, raster::Blend::Normal)
+        .unwrap();
     document
         .frame_ops(FrameAction::Insert, 1, None, Some(200))
         .unwrap();
@@ -337,9 +339,39 @@ fn duplicate_frame_persists_copied_cels_over_existing_successor_files() {
 }
 
 #[test]
+fn refused_layer_edits_preserve_metadata_and_cels() {
+    let mut doc = Document::new("layers", 1, 1);
+    doc.fill_cel(0, 0, [1, 2, 3, 255]).unwrap();
+    let name = "é".repeat(MAX_DOCUMENT_NAME_BYTES / 2);
+    doc.rename_layer(0, name.clone()).unwrap();
+    let before = doc.structure();
+    let oversized = name + "x";
+    let blend = raster::Blend::Normal;
+    assert!(doc.add_layer(Some(oversized.clone()), 255, blend).is_err());
+    assert!(
+        doc.insert_layer(0, Some(oversized.clone()), 255, blend)
+            .is_err()
+    );
+    assert!(doc.rename_layer(0, oversized).is_err());
+    assert!(doc.duplicate_layer(0).is_err()); // Generated name includes " copy".
+    assert_eq!(doc.structure(), before);
+
+    for _ in 1..MAX_DOCUMENT_LAYERS {
+        doc.add_layer(None, 255, blend).unwrap();
+    }
+    doc.rename_layer(0, "source".into()).unwrap();
+    let before = doc.structure();
+    assert!(doc.add_layer(None, 255, blend).is_err());
+    assert!(doc.insert_layer(0, None, 255, blend).is_err());
+    assert!(doc.duplicate_layer(0).is_err());
+    assert_eq!(doc.structure(), before);
+    assert_eq!(doc.get_pixel(0, 0, 0, 0).unwrap(), [1, 2, 3, 255]);
+}
+
+#[test]
 fn move_layer_reorders_and_cels_follow() {
     let mut d = Document::new("t", 4, 4);
-    d.add_layer(None, 255, raster::Blend::Normal); // layer 1
+    d.add_layer(None, 255, raster::Blend::Normal).unwrap(); // layer 1
     d.pencil(0, 0, &[(0, 0)], [255, 0, 0, 255], 1).unwrap();
     d.pencil(1, 0, &[(1, 1)], [0, 0, 255, 255], 1).unwrap();
     d.move_layer(0, 1).unwrap();
@@ -352,7 +384,8 @@ fn move_layer_reorders_and_cels_follow() {
 fn insert_and_delete_layer_shift_cels() {
     let mut d = Document::new("t", 4, 4);
     d.pencil(0, 0, &[(0, 0)], [9, 9, 9, 255], 1).unwrap();
-    d.insert_layer(0, Some("bg".into()), 255, raster::Blend::Normal);
+    d.insert_layer(0, Some("bg".into()), 255, raster::Blend::Normal)
+        .unwrap();
     // the drawn cel moved from layer 0 to layer 1
     assert_eq!(d.meta.layers.len(), 2);
     assert_eq!(d.get_pixel(1, 0, 0, 0).unwrap(), [9, 9, 9, 255]);
@@ -381,7 +414,7 @@ fn duplicate_layer_copies_cels_above() {
 #[test]
 fn merge_down_bakes_upper_onto_lower() {
     let mut d = Document::new("t", 4, 4);
-    d.add_layer(None, 255, raster::Blend::Normal);
+    d.add_layer(None, 255, raster::Blend::Normal).unwrap();
     d.pencil(0, 0, &[(0, 0)], [255, 0, 0, 255], 1).unwrap();
     d.pencil(1, 0, &[(0, 0)], [0, 0, 255, 255], 1).unwrap();
     d.merge_down(1).unwrap();
@@ -903,7 +936,9 @@ fn analysis_load_decodes_only_the_requested_frame_and_layer() {
     ));
     let _ = std::fs::remove_dir_all(&dir);
     let mut document = Document::new("targeted", 4, 4);
-    document.add_layer(Some("top".into()), 255, raster::Blend::Normal);
+    document
+        .add_layer(Some("top".into()), 255, raster::Blend::Normal)
+        .unwrap();
     document.add_frames(DEFAULT_FRAME_MS, None, 1).unwrap();
     for layer in 0..2 {
         for frame in 0..2 {
@@ -1441,7 +1476,7 @@ fn save_load_round_trip() {
 #[test]
 fn structure_reports_layers_frames_and_cels() {
     let mut d = Document::new("s", 4, 4);
-    d.add_layer(None, 255, raster::Blend::Normal);
+    d.add_layer(None, 255, raster::Blend::Normal).unwrap();
     let img = RgbaImage::from_pixel(1, 1, Rgba([1, 1, 1, 255]));
     d.set_cel(1, 0, 0, 0, img).unwrap();
     let v = d.structure();
@@ -1619,7 +1654,7 @@ fn text_op_validates() {
 fn blend_two(mode: &str, bottom: [u8; 4], top: [u8; 4]) -> [u8; 4] {
     let mut d = Document::new("t", 1, 1);
     d.fill_cel(0, 0, bottom).unwrap();
-    let l = d.add_layer(None, 255, mode.parse().unwrap());
+    let l = d.add_layer(None, 255, mode.parse().unwrap()).unwrap();
     d.fill_cel(l, 0, top).unwrap();
     d.flatten(0).get_pixel(0, 0).0
 }
@@ -1654,7 +1689,7 @@ fn multiply_darkens_screen_lightens() {
 fn multiply_over_empty_backdrop_keeps_source() {
     // No backdrop (αb=0): a multiply layer must not collapse to black.
     let mut d = Document::new("t", 1, 1);
-    let l = d.add_layer(None, 255, raster::Blend::Multiply);
+    let l = d.add_layer(None, 255, raster::Blend::Multiply).unwrap();
     d.fill_cel(l, 0, [40, 90, 160, 255]).unwrap();
     assert_eq!(d.flatten(0).get_pixel(0, 0).0, [40, 90, 160, 255]);
 }
@@ -1664,7 +1699,7 @@ fn layer_opacity_blends_toward_backdrop() {
     // A 50%-opacity red layer over an opaque black backdrop flattens to ~half red.
     let mut d = Document::new("t", 1, 1);
     d.fill_cel(0, 0, [0, 0, 0, 255]).unwrap();
-    let l = d.add_layer(None, 128, raster::Blend::Normal);
+    let l = d.add_layer(None, 128, raster::Blend::Normal).unwrap();
     d.fill_cel(l, 0, [255, 0, 0, 255]).unwrap();
     let p = d.flatten(0).get_pixel(0, 0).0;
     assert!(
@@ -2558,7 +2593,8 @@ fn extreme_i32_coordinates_clip_cleanly_without_overflow_panics() {
 #[test]
 fn property_random_extreme_draw_fx_and_region_ops_never_panic_or_corrupt_dimensions() {
     let mut doc = Document::new("prop-clip", 16, 12);
-    doc.add_layer(Some("fg".into()), 220, crate::raster::Blend::Normal);
+    doc.add_layer(Some("fg".into()), 220, crate::raster::Blend::Normal)
+        .unwrap();
     doc.add_frames(100, None, 1).unwrap();
 
     let pick_coord = |seed: i32, salt: i32| -> i32 {
@@ -2703,7 +2739,8 @@ fn property_colour_space_and_rescale_round_trips_preserve_invariants() {
     // 2. Multi-layer, multi-frame rescale `UpNearest` -> `DownMajority` / `DownNearest` is exact identity.
     let build_sample = |factor: u32| {
         let mut doc = Document::new("rescale-id", 7, 5);
-        doc.add_layer(Some("top".into()), 255, crate::raster::Blend::Normal);
+        doc.add_layer(Some("top".into()), 255, crate::raster::Blend::Normal)
+            .unwrap();
         doc.add_frames(80, None, 1).unwrap();
         for layer in 0..2 {
             for frame in 0..2 {
@@ -2763,8 +2800,12 @@ fn palette_indices_alpha_lock_copy_layers_even_symmetry_and_group_fx_work_togeth
         [240, 180, 70, 255],  // 3: arm gold
     ])
     .unwrap();
-    let arm_layer = doc.add_layer(Some("arm".into()), 255, crate::raster::Blend::Normal);
-    let outline_layer = doc.add_layer(Some("outline".into()), 255, crate::raster::Blend::Normal);
+    let arm_layer = doc
+        .add_layer(Some("arm".into()), 255, crate::raster::Blend::Normal)
+        .unwrap();
+    let outline_layer = doc
+        .add_layer(Some("outline".into()), 255, crate::raster::Blend::Normal)
+        .unwrap();
 
     // 1. Palette index `1` on `rect` + even-canvas `symmetry center=true` (`0 <-> 15`, `7 <-> 8`).
     doc.apply_op(
@@ -2849,8 +2890,12 @@ fn fixed_point_rotsprite_particles_and_verlet_preserve_palette_binary_alpha_and_
     ];
     let mut doc = Document::new("motion", 24, 24);
     doc.set_palette(palette.clone()).unwrap();
-    let flame_layer = doc.add_layer(Some("flame".into()), 255, crate::raster::Blend::Normal);
-    let tail_layer = doc.add_layer(Some("tail".into()), 255, crate::raster::Blend::Normal);
+    let flame_layer = doc
+        .add_layer(Some("flame".into()), 255, crate::raster::Blend::Normal)
+        .unwrap();
+    let tail_layer = doc
+        .add_layer(Some("tail".into()), 255, crate::raster::Blend::Normal)
+        .unwrap();
 
     // Draw an 8x8 ball on layer 0, frame 0, then duplicate empty timeline out to 8 frames.
     doc.apply_op(
@@ -2975,7 +3020,9 @@ fn export_aseprite_and_godot_tres_write_spec_compliant_linked_cels_and_sprite_fr
     ])
     .unwrap();
     doc.rename_layer(0, "ground".into()).unwrap();
-    let spark = doc.add_layer(Some("spark".into()), 255, raster::Blend::Normal);
+    let spark = doc
+        .add_layer(Some("spark".into()), 255, raster::Blend::Normal)
+        .unwrap();
     doc.apply_op(
         0,
         0,
