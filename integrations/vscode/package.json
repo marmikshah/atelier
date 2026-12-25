@@ -1,12 +1,16 @@
 {
   "name": "atelier-preview",
   "displayName": "Atelier Sprite Preview",
-  "description": "Highlight A-DSL and preview unsaved sprites with the local Atelier CLI.",
-  "version": "0.1.0",
+  "description": "Play Atelier sprite atlases and preview unsaved A-DSL, recipes and JSON editing passes.",
+  "version": "0.2.1",
+  "icon": "icon.png",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/marmikshah/atelier.git", "directory": "integrations/vscode" },
   "private": true,
   "publisher": "atelier-local",
   "engines": { "vscode": "^1.95.0" },
   "main": "./extension.js",
+  "files": ["LICENSE", "icon.png", "extension.js", "render.js", "atlas.js", "preview.html", "language-configuration.json", "syntaxes/"],
   "scripts": { "test": "node --test test/*.test.js" },
   "capabilities": {
     "untrustedWorkspaces": {
@@ -26,11 +30,16 @@
     }],
     "commands": [{
       "command": "atelier.preview", "title": "Atelier: Open Preview",
-      "enablement": "isWorkspaceTrusted && (editorLangId == adsl || resourceExtname == .recipe)"
+      "icon": "$(play-circle)",
+      "enablement": "isWorkspaceTrusted && (editorLangId == adsl || resourceExtname == .recipe || resourceExtname == .json || editorLangId == json)"
     }],
     "menus": {
       "editor/title": [{
-        "command": "atelier.preview", "when": "editorLangId == adsl || resourceExtname == .recipe"
+        "command": "atelier.preview", "group": "navigation",
+        "when": "editorLangId == adsl || resourceExtname == .recipe || resourceFilename =~ /\\.atelier\\.json$/"
+      }, {
+        "command": "atelier.preview",
+        "when": "resourceExtname == .json && !(resourceFilename =~ /\\.atelier\\.json$/)"
       }]
     },
     "configuration": {
