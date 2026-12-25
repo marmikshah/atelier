@@ -119,7 +119,10 @@ async function openLibrary({ executable, dockerImage = '', dockerVolume = '', ho
     } else {
       const env = { ...process.env, ATELIER_LOG: 'off' }
       // This private session always speaks MCP over stdin and stdout.
-      delete env.ATELIER_HTTP
+      // Windows environment names are case-insensitive, unlike this copy.
+      for (const key of Object.keys(env)) {
+        if (key.toUpperCase() === 'ATELIER_HTTP') delete env[key]
+      }
       if (home) env.ATELIER_HOME = home
       client = session(executable, [], { cwd: cwd || dir, env })
     }
