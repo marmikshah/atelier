@@ -58,6 +58,12 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
     let tools = tool_words();
     let agents = agent_words();
     let skills = skill_words();
+    let skill_targets = crate::skills::TARGETS
+        .iter()
+        .map(|&(name, _)| name)
+        .chain(["all"])
+        .collect::<Vec<_>>()
+        .join(" ");
     match shell {
         "bash" => Some(format!(
             r#"_atelier() {{
@@ -130,12 +136,16 @@ pub(crate) fn generate(shell: &str) -> Option<String> {
                 COMPREPLY=( $(compgen -W "install show --help" -- "$cur") )
             elif [[ "${{COMP_WORDS[2]:-}}" == "show" ]]; then
                 COMPREPLY=( $(compgen -W "{skills}" -- "$cur") )
+            elif [[ "$prev" == "--for" ]]; then
+                COMPREPLY=( $(compgen -W "{skill_targets}" -- "$cur") )
+            elif [[ "$prev" == "--dir" ]]; then
+                COMPREPLY=( $(compgen -d -- "$cur") )
             else
-                COMPREPLY=( $(compgen -W "--for --dir --help {agents} all" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--for --dir --help" -- "$cur") )
             fi
             ;;
         connect)
-            COMPREPLY=( $(compgen -W "--compact --help {agents}" -- "$cur") )
+            COMPREPLY=( $(compgen -W "--if-missing --compact --help {agents}" -- "$cur") )
             ;;
         completions)
             COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") )
@@ -165,7 +175,7 @@ complete -F _atelier atelier
             r#"#compdef atelier
 
 _atelier() {{
-    local -a commands tools agents skills
+    local -a commands tools skills
     commands=(
         'build:Build assets from atelier.toml'
         'check:Validate asset exports'
@@ -194,7 +204,6 @@ _atelier() {{
         'completions:Emit shell completion script'
     )
     tools=({tools})
-    agents=({agents})
     skills=({skills})
 
     if (( CURRENT == 2 )); then
@@ -251,13 +260,19 @@ _atelier() {{
             ;;
         skills)
             if (( CURRENT == 3 )); then
-                compadd install show --help
+                compadd -- install show --help
             elif [[ "${{words[3]}}" == "show" ]]; then
                 compadd -a skills
+            elif [[ "${{words[CURRENT-1]}}" == "--for" ]]; then
+                compadd -- {skill_targets}
+            elif [[ "${{words[CURRENT-1]}}" == "--dir" ]]; then
+                _files -/
+            else
+                compadd -- --for --dir --help
             fi
             ;;
         connect)
-            compadd --compact --help -a agents
+            compadd -- --if-missing --compact --help {agents}
             ;;
         completions)
             compadd bash zsh fish
@@ -296,6 +311,13 @@ _atelier "$@"
                  complete -c atelier -n '__fish_seen_subcommand_from import' -F -l name -l tile-w -l tile-h -l auto -l duration-ms -l transparent -l preview -l home -l json -l help\n\
                  complete -c atelier -n '__fish_seen_subcommand_from tools' -l markdown -l json -l schema -l help\n",
             );
+            out.push_str(&format!(
+                "complete -c atelier -n '__fish_seen_subcommand_from connect' -l if-missing -l compact -l help\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from connect' -a '{agents}'\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from skills; and not __fish_seen_subcommand_from install show' -a 'install show'\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from install' -l for -x -a '{skill_targets}'\n\
+                 complete -c atelier -n '__fish_seen_subcommand_from skills; and __fish_seen_subcommand_from install' -l dir -r -F\n"
+            ));
             for skill in crate::skills::ALL {
                 out.push_str(&format!(
                     "complete -c atelier -n '__fish_seen_subcommand_from show' -a '{}'\n",
@@ -311,6 +333,23 @@ _atelier "$@"
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skill_install_completes_only_installable_targets() {
+        for shell in ["bash", "zsh", "fish"] {
+            let script = generate(shell).expect(shell);
+            let targets = script
+                .lines()
+                .find(|line| line.contains("gemini all"))
+                .expect(shell);
+            assert!(targets.contains("claude codex cursor gemini all"));
+            for unsupported in ["claude-desktop", "windsurf", "zed"] {
+                assert!(!targets.contains(unsupported), "{shell}: {targets}");
+            }
+            assert!(script.contains("if-missing"), "{shell}");
+            assert!(script.contains(&agent_words()), "{shell}");
+        }
+    }
 
     #[test]
     fn generates_completions_containing_live_tools_for_all_three_shells() {

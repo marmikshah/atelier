@@ -50,7 +50,7 @@ curl -fsSL https://github.com/marmikshah/atelier/releases/latest/download/instal
 irm https://github.com/marmikshah/atelier/releases/latest/download/install.ps1 | iex
 ```
 
-The installer checks the archive, updates your PATH and connects detected agents. Set `ATELIER_NO_MODIFY_PATH=1` or `ATELIER_NO_CONNECT=1` to skip either step. [Manual downloads](https://github.com/marmikshah/atelier/releases/latest) · [Docker](docs/running.md#container-image) · [Uninstall](docs/running.md#uninstall)
+The installer checks the archive, updates your PATH and [connects detected agents](docs/running.md#agent-skills). Updates keep existing MCP registrations and refresh bundled skills. Set `ATELIER_NO_MODIFY_PATH=1` or `ATELIER_NO_CONNECT=1` to skip either step. [Manual downloads](https://github.com/marmikshah/atelier/releases/latest) · [Docker](docs/running.md#container-image) · [Uninstall](docs/running.md#uninstall)
 
 ## Rebuild the train
 

@@ -9,8 +9,8 @@
 #
 # Downloads the binary for this machine, checks it against the release's
 # SHA256SUMS, puts it in ~/.local/bin, adds that to PATH in your shell profile
-# if it is missing, and runs `atelier connect`, which registers it with
-# Claude Code and Codex when they are installed. Run it again to update.
+# if it is missing, and runs `atelier connect --if-missing` to add missing
+# registrations and refresh skills. Run it again to update.
 # `atelier uninstall` removes everything it set up.
 #
 # Environment:
@@ -201,8 +201,13 @@ main() {
   say "Installed $installed_version in $shown"
 
   if [ "${ATELIER_NO_CONNECT:-}" != 1 ]; then
-    "$dir/atelier" connect ||
-      fail "atelier is installed, but connecting it failed; fix the error above and run: $dir/atelier connect"
+    # Older releases only support replacing registrations. Never fall back to that.
+    if "$dir/atelier" connect --help 2>/dev/null | grep -q -- '--if-missing'; then
+      "$dir/atelier" connect --if-missing ||
+        fail "atelier is installed, but connecting it failed; fix the error above and run: $dir/atelier connect --if-missing"
+    else
+      say "Skipped agent setup. This version's 'atelier connect' may replace existing registrations."
+    fi
   fi
 
   case ":$PATH:" in

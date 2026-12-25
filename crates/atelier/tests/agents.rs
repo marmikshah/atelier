@@ -55,7 +55,12 @@ printf '%s\n' "$*" >> "$0.log"
 registered="$0.registered"
 case "$1 $2" in
   "mcp get") test -e "$registered" ;;
+  "mcp list")
+    if [ -e "$0.broken" ]; then echo 'bad configuration' >&2; exit 1; fi
+    if [ -e "$registered" ]; then echo '[{{"name":"atelier","enabled":false}}]'
+    else echo '[{{"name":"other"}}]'; fi ;;
   "mcp add")
+    if [ -e "$0.reject" ]; then echo "add rejected" >&2; exit 1; fi
     if [ -e "$registered" ] && [ {strict} = yes ]; then echo "already exists" >&2; exit 1; fi
     printf '%s\n' "$*" > "$registered" ;;
   "mcp remove")
@@ -163,8 +168,7 @@ fn connect_registers_every_agent_and_uninstall_takes_it_all_back() {
     );
     assert!(same_file(&registered_binary(&claude), &machine.binary()));
     let codex = machine.calls("codex");
-    assert_eq!(codex[0], "mcp remove atelier");
-    assert!(codex[1].starts_with("mcp add atelier -- /"), "{codex:?}");
+    assert!(codex[0].starts_with("mcp add atelier -- /"), "{codex:?}");
     assert!(same_file(&registered_binary(&codex), &machine.binary()));
     for skills in [".claude/skills", ".agents/skills"] {
         let sprite = machine.path(skills).join("atelier-sprite/SKILL.md");
@@ -197,6 +201,120 @@ fn connect_registers_every_agent_and_uninstall_takes_it_all_back() {
     assert!(!machine.path(".agents/skills/atelier-sprite").exists());
     assert!(!machine.binary().exists());
     assert!(machine.path(".atelier/documents").is_dir(), "art is kept");
+}
+
+#[test]
+fn if_missing_registers_new_clients_and_preserves_compact_mode_on_upgrade() {
+    let machine = Machine::new("missing");
+    machine.agent("claude", true);
+    machine.agent("codex", false);
+    std::fs::create_dir_all(machine.path(".cursor")).unwrap();
+
+    assert_ok(&machine.atelier(&["connect", "--if-missing", "--compact"]));
+    let cursor = machine.path(".cursor/mcp.json");
+    let original = std::fs::read_to_string(&cursor).unwrap();
+    assert!(original.contains("--compact"));
+    let skill = machine.path(".agents/skills/atelier-sprite/SKILL.md");
+    std::fs::remove_file(&skill).unwrap();
+
+    assert_ok(&machine.atelier(&["connect", "--if-missing"]));
+    assert_eq!(std::fs::read_to_string(cursor).unwrap(), original);
+    assert!(
+        skill.exists(),
+        "skills refresh even for existing registrations"
+    );
+    for agent in ["claude", "codex"] {
+        let calls = machine.calls(agent);
+        assert!(!calls.iter().any(|c| c.starts_with("mcp remove")));
+        assert_eq!(calls.iter().filter(|c| c.starts_with("mcp add")).count(), 1);
+        let entry = machine.path(&format!("agents/{agent}.registered"));
+        assert!(
+            std::fs::read_to_string(entry)
+                .unwrap()
+                .contains("--compact")
+        );
+    }
+}
+
+#[test]
+fn if_missing_preserves_custom_registrations_and_installs_skills() {
+    let machine = Machine::new("custom");
+    let custom = "docker run -i -e KEY=value atelier --compact";
+    for agent in ["claude", "codex"] {
+        machine.agent(agent, agent == "claude");
+        std::fs::write(machine.path(&format!("agents/{agent}.registered")), custom).unwrap();
+        std::fs::write(machine.path(&format!("agents/{agent}.reject")), "").unwrap();
+    }
+    let configs = [
+        (
+            ".cursor/mcp.json",
+            r#"{"mcpServers":{"atelier":{"command":"docker","args":["run","atelier","--compact"],"env":{"KEY":"value"}},"other":{"command":"other"}}}"#,
+        ),
+        (
+            ".gemini/settings.json",
+            r#"{"theme":"dark","mcpServers":{"atelier":{"url":"http://localhost:8765/mcp"}}}"#,
+        ),
+        (
+            ".config/zed/settings.json",
+            r#"{"context_servers":{"atelier":{"command":{"path":"/custom","args":["--compact"]}}}}"#,
+        ),
+    ];
+    for (file, body) in configs {
+        let path = machine.path(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    for _ in 0..2 {
+        assert_ok(&machine.atelier(&["connect", "--if-missing"]));
+    }
+    for (file, body) in configs {
+        assert_eq!(std::fs::read_to_string(machine.path(file)).unwrap(), body);
+        assert!(!machine.path(&format!("{file}.atelier-backup")).exists());
+    }
+    for agent in ["claude", "codex"] {
+        let entry = machine.path(&format!("agents/{agent}.registered"));
+        assert_eq!(std::fs::read_to_string(entry).unwrap(), custom);
+        assert!(
+            machine
+                .calls(agent)
+                .iter()
+                .all(|c| !c.starts_with("mcp remove") && !c.starts_with("mcp add"))
+        );
+    }
+    for client in [".claude", ".agents", ".cursor", ".gemini"] {
+        assert!(
+            machine
+                .path(client)
+                .join("skills/atelier-font/SKILL.md")
+                .is_file()
+        );
+    }
+
+    // Deliberate replacement is still available for a specific client.
+    assert_ok(&machine.atelier(&["connect", "gemini"]));
+    let current = std::fs::read_to_string(machine.path(".gemini/settings.json")).unwrap();
+    assert!(!current.contains("localhost"));
+    assert!(current.contains("dark"));
+}
+
+#[test]
+fn failed_codex_lookup_or_replacement_keeps_a_working_registration() {
+    let machine = Machine::new("cli-failure");
+    machine.agent("codex", false);
+    let path = machine.path("agents/codex.registered");
+    std::fs::write(&path, "working").unwrap();
+    std::fs::write(machine.path("agents/codex.broken"), "").unwrap();
+    let failed = machine.atelier(&["connect", "--if-missing"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert_eq!(machine.calls("codex"), ["mcp list --json"]);
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "working");
+
+    std::fs::write(machine.path("agents/codex.reject"), "").unwrap();
+    let failed = machine.atelier(&["connect", "codex"]);
+    assert_eq!(failed.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("add rejected"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "working");
 }
 
 #[test]

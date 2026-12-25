@@ -131,7 +131,16 @@ try {
     }
 
     if ($env:ATELIER_NO_CONNECT -ne '1') {
-        & $DestExe connect
+        # Older releases only support replacing registrations. Never fall back to that.
+        $ConnectHelp = & $DestExe connect --help 2>&1
+        if ($LASTEXITCODE -eq 0 -and ($ConnectHelp -match '--if-missing')) {
+            & $DestExe connect --if-missing
+            if ($LASTEXITCODE -ne 0) {
+                Fail "atelier is installed, but connecting it failed. Fix the error above and run 'atelier connect --if-missing'."
+            }
+        } else {
+            Write-Host "Skipped agent setup. This version's 'atelier connect' may replace existing registrations."
+        }
     }
 } finally {
     Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction SilentlyContinue

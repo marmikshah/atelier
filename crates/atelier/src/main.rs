@@ -91,7 +91,7 @@ USAGE:
     atelier install               install/reconfigure the background daemon; asks for port
             [--port PORT | --bind LOOPBACK_ADDR] [--home DIR]
     atelier status [--json]       show daemon state and log locations
-    atelier connect [--compact] [AGENT]...
+    atelier connect [--if-missing] [--compact] [AGENT]...
                                   register the MCP server and skills with installed agents
     atelier uninstall             remove atelier from this machine: its agent registrations,
             [--documents] [--yes]  the daemon, the installed agent skills, and this binary;
