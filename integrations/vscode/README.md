@@ -1,14 +1,42 @@
-# Atelier for VS Code
+# Atelier Sprite Preview for VS Code
 
-Highlight operations, comments, colours and layer or frame selectors in A-DSL. Open a read-only preview for either an A-DSL program or a recipe. The extension has no npm dependencies.
+Play sprites directly from an Atelier atlas or preview unsaved artwork beside its source. The extension also highlights A-DSL operations, comments, colours and layer or frame selectors.
 
-## Run a development host
+![Playing a robot animation, switching to a fox and stepping through its sword swing with onion skin enabled](player.gif)
 
-1. From the repository root, run `cargo build --locked -p atelier` and `node --test integrations/vscode/test/preview.test.js`.
-2. Open **integrations/vscode** as a folder in VS Code 1.95 or later and press F5. The launch configuration opens the example folder in a separate window.
-3. In that window, set **Atelier › Executable** in user settings to the absolute path of `target/debug/atelier` (or `atelier.exe`). Omit the setting if the new binary is on PATH.
-4. Open `coin.adsl` in a trusted workspace. Run **Atelier: Open Preview**. Choose a clip and play it. Pause, scrub to another frame, toggle onion skinning and try 16× zoom. Frame numbers start at zero.
-5. Replace `#ffdd63` with `#55ccff` without saving. The preview returns to the first frame. Add an invalid operation on a new line. Click the error to select its source. The last good frame remains visible. Undo the error to recover.
-6. Open a newline-terminated `.recipe` and run the same command. Preview never saves the buffer or creates a library document. Closing the tab or panel cancels the active render.
+## Play a packed atlas
 
-[Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust) limits untrusted workspaces to highlighting. The preview uses a [restricted webview](https://code.visualstudio.com/api/extension-guides/webview#content-security-policy). The extension runs `atelier pack` in a temporary folder once per valid revision. Playback, scrubbing and onion skinning reuse the resulting frames. Previews are limited to 16 megapixels across pages and 24 MiB of PNG data. Failed renders use `replay --step last` for source diagnostics. A missing or older binary produces a diagnostic. Check the executable path and rebuild this checkout if needed.
+1. Install the local VSIX with **Extensions: Install from VSIX…** in VS Code 1.95 or later.
+2. Open a trusted folder containing a version 1 Atelier atlas JSON file and its PNG pages. The repository includes a small example at `integrations/fixtures/birds.json`.
+3. Open the JSON file in the text editor. Run **Atelier: Open Preview** from the Command Palette and press **Play**. Select another sprite or animation clip using the menus above the canvas.
+
+An atlas plays without the Atelier CLI. Keep all pages beside the JSON file. **Refresh** reloads the PNGs after a rebuild. Unsaved changes to the JSON itself trigger a new preview automatically.
+
+## Preview artwork while editing
+
+For `.adsl`, `.recipe` and JSON editing passes, choose how VS Code runs Atelier in **User Settings**.
+
+| Run with | How to configure |
+| --- | --- |
+| Local binary (default) | Put `atelier` on PATH or set **Atelier › Executable** (`atelier.executable`) to its absolute path. |
+| Local Docker image | Run `docker pull ghcr.io/marmikshah/atelier:latest` once. Set **Atelier › Docker Image** (`atelier.dockerImage`) to `ghcr.io/marmikshah/atelier:latest` or another local Atelier image. Clear it to switch back to the binary. |
+
+Docker mode needs `docker` on PATH and a local engine that can mount the extension host’s temporary directory. Enter an image name, leaving out any `docker run` command or MCP server URL. Each invocation starts a disposable container with networking disabled and mounts only the temporary preview folder. The extension never pulls images automatically.
+
+A JSON pass must create its own document with `doc_new`. Preview uses an isolated temporary library, including for dry runs. It leaves the source and your library untouched.
+
+Open the source and run **Atelier: Open Preview**. A-DSL, recipe and `*.atelier.json` files also have a play icon in the editor title bar. Use strict JSON for passes and atlases.
+
+- Click a thumbnail, drag the scrubber or use the arrow buttons to step. Frame numbers start at zero. Clip playback follows the recorded durations and forward, reverse or ping-pong order.
+- Set **Speed** to 0.25× for fine movement. Use **Fit** or a fixed zoom, change the background for contrast or enable **Onion skin** to see neighbouring poses. Events on the current frame appear below the controls.
+- Edit a colour in the buffer. A valid render starts at the first frame. A failed edit keeps the last valid sprite visible. Click a diagnostic with a line number to jump to the source. Closing the document or preview cancels its render.
+
+## Development
+
+From the repository root, run `cargo build --locked -p atelier` and `node --test integrations/vscode/test/preview.test.js`. Open **integrations/vscode** as a folder in VS Code and press F5. The development host opens the example folder. Set the absolute executable path and try `coin.adsl` and `spark.json`.
+
+Set `ATELIER_DOCKER_IMAGE` to a local image built from the same Atelier version to run the optional Docker comparison test.
+
+To build a local installer, run `npx @vscode/vsce package --no-dependencies --out ../../target/atelier-preview.vsix` from `integrations/vscode`. Installing this VSIX updates the existing `atelier-local.atelier-preview` extension.
+
+The extension has no runtime npm dependencies. [Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust) limits untrusted workspaces to highlighting. The [webview](https://code.visualstudio.com/api/extension-guides/webview#content-security-policy) loads image data from the extension only. Source previews run `atelier pack` in a temporary folder with an isolated library. A-DSL and recipe errors use `replay --step last` for line diagnostics. Atlas previews read regular sibling PNGs directly. The combined page limits are 16 megapixels and 24 MiB of PNG data.

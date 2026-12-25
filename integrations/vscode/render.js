@@ -1,23 +1,66 @@
 'use strict'
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
-const { mkdtemp, readFile, writeFile, rm, stat } = require('node:fs/promises')
+const { mkdtemp, readFile, writeFile, rm } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
 const path = require('node:path')
+const { loadAtlas } = require('./atlas')
 
-async function render({ executable, source, recipe, frame }, signal) {
-  if (executable !== 'atelier' && !path.isAbsolute(executable)) {
+function dockerArgs(dir, image) {
+  // Docker parses --mount as CSV. Quote the source field even for paths with commas.
+  const mount = 'type=bind,"source=' + dir.replaceAll('"', '""') + '",target=/preview'
+  const args = ['run', '--rm', '--init', '--pull=never', '--network=none',
+    '--mount', mount, '--workdir', '/preview', '--env', 'ATELIER_HOME=/tmp/atelier',
+    '--env', 'ATELIER_LOG=off']
+  // The image's default UID cannot write to a private host temp directory.
+  if (process.getuid) args.push('--user', process.getuid() + ':' + process.getgid())
+  return [...args, image]
+}
+
+async function render({ executable, dockerImage = '', source, recipe, frame, json, fileName }, signal) {
+  signal.throwIfAborted()
+  if (json) {
+    if (Buffer.byteLength(source) > 64 * 1024 * 1024) throw new Error('JSON preview exceeds 64 MiB.')
+    let data
+    try { data = JSON.parse(source) } catch (error) {
+      const line = Number(error.message.match(/line (\d+)/)?.[1]) || 1
+      throw Object.assign(new Error('Invalid JSON. ' + error.message), { line })
+    }
+    if (!Array.isArray(data?.ops)) {
+      if (data?.pages === undefined && data?.sprites === undefined) {
+        throw new Error('Expected an Atelier editing pass with an ops array or a packed atlas index.')
+      }
+      if (!fileName || !path.isAbsolute(fileName) || path.extname(fileName).toLowerCase() !== '.json') {
+        throw new Error('Open a local .json atlas beside its PNG pages to preview it.')
+      }
+      return loadAtlas(data, path.dirname(fileName), signal)
+    }
+    // Pack needs the document to survive until export. Only the isolated
+    // temporary copy is materialised, even when the buffer is a dry run.
+    if (data.dry_run === true) {
+      delete data.dry_run
+      source = JSON.stringify(data)
+    }
+  }
+  if (dockerImage !== '') {
+    if (typeof dockerImage !== 'string' || !/^[a-zA-Z0-9][\w./:@-]*$/.test(dockerImage) || dockerImage.includes('://')) {
+      throw new Error('Set atelier.dockerImage to a local image name such as ghcr.io/marmikshah/atelier:latest.')
+    }
+  } else if (typeof executable !== 'string' || (executable !== 'atelier' && !path.isAbsolute(executable))) {
     throw new Error('Set atelier.executable to an absolute path or use atelier on PATH.')
   }
   const dir = await mkdtemp(path.join(tmpdir(), 'atelier-preview-'))
   try {
-    const file = path.join(dir, recipe ? 'buffer.recipe' : 'buffer.adsl')
-    const png = path.join(dir, 'frame.png')
-    await writeFile(file, source)
+    // Both launchers work inside the same temporary folder, at different absolute paths.
+    const file = json ? 'buffer.json' : recipe ? 'buffer.recipe' : 'buffer.adsl'
+    const png = 'frame.png'
+    await writeFile(path.join(dir, file), source)
     signal.throwIfAborted()
+    const command = dockerImage ? 'docker' : executable
+    const prefix = dockerImage ? dockerArgs(dir, dockerImage) : []
     async function invoke(args) {
       try {
-        const result = await promisify(execFile)(executable, args, {
+        const result = await promisify(execFile)(command, [...prefix, ...args], {
           cwd: dir, windowsHide: true, signal, timeout: 30000, maxBuffer: 4 * 1024 * 1024,
           env: { ...process.env, ATELIER_HOME: path.join(dir, 'library'), ATELIER_LOG: 'off',
             TMPDIR: dir, TEMP: dir, TMP: dir }
@@ -25,8 +68,15 @@ async function render({ executable, source, recipe, frame }, signal) {
         return result.stdout
       } catch (error) {
         signal.throwIfAborted()
-        if (error.code === 'ENOENT') throw new Error('Atelier CLI missing. Build it and set atelier.executable.')
         if (error.killed) throw new Error('Atelier preview timed out.')
+        if (dockerImage && (typeof error.code === 'string' || error.code >= 125 || !error.stdout)) {
+          if (error.stderr?.includes('No such image')) {
+            throw new Error('Image missing. Run docker pull ' + dockerImage + ' or set atelier.dockerImage to a local image.')
+          }
+          const detail = error.stderr?.trim().slice(0, 500) || 'Check that Docker is running and on PATH.'
+          throw new Error('Cannot run Atelier in Docker. ' + detail)
+        }
+        if (error.code === 'ENOENT') throw new Error('Atelier CLI missing. Set atelier.executable or atelier.dockerImage.')
         if (typeof error.code === 'string') throw new Error('Cannot run atelier.executable. Check the path and permissions.')
         return error.stdout
       }
@@ -34,7 +84,7 @@ async function render({ executable, source, recipe, frame }, signal) {
     // Pack once per buffer revision. Only request a single-frame replay
     // for line diagnostics on a failed pack or for a single-frame caller.
     let packError
-    if (frame === undefined) {
+    if (json || frame === undefined) {
       const raw = await invoke(['pack', file, '--out', 'art', '--max-size', '4096',
         '--trim', '--deduplicate', '--json'])
       let result
@@ -42,21 +92,17 @@ async function render({ executable, source, recipe, frame }, signal) {
       packError = result?.error
       if (result?.ok) {
         const index = JSON.parse(await readFile(path.join(dir, 'art.json'), 'utf8'))
-        const sprite = index.sprites.buffer
-        const pixels = index.pages.reduce((sum, p) => sum + p.width * p.height, 0)
-        if (index.version !== 1 || !sprite?.frames.length || pixels > 16 * 1024 * 1024) {
-          throw new Error('Unsupported atlas or preview larger than 16 megapixels.')
+        // The editor allows zero-duration frames. Atlas playback needs a positive delay.
+        for (const frame of index.sprites?.buffer?.frames ?? []) {
+          if (frame.duration_ms === 0) frame.duration_ms = 1
         }
-        const pages = []
-        let remaining = 24 * 1024 * 1024
-        for (let i = 0; i < index.pages.length; i++) {
-          signal.throwIfAborted()
-          const page = path.join(dir, 'art-' + i + '.png')
-          remaining -= (await stat(page)).size
-          if (remaining < 0) throw new Error('Preview exceeds 24 MiB.')
-          pages.push(await readFile(page, 'base64'))
-        }
-        return { sprite, pages }
+        const { sprites, pages } = await loadAtlas(index, dir, signal)
+        if (!sprites.buffer) throw new Error('Missing preview sprite in packed atlas.')
+        return { sprite: sprites.buffer, pages }
+      }
+      // replay accepts A-DSL and recipes only. Keep the pass diagnostic from pack.
+      if (json) {
+        throw new Error(packError?.replace(file + ': ', '') || 'JSON preview requires atelier pack --json.')
       }
     }
     const output = await invoke(['replay', file, '--step', 'last', '--frame', String(frame ?? 0),
@@ -70,7 +116,7 @@ async function render({ executable, source, recipe, frame }, signal) {
       throw Object.assign(new Error(report.error), { line: report.line })
     }
     if (frame === undefined) throw new Error(packError || 'Timeline unavailable. Check the CLI supports atelier pack.')
-    const image = await readFile(png, 'base64')
+    const image = await readFile(path.join(dir, png), 'base64')
     return { image, frame: report.frame, frames: report.frames, duration: report.duration_ms,
       width: report.width, height: report.height }
   } finally {
