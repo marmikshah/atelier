@@ -11,8 +11,47 @@ function makePanel(title) {
     vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [] })
 }
 
+// Choose files in the host. The webview never supplies a path or command.
+async function pickReference(signal) {
+  const [uri] = await vscode.window.showOpenDialog({
+    title: 'Compare with an Atelier source or atlas', canSelectMany: false,
+    filters: { 'Atelier artwork': ['adsl', 'recipe', 'json'] }
+  }) || []
+  signal.throwIfAborted()
+  if (!uri || !vscode.workspace.isTrusted) return { cancelled: true }
+  const ext = path.extname(uri.fsPath).toLowerCase()
+  if (uri.scheme !== 'file' || !['.adsl', '.recipe', '.json'].includes(ext)) {
+    throw new Error('Choose a local A-DSL file, recipe or JSON file.')
+  }
+  // openTextDocument also returns unsaved changes when the file is already open.
+  const doc = await vscode.workspace.openTextDocument(uri)
+  const config = vscode.workspace.getConfiguration('atelier', uri)
+  const data = await render({
+    executable: config.get('executable'), dockerImage: config.get('dockerImage'),
+    source: doc.getText(), fileName: uri.fsPath, recipe: ext === '.recipe', json: ext === '.json'
+  }, signal)
+  return { name: path.basename(uri.fsPath), data }
+}
+
 function showPlayer(panel) {
+  const controller = new AbortController()
+  const { signal } = controller
+  let loading = false
+  const listener = panel.webview.onDidReceiveMessage(async message => {
+    if (message?.action !== 'reference' || loading || !vscode.workspace.isTrusted) return
+    loading = true
+    try {
+      const reference = await pickReference(signal)
+      if (!signal.aborted) panel.webview.postMessage({ reference })
+    } catch (error) {
+      if (!signal.aborted) panel.webview.postMessage({ reference: { error: error.message } })
+    } finally {
+      loading = false
+    }
+  })
+  panel.onDidDispose(() => { controller.abort(); listener.dispose() })
   panel.webview.html = readFileSync(path.join(__dirname, 'preview.html'), 'utf8')
+    .replace('__COMPARISON__', () => readFileSync(path.join(__dirname, 'comparison.js'), 'utf8'))
     .replaceAll('__NONCE__', randomBytes(18).toString('hex'))
 }
 

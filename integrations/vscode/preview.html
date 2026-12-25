@@ -7,10 +7,11 @@
   <style nonce="__NONCE__">
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    body { margin: 0; padding: 14px; color: var(--vscode-foreground,#e1e4ed);
+    body { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 14px; color: var(--vscode-foreground,#e1e4ed);
       background: var(--vscode-editor-background,#202128); font: 13px var(--vscode-font-family,system-ui); }
-    header, .options, nav, label, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-    header { margin-bottom: 12px; }
+    body > * { flex: none; }
+    header, .row, .options, nav, label, footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    header, .row { margin-bottom: 10px; }
     label { gap: 5px; }
     button, select { color: inherit; border: 1px solid var(--vscode-contrastBorder,transparent); border-radius: 4px;
       font: inherit; padding: 5px 8px; min-height: 28px; background: var(--vscode-button-secondaryBackground,#383a45); }
@@ -19,16 +20,22 @@
     button:disabled, select:disabled { opacity: .55; }
     button:enabled:hover { background: var(--vscode-button-secondaryHoverBackground,#4c5060); }
     :focus-visible { outline: 2px solid var(--vscode-focusBorder,#70abff); outline-offset: 1px; }
-    #play { min-width: 65px; background: var(--vscode-button-background,#3064ad); color: var(--vscode-button-foreground,#fff); }
-    #play:hover:enabled { background: var(--vscode-button-hoverBackground,#387ad9); }
-    #failure { text-align: left; color: var(--vscode-errorForeground,#ffa49c); overflow-wrap: anywhere; margin-bottom: 12px; }
+    #play { min-width: 65px; }
+    #play, #compare[aria-pressed=true] { background: var(--vscode-button-background,#3064ad); color: var(--vscode-button-foreground,#fff); }
+    #play:hover:enabled, #compare[aria-pressed=true]:hover { background: var(--vscode-button-hoverBackground,#387ad9); }
+    #failure, #referenceError { text-align: left; color: var(--vscode-errorForeground,#ffa49c); overflow-wrap: anywhere; margin-bottom: 12px; }
     .picker { min-width: 0; max-width: 100%; flex: 1 1 120px; flex-wrap: nowrap; }
     .picker select { min-width: 0; flex: 1; }
     #refresh { margin-left: auto; }
-    main { overflow: auto; border: 1px solid var(--vscode-panel-border,#41414b); border-radius: 5px;
-      height: clamp(180px, calc(100vh - 295px), 75vh); }
-    section { display: grid; place-items: center; width: max-content; min-width: 100%; min-height: 100%;
+    #captions { display: flex; text-align: center; font-size: 12px; margin-bottom: 6px; }
+    #captions > * { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #changeCount { font-variant-numeric: tabular-nums; }
+    #changeCount::before { content: '■'; color: #ff4099; margin-right: 4px; }
+    main { overflow: auto; flex: 1 0 160px; border: 1px solid var(--vscode-panel-border,#41414b); border-radius: 5px; }
+    section { display: flex; width: max-content; min-width: 100%; min-height: 100%;
       background: repeating-conic-gradient(#292c35 0 25%,#31343d 0 50%) 0 0 / 24px 24px; }
+    section > div { display: grid; place-items: center; flex: 1 0 auto; }
+    #referencePane { border-right: 1px solid var(--vscode-panel-border,#717382); }
     section.light { background: #f2eedd; }
     section.dark { background: #191925; }
     canvas { display: block; image-rendering: pixelated; }
@@ -47,10 +54,11 @@
     @media (max-width: 450px) {
       body { padding: 9px; }
       #spritePicker { flex-basis: 100%; }
+      #refPickers label { flex-direction: column; align-items: stretch; gap: 3px; }
+      #refPickers select { flex: none; }
       .options, nav { gap: 7px; }
       #count { order: 3; }
       nav label { margin-left: auto; }
-      main { height: clamp(160px,calc(100vh - 330px),70vh); }
     }
     #live { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; }
     #live strong { color: var(--vscode-testing-iconPassed,#6eddb3); }
@@ -64,9 +72,27 @@
     <label class="picker" id="spritePicker" hidden>Sprite <select id="sprite"></select></label>
     <label class="picker">Clip <select id="clip" disabled><option>All frames</option></select></label>
     <button id="refresh" title="Reload source and atlas pages">Refresh</button>
+    <button id="compare" aria-pressed="false" title="Pin this animation for comparison" disabled>Compare</button>
   </header>
   <button id="failure" hidden></button>
-  <main><section><canvas id="art" width="1" height="1" aria-label="Rendered sprite"></canvas></section></main>
+  <div id="comparison" hidden>
+    <div class="row">
+      <button id="pin" title="Replace the reference with the current animation">Pin current</button>
+      <button id="load">Load file…</button>
+      <label><input id="diff" type="checkbox"> Pixel diff</label>
+      <span id="changeCount" hidden></span>
+    </div>
+    <div id="referenceError" role="alert" hidden></div>
+    <div class="row" id="refPickers">
+      <label class="picker">Reference sprite <select id="refSprite"></select></label>
+      <label class="picker">Reference clip <select id="refClip"></select></label>
+    </div>
+    <div id="captions"><span id="refCaption"></span><span id="currentCaption"></span></div>
+  </div>
+  <main><section>
+    <div id="referencePane" hidden><canvas id="refArt" width="1" height="1" aria-label="Reference sprite"></canvas></div>
+    <div><canvas id="art" width="1" height="1" aria-label="Rendered sprite"></canvas></div>
+  </section></main>
   <nav aria-label="Playback">
     <button id="prev" aria-label="Previous frame" title="Previous frame (Left)" disabled>◀</button>
     <button id="play" title="Play or pause (Space)" disabled>Play</button>
@@ -90,12 +116,16 @@
   </div>
   <footer><span id="status" role="status"></span><span id="events"></span></footer>
   <script nonce="__NONCE__">
+    __COMPARISON__
     const api = acquireVsCodeApi()
     const find = id => document.getElementById(id)
-    const canvas = find('art'), ctx = canvas.getContext('2d'), viewport = document.querySelector('main')
+    const canvas = find('art'), ctx = canvas.getContext('2d', {willReadFrequently: true}), viewport = document.querySelector('main')
     const zoom = find('zoom'), onion = find('onion'), clip = find('clip'), seek = find('seek')
     const speed = find('speed'), sprites = find('sprite'), film = find('film'), failure = find('failure')
-    let atlas, sprite, order = [], step = 0, timer, request = 0
+    const compare = find('compare'), diff = find('diff'), refSprites = find('refSprite'), refClip = find('refClip')
+    const refCanvas = find('refArt'), refCtx = refCanvas.getContext('2d', {willReadFrequently: true})
+    const load = find('load'), refError = find('referenceError')
+    let atlas, sprite, reference, steps = [], order = [], step = 0, timer, request = 0
     function stop() {
       clearTimeout(timer)
       timer = undefined
@@ -103,15 +133,16 @@
     }
     function resize() {
       if (!sprite) return
-      const fit = Math.min(viewport.clientWidth / canvas.width, viewport.clientHeight / canvas.height)
+      const width = reference && !diff.checked ? (viewport.clientWidth - 1) / 2 : viewport.clientWidth
+      const fit = Math.min(width / canvas.width, viewport.clientHeight / canvas.height)
       const scale = zoom.value === 'fit' ? (fit >= 2 ? Math.floor(fit) : fit) : Number(zoom.value)
-      canvas.style.width = Math.max(1, Math.floor(canvas.width * scale)) + 'px'
-      canvas.style.height = Math.max(1, Math.floor(canvas.height * scale)) + 'px'
+      refCanvas.style.width = canvas.style.width = Math.max(1, Math.floor(canvas.width * scale)) + 'px'
+      refCanvas.style.height = canvas.style.height = Math.max(1, Math.floor(canvas.height * scale)) + 'px'
     }
-    function draw(context, index, opacity = 1) {
-      const frame = sprite.frames[order[index]]
+    function draw(context, index, opacity = 1, pages = atlas.pages, frames = sprite.frames) {
+      const frame = frames[index]
       context.globalAlpha = opacity
-      context.drawImage(atlas.pages[frame.page], ...frame.rect, ...frame.offset, frame.rect[2], frame.rect[3])
+      context.drawImage(pages[frame.page], ...frame.rect, ...frame.offset, frame.rect[2], frame.rect[3])
     }
     // A sliding window keeps work bounded for long clips. Each miniature
     // uses the same untrimmed coordinates as the main canvas.
@@ -128,9 +159,11 @@
           thumb.imageSmoothingEnabled = ratio < 1
           thumb.translate((80 - canvas.width * ratio) / 2, (80 - canvas.height * ratio) / 2)
           thumb.scale(ratio, ratio)
-          draw(thumb, i)
+          draw(thumb, order[i])
           btn.value = String(i)
-          btn.setAttribute('aria-label', 'Show frame ' + order[i])
+          btn.title = reference ? 'Reference frame ' + steps[i].reference + ', current frame ' + order[i] +
+            ' at ' + steps[i].start + ' ms' : 'Show frame ' + order[i]
+          btn.setAttribute('aria-label', btn.title)
           btn.append(mini, String(order[i]))
           btn.onclick = () => jump(i)
           film.append(btn)
@@ -138,44 +171,118 @@
       }
       for (const button of film.children) button.setAttribute('aria-current', Number(button.value) === step)
     }
+    function paintReference() {
+      const frame = steps[step].reference
+      refCtx.clearRect(0, 0, canvas.width, canvas.height)
+      draw(refCtx, frame, 1, reference.atlas.pages, reference.sprite.frames)
+      find('refCaption').textContent = 'Reference ' + frame + ' · ' + reference.name
+      find('currentCaption').textContent = 'Current ' + order[step] + (sprites.value ? ' · ' + sprites.value : '')
+      if (!diff.checked) return
+      // Compare untrimmed poses, before zoom or background. Bound readback
+      // allocations even for large source canvases.
+      let changed = 0
+      for (let y = 0; y < canvas.height; y += 128) {
+        const h = Math.min(128, canvas.height - y)
+        const current = ctx.getImageData(0, y, canvas.width, h)
+        const before = refCtx.getImageData(0, y, canvas.width, h)
+        changed += highlightChanges(current.data, before.data)
+        ctx.putImageData(current, 0, y)
+      }
+      find('changeCount').textContent = changed + (changed === 1 ? ' pixel changed' : ' pixels changed')
+    }
     function paint() {
       if (!sprite) return
       ctx.clearRect(0,0,canvas.width,canvas.height)
-      if (onion.checked && order.length > 1) {
-        draw(ctx,(step + order.length - 1) % order.length,.28)
-        if (order.length > 2) draw(ctx,(step + 1) % order.length,.15)
+      if (!reference && onion.checked && order.length > 1) {
+        draw(ctx, order[(step + order.length - 1) % order.length], .28)
+        if (order.length > 2) draw(ctx, order[(step + 1) % order.length], .15)
       }
-      draw(ctx, step)
+      draw(ctx, order[step])
+      if (reference) paintReference()
       seek.value = step
       const frame = sprite.frames[order[step]]
-      find('count').textContent = 'Frame ' + order[step] + ' · ' + frame.duration_ms + ' ms'
+      find('count').textContent = 'Frame ' + order[step] + ' · ' + steps[step].duration + ' ms'
       find('events').textContent = Array.isArray(frame.game?.events) ? frame.game.events.join(' · ') : ''
       thumbnails()
     }
-    function select() {
+    function layout() {
+      find('referencePane').hidden = !reference || diff.checked
+      find('changeCount').hidden = !diff.checked
+      paint()
+      resize()
+    }
+    function select(time = 0) {
       stop()
-      const tag = sprite.tags[clip.selectedIndex - 1] || { from: 0, to: sprite.frames.length - 1 }
-      order = Array.from({length: tag.to - tag.from + 1}, (_,i) => tag.from + i)
-      if (tag.direction === 'reverse') order.reverse()
-      if (tag.direction === 'pingpong') order.push(...order.slice(1,-1).reverse())
-      step = 0
+      const current = clipFrames(sprite, sprite.tags[clip.selectedIndex - 1])
+      const before = reference && clipFrames(reference.sprite, reference.sprite.tags[refClip.selectedIndex - 1])
+      steps = playbackSteps(current, before)
+      order = steps.map(s => s.current)
+      step = steps.findLastIndex(s => s.start <= time)
+      const [w, h] = reference?.sprite.source_size ?? [0, 0]
+      canvas.width = Math.max(sprite.source_size[0], w)
+      canvas.height = Math.max(sprite.source_size[1], h)
+      refCanvas.width = reference ? canvas.width : 1
+      refCanvas.height = reference ? canvas.height : 1
       seek.max = order.length - 1
       for (const id of ['seek','play','prev','next']) find(id).disabled = order.length < 2
-      const ms = order.reduce((n,i) => n + sprite.frames[i].duration_ms, 0)
+      const ms = steps.at(-1).start + steps.at(-1).duration
       find('status').textContent = canvas.width+' × '+canvas.height+' px · '+order.length+' steps · '+ms+' ms'
       film.replaceChildren()
-      resize()
-      paint()
+      layout()
     }
-    function selectSprite() {
+    function populateSprites(data, picker) {
+      const previous = sprites.value
+      picker.replaceChildren()
+      picker.parentElement.hidden = !data.sprites
+      if (data.sprites) {
+        for (const name of Object.keys(data.sprites)) picker.add(new Option(name, name))
+        if (Object.hasOwn(data.sprites, previous)) picker.value = previous
+      }
+    }
+    function populateClips(selected, picker, tagName) {
+      picker.replaceChildren(new Option('All frames'))
+      for (const tag of selected.tags) picker.add(new Option(tag.name))
+      picker.disabled = !selected.tags.length
+      picker.selectedIndex = selected.tags.findIndex(t => t.name === tagName) + 1
+    }
+    function selectSprite(tagName, time = 0) {
       sprite = atlas.sprites ? atlas.sprites[sprites.value] : atlas.sprite
-      clip.replaceChildren(new Option('All frames'))
-      for (const tag of sprite.tags) clip.add(new Option(tag.name))
-      clip.disabled = !sprite.tags.length
-      canvas.width = sprite.source_size[0]
-      canvas.height = sprite.source_size[1]
-      select()
+      populateClips(sprite, clip, tagName)
+      select(time)
     }
+    function selectReference(time) {
+      const data = reference.atlas
+      reference.sprite = data.sprites ? data.sprites[refSprites.value] : data.sprite
+      populateClips(reference.sprite, refClip, sprite.tags[clip.selectedIndex - 1]?.name)
+      refClip.parentElement.hidden = refClip.disabled
+      find('refPickers').hidden = !data.sprites && refClip.disabled
+      select(time)
+    }
+    function pin(data, name) {
+      reference = { atlas: data, name }
+      find('refCaption').title = name
+      refError.hidden = true
+      populateSprites(data, refSprites)
+      selectReference(steps[step].start)
+    }
+    compare.onclick = () => {
+      const opening = !reference
+      find('comparison').hidden = !opening
+      compare.setAttribute('aria-pressed', opening)
+      compare.title = opening ? 'Close comparison and release the reference' : 'Pin this animation for comparison'
+      onion.disabled = opening
+      onion.parentElement.hidden = opening
+      diff.checked = false
+      if (opening) pin(atlas, 'Snapshot')
+      else {
+        reference = undefined
+        select(steps[step].start)
+      }
+    }
+    find('pin').onclick = () => pin(atlas, 'Snapshot')
+    refSprites.onchange = () => selectReference(0)
+    refClip.onchange = () => select()
+    diff.onchange = layout
     function jump(i) {
       stop()
       step = (i + order.length) % order.length
@@ -187,15 +294,15 @@
         step = (step + 1) % order.length
         paint()
         play()
-      }, Math.min(0x7fffffff, sprite.frames[order[step]].duration_ms / Number(speed.value)))
+      }, Math.min(0x7fffffff, steps[step].duration / Number(speed.value)))
     }
     find('play').onclick = () => timer === undefined ? play() : stop()
     find('prev').onclick = () => jump(step - 1)
     find('next').onclick = () => jump(step + 1)
     find('refresh').onclick = () => api.postMessage({ action: 'refresh' })
     seek.oninput = () => jump(Number(seek.value))
-    clip.onchange = select
-    sprites.onchange = selectSprite
+    clip.onchange = () => select()
+    sprites.onchange = () => selectSprite()
     onion.onchange = paint
     zoom.onchange = resize
     speed.onchange = () => { if (timer !== undefined) { stop(); play() } }
@@ -212,7 +319,42 @@
         find('play').click()
       }
     })
+    async function decodeAtlas(data) {
+      const pages = await Promise.all(data.pages.map(async encoded => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + encoded
+        await image.decode()
+        return image
+      }))
+      return {sprite: data.sprite, sprites: data.sprites, pages}
+    }
+    let pending
+    load.onclick = () => {
+      stop()
+      pending = reference
+      refError.hidden = true
+      load.disabled = true
+      load.textContent = 'Loading…'
+      api.postMessage({ action: 'reference' })
+    }
+    async function loadReference(result) {
+      try {
+        if (result.cancelled || pending !== reference) return
+        if (result.error) throw new Error(result.error)
+        const data = await decodeAtlas(result.data)
+        if (pending === reference) pin(data, result.name)
+      } catch (e) {
+        if (pending !== reference) return
+        refError.hidden = false
+        refError.textContent = 'Cannot load reference. ' + e.message
+      } finally {
+        pending = undefined
+        load.disabled = false
+        load.textContent = 'Load file…'
+      }
+    }
     window.addEventListener('message', async ({data}) => {
+      if (data.reference) return loadReference(data.reference)
       const key = ++request
       if (data.waiting) {
         find('live').hidden = false
@@ -224,35 +366,19 @@
       if (!data.live) stop()
       try {
         if (data.error) throw new Error(data.error)
-        const pages = await Promise.all(data.pages.map(async encoded => {
-          const image = new Image()
-          image.src = 'data:image/png;base64,' + encoded
-          await image.decode()
-          return image
-        }))
+        const decoded = await decodeAtlas(data)
         if (key !== request) return
         const resume = data.live && timer !== undefined
-        const previousStep = step, previousClip = clip.value
         stop()
-        atlas = {sprite: data.sprite, sprites: data.sprites, pages}
+        atlas = decoded
         failure.hidden = true
-        const previous = sprites.value
-        sprites.replaceChildren()
-        find('spritePicker').hidden = !atlas.sprites
-        if (atlas.sprites) {
-          for (const name of Object.keys(atlas.sprites)) sprites.add(new Option(name, name))
-          if (Object.hasOwn(atlas.sprites, previous)) sprites.value = previous
-        }
-        selectSprite()
+        compare.disabled = false
+        populateSprites(atlas, sprites)
+        selectSprite(sprite?.tags[clip.selectedIndex - 1]?.name, data.live ? steps[step]?.start : 0)
         if (data.live) {
           find('live').hidden = false
           find('liveName').textContent = data.live.name
           find('revision').textContent = 'Revision ' + data.live.revision
-          if (sprite.tags.some(tag => tag.name === previousClip)) {
-            clip.value = previousClip
-            select()
-          }
-          jump(Math.min(previousStep, order.length - 1))
           if (resume && order.length > 1 && !document.hidden) play()
         }
       } catch (e) {
