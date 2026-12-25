@@ -148,7 +148,7 @@ follow the running binary automatically.
 
 ### Compact MCP discovery
 
-Run `atelier connect --compact` for Claude Code or Codex. For other clients,
+Run `atelier connect --compact claude codex` for Claude Code and Codex. For other clients,
 start stdio with `atelier --compact`, add `"args": ["--compact"]` to a stdio
 client registration, or run `atelier --http --compact`. The client receives
 seven tools for editing, inspecting, and exporting. Call `tool_help` with
@@ -161,10 +161,19 @@ default server configuration.
 
 `atelier connect` registers the MCP server across supported clients (`claude`,
 `codex`, `cursor`, `gemini`, `claude-desktop`, `windsurf`, `zed`) and installs
-bundled skills wherever supported; the [native installer](../README.md#install)
-runs it automatically. With no arguments it connects every detected client on
-`PATH` or in your home config directories; pass explicit client names to target
-specific ones.
+bundled skills wherever supported. With no client names it connects every
+detected client on `PATH` or in your home config directories.
+
+The [native installer](../README.md#install) runs `atelier connect --if-missing`.
+It adds missing servers, keeps existing `atelier` entries (including custom
+paths, arguments, environment, HTTP transport and compact mode), and refreshes
+bundled skills. Set `ATELIER_NO_CONNECT=1` to skip both steps. When installing
+an older binary without `--if-missing`, the installer skips agent setup.
+
+To **replace** a registration after moving the binary or changing modes, run
+`atelier connect cursor` or `atelier connect --compact codex` for that client.
+Review custom settings first. A bare `atelier connect` replaces registrations
+for all detected clients.
 
 The four default skills cover sprite creation, scene composition, art review,
 and pixel-bitmap TrueType fonts (also served over MCP Prompts and

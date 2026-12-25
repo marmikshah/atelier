@@ -16,13 +16,19 @@ use serde_json::{Map, Value, json};
 
 use crate::service;
 
-const USAGE: &str = "usage: atelier connect [--compact] [claude] [codex] [cursor] [gemini] [claude-desktop] [windsurf] [zed]
+const USAGE: &str = "usage: atelier connect [--if-missing] [--compact] [claude] [codex] [cursor] [gemini] [claude-desktop] [windsurf] [zed]
 
 Register atelier's MCP server with each client and install bundled skills where
 supported. With no names, connects every supported agent detected on PATH or in
-your home configuration directories. Run it again after moving the binary; it
-replaces the earlier registration. Pass --compact to register the seven-tool
-authoring interface.";
+your home configuration directories. By default this replaces the earlier
+registration. Pass --if-missing to keep existing registrations and still refresh
+skills. Pass --compact to use the seven-tool interface for new registrations.";
+
+#[derive(Default)]
+struct ConnectOptions {
+    if_missing: bool,
+    compact: bool,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JsonClient {
@@ -117,7 +123,12 @@ impl JsonClient {
             .is_some_and(|servers| servers.contains_key("atelier"))
     }
 
-    fn register(self, home: &Path, binary: &Path, compact: bool) -> Result<PathBuf, String> {
+    fn register(
+        self,
+        home: &Path,
+        binary: &Path,
+        options: &ConnectOptions,
+    ) -> Result<Option<PathBuf>, String> {
         let path = self.config_path(home);
         let mut root = read_json_object_or_empty(&path)?;
         let key = self.servers_key();
@@ -131,11 +142,14 @@ impl JsonClient {
                 key
             ));
         };
-        servers.insert("atelier".into(), self.entry_value(binary, compact));
+        if options.if_missing && servers.contains_key("atelier") {
+            return Ok(None);
+        }
+        servers.insert("atelier".into(), self.entry_value(binary, options.compact));
         let rendered = serde_json::to_string_pretty(&Value::Object(root))
             .map_err(|e| format!("{}: {e}", path.display()))?;
         crate::fsutil::write_text(&path, &format!("{rendered}\n"))?;
-        Ok(path)
+        Ok(Some(path))
     }
 
     fn unregister(self, home: &Path) -> Result<(), String> {
@@ -195,11 +209,9 @@ pub enum Mechanism {
     Cli {
         add: &'static [&'static str],
         remove: &'static [&'static str],
+        add_replaces: bool,
     },
-    Json {
-        client: JsonClient,
-        skills_target: Option<&'static str>,
-    },
+    Json(JsonClient),
 }
 
 /// A coding agent or MCP desktop client supported by `atelier connect`.
@@ -219,6 +231,7 @@ pub const AGENTS: &[Agent] = &[
         mechanism: Mechanism::Cli {
             add: &["mcp", "add", "--scope", "user", "atelier", "--"],
             remove: &["mcp", "remove", "--scope", "user", "atelier"],
+            add_replaces: false,
         },
     },
     Agent {
@@ -227,47 +240,33 @@ pub const AGENTS: &[Agent] = &[
         mechanism: Mechanism::Cli {
             add: &["mcp", "add", "atelier", "--"],
             remove: &["mcp", "remove", "atelier"],
+            add_replaces: true,
         },
     },
     Agent {
         command: "cursor",
         label: "Cursor",
-        mechanism: Mechanism::Json {
-            client: JsonClient::Cursor,
-            skills_target: Some("cursor"),
-        },
+        mechanism: Mechanism::Json(JsonClient::Cursor),
     },
     Agent {
         command: "gemini",
         label: "Gemini CLI",
-        mechanism: Mechanism::Json {
-            client: JsonClient::Gemini,
-            skills_target: Some("gemini"),
-        },
+        mechanism: Mechanism::Json(JsonClient::Gemini),
     },
     Agent {
         command: "claude-desktop",
         label: "Claude Desktop",
-        mechanism: Mechanism::Json {
-            client: JsonClient::ClaudeDesktop,
-            skills_target: None,
-        },
+        mechanism: Mechanism::Json(JsonClient::ClaudeDesktop),
     },
     Agent {
         command: "windsurf",
         label: "Windsurf",
-        mechanism: Mechanism::Json {
-            client: JsonClient::Windsurf,
-            skills_target: None,
-        },
+        mechanism: Mechanism::Json(JsonClient::Windsurf),
     },
     Agent {
         command: "zed",
         label: "Zed",
-        mechanism: Mechanism::Json {
-            client: JsonClient::Zed,
-            skills_target: None,
-        },
+        mechanism: Mechanism::Json(JsonClient::Zed),
     },
 ];
 
@@ -308,7 +307,7 @@ impl Agent {
     pub fn detected(&self, home: Option<&Path>) -> bool {
         match self.mechanism {
             Mechanism::Cli { .. } => command_on_path(self.command),
-            Mechanism::Json { client, .. } => client.detected(home),
+            Mechanism::Json(client) => client.detected(home),
         }
     }
 
@@ -325,18 +324,18 @@ impl Agent {
                         .status()
                         .is_ok_and(|status| status.success())
             }
-            Mechanism::Json { client, .. } => home.is_some_and(|h| client.is_registered(h)),
+            Mechanism::Json(client) => home.is_some_and(|h| client.is_registered(h)),
         }
     }
 
-    fn run_cli(&self, args: &[&str], server_args: &[&OsStr]) -> Result<(), String> {
+    fn run_cli(&self, args: &[&str], server_args: &[&OsStr]) -> Result<Vec<u8>, String> {
         let mut command = Command::new(self.command);
         command.args(args).args(server_args).stdin(Stdio::null());
         let output = command
             .output()
             .map_err(|error| format!("{}: {error}", self.command))?;
         if output.status.success() {
-            return Ok(());
+            return Ok(output.stdout);
         }
         let detail = String::from_utf8_lossy(&output.stderr);
         let detail = detail.trim();
@@ -351,8 +350,8 @@ impl Agent {
     /// Remove the registration `connect` made.
     pub fn unregister(&self, home: Option<&Path>) -> Result<(), String> {
         match self.mechanism {
-            Mechanism::Cli { remove, .. } => self.run_cli(remove, &[]),
-            Mechanism::Json { client, .. } => {
+            Mechanism::Cli { remove, .. } => self.run_cli(remove, &[]).map(|_| ()),
+            Mechanism::Json(client) => {
                 let home = home.ok_or_else(|| {
                     format!("{}: HOME is not set; cannot locate config", self.label)
                 })?;
@@ -361,48 +360,71 @@ impl Agent {
         }
     }
 
-    /// Register `binary` as the client's `atelier` server, replacing any
-    /// earlier registration, and install bundled skills where supported.
-    fn connect(&self, binary: &Path, home: &Path, compact: bool) -> Result<Vec<String>, String> {
-        match self.mechanism {
-            Mechanism::Cli { add, .. } => {
-                // Claude refuses to add over an existing name; Codex overwrites.
-                let _ = self.unregister(Some(home));
-                let mut server_args = vec![binary.as_os_str()];
-                if compact {
-                    server_args.push(OsStr::new("--compact"));
-                }
-                self.run_cli(add, &server_args)?;
-                let skills = crate::skills::target_directory(self.command, home)
-                    .ok_or_else(|| format!("{}: no skills folder is known", self.command))?;
-                let count = crate::skills::write_to(&skills)?;
-                Ok(vec![
-                    format!("MCP server registered → {}", tilde(binary, home)),
-                    format!("{count} skills installed in {}", tilde(&skills, home)),
-                ])
-            }
-            Mechanism::Json {
-                client,
-                skills_target,
+    /// Codex's add overwrites an existing registration. A failed `mcp get`
+    /// cannot distinguish a missing name from a broken CLI or config.
+    fn codex_registered(&self) -> Result<bool, String> {
+        #[derive(serde::Deserialize)]
+        struct Server {
+            name: String,
+        }
+        let list = self.run_cli(&["mcp", "list", "--json"], &[])?;
+        let servers: Vec<Server> = serde_json::from_slice(&list)
+            .map_err(|e| format!("cannot read `codex mcp list --json`: {e}"))?;
+        Ok(servers.iter().any(|s| s.name == "atelier"))
+    }
+
+    fn connect(
+        &self,
+        binary: &Path,
+        home: &Path,
+        options: &ConnectOptions,
+    ) -> Result<Vec<String>, String> {
+        let kept = "existing MCP registration kept";
+        let registration = match self.mechanism {
+            Mechanism::Cli {
+                add, add_replaces, ..
             } => {
-                let config_path = client.register(home, binary, compact)?;
-                let mut done = vec![format!(
+                // Claude refuses duplicate names, so a failed lookup can
+                // safely fall through to add. Only explicit replacement
+                // should ever remove an existing Claude registration.
+                let keep = options.if_missing
+                    && if add_replaces {
+                        self.codex_registered()?
+                    } else {
+                        self.registered(Some(home))
+                    };
+                if keep {
+                    kept.to_owned()
+                } else {
+                    if !options.if_missing && !add_replaces {
+                        let _ = self.unregister(Some(home));
+                    }
+                    let mut server_args = vec![binary.as_os_str()];
+                    if options.compact {
+                        server_args.push(OsStr::new("--compact"));
+                    }
+                    self.run_cli(add, &server_args)?;
+                    format!("MCP server registered → {}", tilde(binary, home))
+                }
+            }
+            Mechanism::Json(client) => match client.register(home, binary, options)? {
+                Some(config_path) => format!(
                     "MCP server registered in {} → {}",
                     tilde(&config_path, home),
                     tilde(binary, home)
-                )];
-                if let Some(target) = skills_target {
-                    let skills = crate::skills::target_directory(target, home)
-                        .ok_or_else(|| format!("{target}: no skills folder is known"))?;
-                    let count = crate::skills::write_to(&skills)?;
-                    done.push(format!(
-                        "{count} skills installed in {}",
-                        tilde(&skills, home)
-                    ));
-                }
-                Ok(done)
-            }
+                ),
+                None => kept.to_owned(),
+            },
+        };
+        let mut done = vec![registration];
+        if let Some(skills) = crate::skills::target_directory(self.command, home) {
+            let count = crate::skills::write_to(&skills)?;
+            done.push(format!(
+                "{count} skills installed in {}",
+                tilde(&skills, home)
+            ));
         }
+        Ok(done)
     }
 }
 
@@ -429,14 +451,19 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     let mut chosen: Vec<&'static Agent> = Vec::new();
-    let compact = args.iter().any(|arg| arg == "--compact");
-    for arg in args.iter().filter(|arg| *arg != "--compact") {
-        match Agent::by_command(arg) {
-            Some(agent) if !chosen.iter().any(|c| c.command == agent.command) => chosen.push(agent),
-            Some(_) => {}
-            None => {
-                eprintln!("atelier: unknown agent '{arg}'\n\n{USAGE}");
-                return 2;
+    let mut options = ConnectOptions::default();
+    for arg in args {
+        match arg.as_str() {
+            "--compact" => options.compact = true,
+            "--if-missing" => options.if_missing = true,
+            _ => {
+                let Some(agent) = Agent::by_command(arg) else {
+                    eprintln!("atelier: unknown agent '{arg}'\n\n{USAGE}");
+                    return 2;
+                };
+                if !chosen.contains(&agent) {
+                    chosen.push(agent);
+                }
             }
         }
     }
@@ -478,7 +505,7 @@ pub fn run(args: &[String]) -> i32 {
             failed = true;
             continue;
         }
-        match agent.connect(&binary, &home, compact) {
+        match agent.connect(&binary, &home, &options) {
             Ok(done) => {
                 for what in done {
                     println!("✓ {}: {what}", agent.label);

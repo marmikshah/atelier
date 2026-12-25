@@ -74,9 +74,17 @@ jobs:
         run: |
           set -euo pipefail
           export HOME="$RUNNER_TEMP/home"
-          mkdir -p "$HOME"
-          ATELIER_DOWNLOAD_URL="file://$RUNNER_TEMP/release" sh install.sh
+          mkdir -p "$HOME/.cursor"
+          export ATELIER_DOWNLOAD_URL="file://$RUNNER_TEMP/release"
+          sh install.sh
           bin="$HOME/.local/bin/atelier"
+          config="$HOME/.cursor/mcp.json"
+          grep -q '"atelier"' "$config"
+          printf '%s\n' '{"mcpServers":{"atelier":{"command":"custom","args":["--compact"]}}}' > "$config"
+          cp "$config" "$config.before"
+          sh install.sh
+          cmp "$config.before" "$config"
+          test -f "$HOME/.cursor/skills/atelier-sprite/SKILL.md"
           "$bin" --version
           "$bin" call doc_new '{"name":"smoke","width":8,"height":8}' > /dev/null
           # A valid checksum alone doesn't guarantee the new binary can start.
@@ -194,8 +202,21 @@ jobs:
           $env:ATELIER_INSTALL_DIR = $InstallDir
           $env:ATELIER_DOWNLOAD_URL = $Release
           $env:ATELIER_NO_MODIFY_PATH = '1'
-          $env:ATELIER_NO_CONNECT = '1'
+          $env:HOME = Join-Path $env:RUNNER_TEMP 'home'
+          $env:APPDATA = Join-Path $env:HOME 'AppData\Roaming'
+          $Cursor = Join-Path $env:HOME '.cursor'
+          New-Item -ItemType Directory -Path $Cursor -Force | Out-Null
+          $Config = Join-Path $Cursor 'mcp.json'
           pwsh -NoProfile -File install.ps1
+          if ($LASTEXITCODE -ne 0 -or -not (Get-Content -Raw $Config | ConvertFrom-Json).mcpServers.atelier) {
+              throw 'Fresh install did not register Cursor'
+          }
+          $Custom = '{"mcpServers":{"atelier":{"command":"custom","args":["--compact"]}}}'
+          Set-Content -LiteralPath $Config -Value $Custom -NoNewline
+          pwsh -NoProfile -File install.ps1
+          if ($LASTEXITCODE -ne 0 -or (Get-Content -Raw $Config) -cne $Custom) {
+              throw 'Upgrade failed to preserve the Cursor registration'
+          }
           $Bin = Join-Path $InstallDir 'atelier.exe'
           & $Bin --version
           & $Bin call doc_new '{"name":"smoke","width":8,"height":8}' | Out-Null

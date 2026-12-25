@@ -9,17 +9,20 @@ use std::path::{Path, PathBuf};
 pub use atelier_mcp::skills::{ALL, Skill};
 
 /// Skill search directories relative to the user's home, in installation order.
+pub(crate) const TARGETS: &[(&str, &str)] = &[
+    ("claude", ".claude"),
+    ("codex", ".agents"),
+    ("cursor", ".cursor"),
+    ("gemini", ".gemini"),
+];
+
 pub(crate) fn target_directories(
     home: &Path,
 ) -> impl Iterator<Item = (&'static str, PathBuf)> + '_ {
-    [
-        ("claude", ".claude"),
-        ("codex", ".agents"),
-        ("cursor", ".cursor"),
-        ("gemini", ".gemini"),
-    ]
-    .into_iter()
-    .map(move |(name, root)| (name, home.join(root).join("skills")))
+    TARGETS
+        .iter()
+        .copied()
+        .map(move |(name, root)| (name, home.join(root).join("skills")))
 }
 
 pub(crate) fn target_directory(target: &str, home: &Path) -> Option<PathBuf> {
