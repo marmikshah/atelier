@@ -207,7 +207,26 @@ jobs:
           $Cursor = Join-Path $env:HOME '.cursor'
           New-Item -ItemType Directory -Path $Cursor -Force | Out-Null
           $Config = Join-Path $Cursor 'mcp.json'
+          # npm puts both a Unix shim and a Windows batch file in the same directory.
+          $Launchers = Join-Path $env:HOME 'agent launchers'
+          New-Item -ItemType Directory -Path $Launchers -Force | Out-Null
+          $env:Path = "$Launchers;$env:Path"
+          Set-Content -LiteralPath (Join-Path $Launchers 'codex') -Value '#!/bin/sh'
+          @'
+          @echo off
+          if "%~2"=="list" (
+            if exist "%~dp0registered" (echo [{"name":"atelier"}]) else (echo [])
+            exit /b 0
+          )
+          if not "%~2"=="add" exit /b 1
+          if exist "%~dp0registered" exit /b 1
+          echo registered>"%~dp0registered"
+          exit /b 0
+          '@ | Set-Content -LiteralPath (Join-Path $Launchers 'codex.cmd') -Encoding ascii
           pwsh -NoProfile -File install.ps1
+          if (-not (Test-Path -LiteralPath (Join-Path $Launchers 'registered'))) {
+              throw 'Fresh install did not register Codex using codex.cmd'
+          }
           if ($LASTEXITCODE -ne 0 -or -not (Get-Content -Raw $Config | ConvertFrom-Json).mcpServers.atelier) {
               throw 'Fresh install did not register Cursor'
           }

@@ -100,8 +100,8 @@ impl JsonClient {
     fn detected(self, home: Option<&Path>) -> bool {
         match self {
             Self::Gemini => {
-                command_on_path("gemini")
-                    || command_on_path("agy")
+                agent_command("gemini").is_some()
+                    || agent_command("agy").is_some()
                     || home.is_some_and(|h| h.join(".gemini").is_dir())
             }
             Self::Cursor | Self::ClaudeDesktop | Self::Windsurf | Self::Zed => {
@@ -270,32 +270,36 @@ pub const AGENTS: &[Agent] = &[
     },
 ];
 
-/// Whether `program` resolves to an executable file on `PATH`.
-pub(crate) fn command_on_path(program: &str) -> bool {
-    let Some(path) = std::env::var_os("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path).any(|dir| is_executable_in_dir(&dir, program))
+/// Use the same PATH lookup for detection and execution. Unix can launch
+/// the bare name. Windows needs the extension for batch launchers.
+fn agent_command(program: &str) -> Option<Command> {
+    let path = std::env::var_os("PATH")?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::env::split_paths(&path)
+            .any(|dir| {
+                std::fs::metadata(dir.join(program))
+                    .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+            })
+            .then(|| Command::new(program))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::split_paths(&path)
+            .find_map(|dir| windows_launcher(&dir, program))
+            .map(Command::new)
+    }
 }
 
-#[cfg(unix)]
-fn is_executable_in_dir(dir: &Path, program: &str) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::metadata(dir.join(program))
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable_in_dir(dir: &Path, program: &str) -> bool {
-    if dir.join(program).is_file() {
-        return true;
-    }
-    for ext in ["exe", "cmd", "bat"] {
-        if dir.join(format!("{program}.{ext}")).is_file() {
-            return true;
-        }
-    }
-    false
+#[cfg(any(not(unix), test))]
+fn windows_launcher(dir: &Path, program: &str) -> Option<PathBuf> {
+    // npm can put an extensionless Unix shell script next to the .cmd shim.
+    ["exe", "cmd", "bat"]
+        .into_iter()
+        .map(|ext| dir.join(format!("{program}.{ext}")))
+        .find(|path| path.is_file())
+        .and_then(|path| std::path::absolute(path).ok())
 }
 
 impl Agent {
@@ -306,7 +310,7 @@ impl Agent {
     /// Whether this client is detected on the machine during bare `atelier connect`.
     pub fn detected(&self, home: Option<&Path>) -> bool {
         match self.mechanism {
-            Mechanism::Cli { .. } => command_on_path(self.command),
+            Mechanism::Cli { .. } => agent_command(self.command).is_some(),
             Mechanism::Json(client) => client.detected(home),
         }
     }
@@ -314,22 +318,22 @@ impl Agent {
     /// Whether this client currently has an `atelier` MCP server registered.
     pub fn registered(&self, home: Option<&Path>) -> bool {
         match self.mechanism {
-            Mechanism::Cli { .. } => {
-                command_on_path(self.command)
-                    && Command::new(self.command)
-                        .args(["mcp", "get", "atelier"])
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .is_ok_and(|status| status.success())
-            }
+            Mechanism::Cli { .. } => agent_command(self.command).is_some_and(|mut command| {
+                command
+                    .args(["mcp", "get", "atelier"])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
+            }),
             Mechanism::Json(client) => home.is_some_and(|h| client.is_registered(h)),
         }
     }
 
     fn run_cli(&self, args: &[&str], server_args: &[&OsStr]) -> Result<Vec<u8>, String> {
-        let mut command = Command::new(self.command);
+        let mut command = agent_command(self.command)
+            .ok_or_else(|| format!("`{}` is not on PATH", self.command))?;
         command.args(args).args(server_args).stdin(Stdio::null());
         let output = command
             .output()
@@ -500,11 +504,6 @@ pub fn run(args: &[String]) -> i32 {
     };
     let mut failed = false;
     for agent in chosen {
-        if matches!(agent.mechanism, Mechanism::Cli { .. }) && !command_on_path(agent.command) {
-            eprintln!("✗ {}: `{}` is not on PATH", agent.label, agent.command);
-            failed = true;
-            continue;
-        }
         match agent.connect(&binary, &home, &options) {
             Ok(done) => {
                 for what in done {
@@ -522,5 +521,23 @@ pub fn run(args: &[String]) -> i32 {
     } else {
         eprintln!("Start a new agent session to use atelier.");
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_launcher_prefers_native_executables_and_skips_unix_shims() {
+        let bin = tempfile::tempdir().unwrap();
+        let dir = bin.path();
+        std::fs::write(dir.join("codex"), "#!/bin/sh").unwrap();
+        assert!(windows_launcher(dir, "codex").is_none());
+        for filename in ["codex.bat", "codex.cmd", "codex.exe"] {
+            let path = dir.join(filename);
+            std::fs::write(&path, "").unwrap();
+            assert_eq!(windows_launcher(dir, "codex"), Some(path));
+        }
     }
 }
