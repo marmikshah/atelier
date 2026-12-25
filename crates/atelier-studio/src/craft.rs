@@ -45,6 +45,51 @@ pub(super) const MID_MAX: u8 = 170;
 /// turn a tiny request into disproportionate allocation and CPU work.
 const MAX_PALETTE_RAMP_COLORS: usize = 256;
 
+/// Generate the same ordered ramps for saved documents and in-memory scoring.
+pub(super) fn palette_ramps(
+    base: [u8; 4],
+    scheme: PaletteScheme,
+    count: usize,
+    value_lo: Option<f32>,
+    value_hi: Option<f32>,
+    hue_shift: f32,
+    sat_curve: SaturationCurve,
+    anchor_midtone: bool,
+) -> Result<Vec<Vec<[u8; 4]>>, String> {
+    let minimum = if scheme == PaletteScheme::Mono { 1 } else { 2 };
+    if !(minimum..=MAX_PALETTE_RAMP_COLORS).contains(&count) {
+        return Err(format!(
+            "palette count for {scheme:?} must be {minimum}..={MAX_PALETTE_RAMP_COLORS}, got {count}"
+        ));
+    }
+    let offsets: &[f32] = match scheme {
+        PaletteScheme::Mono => &[0.0],
+        PaletteScheme::Complementary => &[0.0, 180.0],
+        PaletteScheme::Triadic => &[0.0, 120.0, 240.0],
+        PaletteScheme::Analogous => &[0.0, 30.0, -30.0],
+        PaletteScheme::Split => &[0.0, 150.0, 210.0],
+        PaletteScheme::Tetradic => &[0.0, 90.0, 180.0, 270.0],
+    };
+    let (lb, cb, hb) = raster::oklab_to_oklch(raster::srgb_to_oklab(base));
+    let lo = value_lo.unwrap_or((lb - 0.32).max(0.04));
+    let hi = value_hi.unwrap_or((lb + 0.32).min(0.97));
+    let mut ramps = Vec::with_capacity(offsets.len());
+    for off in offsets {
+        let rgb = raster::oklab_to_srgb(raster::oklch_to_oklab((lb, cb, hb + off)));
+        let anchor = [rgb[0], rgb[1], rgb[2], 255];
+        ramps.push(raster::make_ramp_oklch(
+            anchor,
+            count,
+            lo,
+            hi,
+            hue_shift,
+            sat_curve,
+            anchor_midtone,
+        ));
+    }
+    Ok(ramps)
+}
+
 impl Studio {
     // -- doc_layer_ops: the structural backbone ----------------------------
 
@@ -65,7 +110,7 @@ impl Studio {
         let mut new_index = None;
         match action {
             LayerOp::Move => doc.move_layer(index, to_index.ok_or("move needs to_index")?)?,
-            LayerOp::Insert => new_index = Some(doc.insert_layer(index, name, opacity, blend)),
+            LayerOp::Insert => new_index = Some(doc.insert_layer(index, name, opacity, blend)?),
             LayerOp::Delete => doc.delete_layer(index)?,
             LayerOp::Rename => doc.rename_layer(index, name.ok_or("rename needs name")?)?,
             LayerOp::Duplicate => new_index = Some(doc.duplicate_layer(index)?),
@@ -170,38 +215,16 @@ impl Studio {
         anchor_midtone: bool,
         set_doc: Option<&str>,
     ) -> Result<Value, String> {
-        let minimum = if scheme == PaletteScheme::Mono { 1 } else { 2 };
-        if !(minimum..=MAX_PALETTE_RAMP_COLORS).contains(&count) {
-            return Err(format!(
-                "palette count for {scheme:?} must be {minimum}..={MAX_PALETTE_RAMP_COLORS}, got {count}"
-            ));
-        }
-        let offsets: Vec<f32> = match scheme {
-            PaletteScheme::Mono => vec![0.0],
-            PaletteScheme::Complementary => vec![0.0, 180.0],
-            PaletteScheme::Triadic => vec![0.0, 120.0, 240.0],
-            PaletteScheme::Analogous => vec![0.0, 30.0, -30.0],
-            PaletteScheme::Split => vec![0.0, 150.0, 210.0],
-            PaletteScheme::Tetradic => vec![0.0, 90.0, 180.0, 270.0],
-        };
-        let (lb, cb, hb) = raster::oklab_to_oklch(raster::srgb_to_oklab(base));
-        let lo = value_lo.unwrap_or((lb - 0.32).max(0.04));
-        let hi = value_hi.unwrap_or((lb + 0.32).min(0.97));
-        let per = count;
-        let mut ramps: Vec<Vec<[u8; 4]>> = Vec::new();
-        for off in &offsets {
-            let rgb = raster::oklab_to_srgb(raster::oklch_to_oklab((lb, cb, hb + off)));
-            let anchor = [rgb[0], rgb[1], rgb[2], 255];
-            ramps.push(raster::make_ramp_oklch(
-                anchor,
-                per,
-                lo,
-                hi,
-                hue_shift,
-                sat_curve,
-                anchor_midtone,
-            ));
-        }
+        let ramps = palette_ramps(
+            base,
+            scheme,
+            count,
+            value_lo,
+            value_hi,
+            hue_shift,
+            sat_curve,
+            anchor_midtone,
+        )?;
         let flat: Vec<[u8; 4]> = ramps.iter().flatten().copied().collect();
         let hex: Vec<String> = flat.iter().map(|c| crate::hex_rgb(c)).collect();
         // Evenness validation on the primary ramp.
@@ -417,6 +440,36 @@ mod tests {
     fn draw(s: &Studio, id: &str, frame: usize, op: &str, params: Value) -> Value {
         s.doc_draw(id, 0, frame, None, op, params.as_object().unwrap().clone())
             .unwrap()
+    }
+
+    #[test]
+    fn palette_ramps_preserve_default_lightness_and_scheme_order() {
+        use PaletteScheme::*;
+
+        for (scheme, midtones) in [
+            (Mono, &["#806040"][..]),
+            (Complementary, &["#806040", "#496b89"]),
+            (Triadic, &["#806040", "#39736c", "#705e84"]),
+            (Analogous, &["#806040", "#72673c", "#875a4e"]),
+            (Split, &["#806040", "#39707e", "#5d648b"]),
+            (Tetradic, &["#806040", "#497258", "#496b89", "#7e5a75"]),
+        ] {
+            let ramps = palette_ramps(
+                [128, 96, 64, 255],
+                scheme,
+                3,
+                None,
+                None,
+                20.0,
+                SaturationCurve::default(),
+                true,
+            )
+            .unwrap();
+            assert_eq!(crate::hex_rgb(&ramps[0][0]), "#1e1108");
+            assert_eq!(crate::hex_rgb(&ramps[0][2]), "#d3c7b5");
+            let actual: Vec<_> = ramps.iter().map(|r| crate::hex_rgb(&r[1])).collect();
+            assert_eq!(actual, midtones, "{scheme:?}");
+        }
     }
 
     #[test]

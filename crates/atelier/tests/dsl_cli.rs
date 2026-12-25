@@ -201,3 +201,79 @@ draw L1 F0..3 particles colors=[4,3,2] count=4 kind=flame life=4 radius=2 seed=3
 
     let _ = fs::remove_dir_all(&root);
 }
+
+fn check_layer_program(edits: &str, expected_error: Option<&str>) {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("library");
+    let coin = include_str!("../../../docs/examples/coin.adsl");
+    fs::write(temp.path().join("coin.adsl"), format!("{coin}\n{edits}\n")).unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_atelier"))
+            .current_dir(temp.path())
+            .env("ATELIER_HOME", &home)
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.success(),
+            expected_error.is_none(),
+            "{args:?}: {output:?}"
+        );
+        output
+    };
+
+    let score = run(&["dsl", "score", "coin.adsl"]);
+    assert!(!home.exists(), "scoring must stay in memory");
+    let report: Value = serde_json::from_slice(&score.stdout).unwrap();
+    assert_eq!(report["valid"], expected_error.is_none());
+    assert_eq!(
+        report["r_exec"],
+        if expected_error.is_some() { 0.0 } else { 1.0 }
+    );
+    let replay = run(&["replay", "coin.adsl"]);
+    let pack = run(&["pack", "coin.adsl", "--out", "atlas"]);
+    if let Some(error) = expected_error {
+        assert_eq!(report["total_reward"], 0.0);
+        assert!(
+            report["error"].as_str().unwrap().contains(error),
+            "{report}"
+        );
+        for output in [replay, pack] {
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(error),
+                "{output:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn score_replay_and_pack_agree_on_layer_name_bytes() {
+    let error = Some("layer name is 1025 UTF-8 bytes");
+    for op in ["add", "insert index=0", "rename index=0"] {
+        for name in ["a".repeat(1024), "é".repeat(512)] {
+            check_layer_program(&format!("layer {op} name=\"{name}\""), None);
+            check_layer_program(&format!("layer {op} name=\"{name}x\""), error);
+        }
+    }
+
+    // The duplicate's generated " copy" suffix consumes five bytes.
+    for source in ["a".repeat(1019), "é".repeat(509) + "a"] {
+        let duplicate =
+            |name: &str| format!("layer rename index=0 name=\"{name}\"\nlayer duplicate index=0");
+        check_layer_program(&duplicate(&source), None);
+        check_layer_program(&duplicate(&(source + "x")), error);
+    }
+}
+
+#[test]
+fn score_replay_and_pack_agree_on_layer_count() {
+    let full = "layer add\n".repeat(255); // The coin starts with one layer.
+    check_layer_program(&format!("{full}layer rename index=0 name=full"), None);
+    for op in ["add", "insert index=0", "duplicate index=0"] {
+        check_layer_program(
+            &format!("{full}layer {op}"),
+            Some("document has 257 layers"),
+        );
+    }
+}
