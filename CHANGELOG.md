@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - [Animate from keyframes](docs/running.md#animate-from-keyframes) with the optional `motion` Cargo feature. Use `repeat.motion` for looping integer tracks, gravity and spring follow-through. The build also includes the `atelier-motion` agent guide. Exported recipes replay on standard builds.
+- Install [Atelier Sprite Preview](integrations/vscode/README.md) from the VSIX attached to CI builds and releases. Preview sources with a local binary or Docker, follow a live document and compare two animations in one extension.
+- Run [visual regression benchmarks](tools/visuals/README.md) with `python3 tools/visual_bench.py --out target/visual-bench`. The offline report shows timing changes, clip changes and pixel differences.
 
 ## [0.5.0] - 2026-12-17
 
