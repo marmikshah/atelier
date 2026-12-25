@@ -14,7 +14,7 @@ func _init():
 	var valid = (
 		frames.get_frame_count(glide) == 4 and frames.get_frame_duration(glide, 3) == 80
 		and frames.get_frame_duration("finch__rewind", 0) == 160
-		and frames.get_frame_count("finch__hover") == 1 and frames.has_animation("star")
+		and frames.get_frame_count("finch__hover") == 1 and frames.get_frame_duration("star", 0) == 1
 		and frames.get_animation_speed(glide) == 1000 and first.get_size() == Vector2(12,10)
 		and first.margin.position == Vector2(2,3) and third.margin.position == Vector2(2,1)
 		and first.region == third.region and first.atlas == third.atlas

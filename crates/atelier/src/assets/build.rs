@@ -474,7 +474,7 @@ impl Manifest {
         force: bool,
     ) -> Result<bool, String> {
         let mut hash = blake3::Hasher::new();
-        hash.update(b"project-atlas-v1");
+        hash.update(b"project-atlas-v2");
         hash.update(&serde_json::to_vec(atlas).map_err(|e| e.to_string())?);
         for name in &atlas.assets {
             hash.update(members[name.as_str()].1.as_bytes());

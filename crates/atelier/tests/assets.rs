@@ -742,6 +742,10 @@ fn project_atlas_uses_named_assets_and_invalidates_only_dependent_pages() {
 fn packed_project_matches_direct_pack_and_protects_unrelated_files() {
     let tmp = example();
     let d = tmp.path();
+    let source = format!(
+        "{COIN}\nframe duration frame=0 duration_ms=0\nframe duration frame=1 duration_ms=1\nframe duration frame=2 duration_ms=4294967295\n"
+    );
+    fs::write(d.join("coin.adsl"), &source).unwrap();
     let manifest =
         format!("{PROJECT}\n[[atlases]]\nname=\"game\"\nassets=[\"spark\",\"coin\"]\ntrim=true\n");
     let f = d.join("atelier.toml");
@@ -765,6 +769,14 @@ fn packed_project_matches_direct_pack_and_protects_unrelated_files() {
             "--trim",
         ],
     );
+    let index: Value =
+        serde_json::from_slice(&fs::read(d.join("generated/game.json")).unwrap()).unwrap();
+    let frames = &index["sprites"]["coin"]["frames"];
+    assert_eq!(frames[0]["duration_ms"], 1);
+    assert_eq!(frames[1]["duration_ms"], 1);
+    assert_eq!(frames[2]["duration_ms"], u32::MAX);
+    assert_eq!(frames[3]["duration_ms"], 100);
+    assert_eq!(fs::read_to_string(d.join("coin.adsl")).unwrap(), source);
     for file in ["game-0.png", "game.json"] {
         assert_eq!(
             fs::read(d.join("generated").join(file)).unwrap(),
