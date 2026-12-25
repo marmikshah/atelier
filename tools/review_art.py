@@ -75,6 +75,13 @@ def pack(binary, path):
     )
 
 
+def changed_clips(diff):
+    return [
+        dict(name=change["name"], occurrence=change["occurrence"])
+        for change in diff.get("tag_changes", [])
+    ]
+
+
 def compare(binary, before, after, name):
     with tempfile.TemporaryDirectory() as temp:
         d = Path(temp)
@@ -90,7 +97,7 @@ def compare(binary, before, after, name):
         summary = "Added" if a is None else "Removed"
         tags = []
         if diff is not None:
-            tags = [change["name"] for change in diff.get("tag_changes", [])]
+            tags = changed_clips(diff)
             summary = f"{diff['changed_pixels']:,} changed pixels · {len(diff['changes'])} affected frames · {len(tags)} changed clips"
         return dict(
             name=name,
@@ -102,7 +109,10 @@ def compare(binary, before, after, name):
 
 
 def write_html(destination, payload):
-    html = Path(__file__).with_name("review_art.html").read_text()
+    tools = Path(__file__).resolve().parent
+    html = (tools / "review_art.html").read_text()
+    comparison = (tools.parent / "integrations/vscode/comparison.js").read_text()
+    html = html.replace("@@COMPARISON@@", comparison)
     (destination / "index.html").write_text(
         html.replace("@@REPORT@@", json.dumps(payload).replace("<", r"\u003c")),
         encoding="utf-8",

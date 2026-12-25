@@ -50,6 +50,8 @@ Open the source and run **Atelier: Open Preview**. A-DSL, recipe and `*.atelier.
 
 Click **Compare** to pin the current render on the left. Edit the source, let an agent update the live document or choose another sprite on the right. **Pin current** replaces the reference. **Load file…** takes a snapshot from another source file or atlas. Use the reference menus to choose a different sprite or clip. Click **Compare** again to release the reference.
 
+When clips share a name, the menus number them in source order, such as `blink (1)` and `blink (2)`. Pinning and live updates keep the selected occurrence if it still exists.
+
 Both clips start together. Playback, the scrubber and the arrow keys visit every frame change in either clip, including reverse and ping-pong steps. The shorter clip holds its last pose until both restart together.
 
 Enable **Pixel diff** to highlight changed pixels in pink and see the count for the current step. The comparison restores trimmed frame offsets and aligns both canvases at the top left, padding missing space with transparency. It counts colour or opacity changes, ignoring hidden colours in fully transparent pixels. Zoom and the canvas background have no effect on the result.

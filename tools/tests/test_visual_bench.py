@@ -83,6 +83,18 @@ class VisualBench(unittest.TestCase):
         payload = json.loads(page.split("const report=", 1)[1].splitlines()[0])
         self.assertEqual(len(payload["rows"][0]["sample"]["images"]), 3)
 
+    def test_report_preselects_the_changed_occurrence(self):
+        cases = self.suite(
+            repeated=FINCH.read_text() + "tag 1..2 blink direction=reverse\n"
+        )
+        self.bench(cases, status=1)
+        page = (self.out / "index.html").read_text()
+        payload = json.loads(page.split("const report=", 1)[1].splitlines()[0])
+        row = payload["rows"][0]
+        self.assertEqual(row["tags"], [dict(name="blink", occurrence=1)])
+        self.assertIn("clips changed: blink (2)", row["summary"])
+        self.assertNotIn("@@COMPARISON@@", page)
+
     def test_errors_are_reported_without_dropping_later_cases(self):
         cases = self.suite(invalid="bad", original=FINCH.read_text())
         self.bench(cases, status=2)

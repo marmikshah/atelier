@@ -7,7 +7,7 @@ cargo build --locked -p atelier
 python3 tools/visual_bench.py --out target/visual-bench
 ```
 
-Open `target/visual-bench/index.html` offline. Both animations run on a shared clock. Pause, scrub or choose a named clip. A still comparison below the player highlights changed pixels in pink. The benchmark measures fidelity to a reference. Use the player to judge whether an intentional change improves the art.
+Open `target/visual-bench/index.html` offline. Both animations run on a shared clock. The shorter clip holds its last pose until both restart together. Pause, scrub or choose a named clip. The menu numbers repeated names in source order. A still comparison below the player highlights changed pixels in pink. The benchmark measures fidelity to a reference. Use the player to judge whether an intentional change improves the art.
 
 In this example a deliberate palette edit changed 17 pixels across three frames of the finch animation.
 

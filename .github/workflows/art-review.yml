@@ -11,6 +11,7 @@ on:
       - "art/**/*.gif"
       - "art/**/*.apng"
       - "tools/review_art.*"
+      - "integrations/vscode/comparison.js"
       - ".github/workflows/art-review.yml"
 permissions:
   contents: read
