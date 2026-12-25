@@ -14,6 +14,17 @@ Download `atelier-preview.vsix` from [GitHub Releases](https://github.com/marmik
 
 An atlas plays without the Atelier CLI. Keep all pages beside the JSON file. **Refresh** reloads the PNGs after a rebuild. Unsaved changes to the JSON itself trigger a new preview automatically.
 
+## Watch an agent work
+
+In a trusted workspace, run **Atelier: Follow Live Document**. Pick an existing document or **Wait for a new document** before asking an agent to draw something. The player follows that document by ID, shows its latest committed revision and refreshes the animation as the agent works. Changes inside one atomic pass appear together. Hide the tab to pause polling or close it to end the session.
+
+Use the same library as the agent.
+
+- **Binary** — Set `atelier.home` to the absolute store directory containing `documents`. Leaving it empty uses `ATELIER_HOME`, the selected workspace's existing `.atelier` directory or the default user store, in that order.
+- **Docker** — Set `atelier.dockerImage` and set `atelier.dockerVolume` to the agent's existing local volume name, for example `atelier-data`. Check the actual name with `docker volume ls` if using Compose. Follow starts a separate, network-disabled container that shares this volume for store locking and reads. Only use a trusted image. No MCP URL or access token is needed.
+
+The extension asks Atelier for document metadata and exports a temporary sheet when the revision changes. It never applies edits. Live sheets support up to 256 frames, 4 megapixels total and 8192 pixels across. **Refresh** forces a new snapshot. If several documents appear together, use the picker to follow a specific one.
+
 ## Preview artwork while editing
 
 For `.adsl`, `.recipe` and JSON editing passes, choose how VS Code runs Atelier in **User Settings**.
@@ -23,7 +34,7 @@ For `.adsl`, `.recipe` and JSON editing passes, choose how VS Code runs Atelier 
 | Local binary (default) | Put `atelier` on PATH or set **Atelier › Executable** (`atelier.executable`) to its absolute path. |
 | Local Docker image | Run `docker pull ghcr.io/marmikshah/atelier:latest` once. Set **Atelier › Docker Image** (`atelier.dockerImage`) to `ghcr.io/marmikshah/atelier:latest` or another local Atelier image. Clear it to switch back to the binary. |
 
-Docker mode needs `docker` on PATH and a local engine that can mount the extension host’s temporary directory. Enter an image name, leaving out any `docker run` command or MCP server URL. Each invocation starts a disposable container with networking disabled and mounts only the temporary preview folder. The extension never pulls images automatically.
+Docker mode needs `docker` on PATH and a local engine that can mount the extension host’s temporary directory. Enter an image name, leaving out any `docker run` command or MCP server URL. Each source preview starts a disposable container with networking disabled and mounts only the temporary preview folder. The extension never pulls images automatically.
 
 A JSON pass must create its own document with `doc_new`. Preview uses an isolated temporary library, including for dry runs. It leaves the source and your library untouched.
 
