@@ -34,10 +34,13 @@ class Review(unittest.TestCase):
             bird = (ROOT / "integrations/fixtures/src/finch.adsl").read_text()
             for name in ("bird", "old"):
                 (d / (name + ".adsl")).write_text(bird)
+            repeated = d / "repeated.adsl"
+            repeated.write_text(bird + "tag 1..2 blink direction=reverse\n")
             git("add", ".")
             git("commit", "-m", "first")
             (d / "old.adsl").unlink()
             (d / "bird.adsl").write_text(bird.replace("pingpong", "reverse"))
+            repeated.write_text(bird + "tag 1..2 blink direction=forward\n")
             (d / "new art.adsl").write_text(bird)
             (d / "broken.adsl").write_text("bad")
             git("add", "-A")
@@ -60,7 +63,12 @@ class Review(unittest.TestCase):
             page = (d / "report/index.html").read_text()
             data = json.loads(page.split("const report=", 1)[1].splitlines()[0])
             rows = {r["name"]: r for r in data["rows"]}
-            self.assertEqual(rows["bird.adsl"]["tags"], ["glide"])
+            self.assertEqual(
+                rows["bird.adsl"]["tags"], [dict(name="glide", occurrence=0)]
+            )
+            self.assertEqual(
+                rows["repeated.adsl"]["tags"], [dict(name="blink", occurrence=1)]
+            )
             self.assertEqual(
                 rows["bird.adsl"]["before"]["pages"],
                 rows["bird.adsl"]["after"]["pages"],

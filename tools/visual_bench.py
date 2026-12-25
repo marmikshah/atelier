@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 
-from review_art import LIMIT, MAX_BYTES, call, pack, write_html
+from review_art import LIMIT, MAX_BYTES, call, changed_clips, pack, write_html
 
 TOOLS = Path(__file__).resolve().parent
 
@@ -59,7 +60,8 @@ def stage(source, directory):
 
 
 def preview(binary, name, paths, diff, frames):
-    tags = [change["name"] for change in diff["tag_changes"]]
+    tags = changed_clips(diff)
+    reference, candidate = (pack(binary, path) for path in paths)
     before, after = diff["before"], diff["after"]
     if diff["equal"]:
         summary = f"Match · {after['width']} × {after['height']} px · {after['frames']} frames · {after['duration_ms']:,} ms"
@@ -75,7 +77,16 @@ def preview(binary, name, paths, diff, frames):
         if diff["timing_changed"]:
             details.append("timing changed")
         if tags:
-            details.append("clips changed: " + ", ".join(tags))
+            counts = Counter(t["name"] for t in reference["sprite"]["tags"]) | Counter(
+                t["name"] for t in candidate["sprite"]["tags"]
+            )
+            labels = [
+                f"{t['name']} ({t['occurrence'] + 1})"
+                if counts[t["name"]] > 1
+                else t["name"]
+                for t in tags
+            ]
+            details.append("clips changed: " + ", ".join(labels))
         if any("game" in frame for frame in diff["changes"]):
             details.append("game data changed")
         summary = "Changed · " + " · ".join(details)
@@ -83,8 +94,8 @@ def preview(binary, name, paths, diff, frames):
         name=name,
         summary=summary,
         tags=tags,
-        before=pack(binary, paths[0]),
-        after=pack(binary, paths[1]),
+        before=reference,
+        after=candidate,
     )
     # Keep the first pixel difference visible even when playback is paused.
     for change in diff["changes"]:

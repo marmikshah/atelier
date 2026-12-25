@@ -1,10 +1,41 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { clipFrames, playbackSteps, highlightChanges } = require('../comparison')
+const { clipChoices, clipIndex, clipFrames, playbackSteps, playbackAt, highlightChanges } = require('../comparison')
 
 function clip(durations, tag) {
   return clipFrames({ frames: durations.map(duration_ms => ({ duration_ms })) }, tag)
 }
+
+test('pinning and refreshing match repeated clips by occurrence, independent of other tag positions', () => {
+  const tags = (...names) => names.map(name => ({ name }))
+  const before = tags('blink', 'glide', 'blink')
+  const after = tags('blink', 'blink', 'rewind', 'blink')
+  const choices = clipChoices(before, after)
+  assert.deepEqual(choices.map(c => c.label), ['blink (1)', 'glide', 'blink (2)', 'rewind', 'blink (3)'])
+  const selected = choices[clipIndex(choices, { name: 'blink', occurrence: 1 })]
+  assert.equal(clipIndex(clipChoices(before), selected), 2)
+  assert.equal(clipIndex(clipChoices(after), selected), 1)
+  assert.equal(clipIndex(clipChoices(before), choices[4]), -1)
+  assert.equal(clipIndex(choices, undefined), -1)
+})
+
+test('playing and seeking display identical poses on every loop, including a missing clip', () => {
+  const reference = clip([100, 80, 160, 40])
+  const current = clip([100, 120, 160, 40])
+  const steps = playbackSteps(current, reference)
+  assert.deepEqual(playbackAt(steps, 180), { time: 180, current: 1, reference: 2 })
+  assert.deepEqual(playbackAt(steps, 419), { time: 419, current: 3, reference: 3 })
+  assert.deepEqual(playbackAt(steps, 420), { time: 0, current: 0, reference: 0 })
+  const playing = playbackAt(steps, 480.5)
+  assert.deepEqual(playing, { time: 60, current: 0, reference: 0 })
+  assert.deepEqual(playbackAt(steps, playing.time), playing)
+  assert.deepEqual(playbackAt(playbackSteps(undefined, reference), 380),
+    { time: 0, current: undefined, reference: 0 })
+  assert.deepEqual(playbackAt(playbackSteps(current), 380),
+    { time: 380, current: 3, reference: undefined })
+  assert.deepEqual(playbackAt(playbackSteps(clip([0])), 1),
+    { time: 0, current: 0, reference: undefined })
+})
 
 test('scrubbing visits each change on a common clock and holds the shorter final pose', () => {
   const current = clip([100, 10, 200])

@@ -202,7 +202,9 @@ GIF, APNG and PNG do not carry these named clips. Comparing against one of them 
 
 ## Review artwork in a pull request
 
-The [Review artwork workflow](../.github/workflows/art-review.yml) attaches an offline HTML preview for changes to recipes, A-DSL, Aseprite files and images under the art directory. Open the **art-review** artifact and select an animation tag to compare both revisions on a shared clock. Pause or drag the slider to inspect a specific instant. The first changed tag is selected automatically. New and deleted files show the available side.
+The [Review artwork workflow](../.github/workflows/art-review.yml) attaches an offline HTML preview for changes to recipes, A-DSL, Aseprite files and images under the art directory. Open the **art-review** artifact and select an animation tag to compare both revisions on a shared clock. The shorter clip holds its last pose until both restart together. Pause or drag the slider to inspect a specific instant.
+
+The player selects the first changed tag automatically and numbers repeated names in source order, such as `blink (1)` and `blink (2)`. New and deleted files or clips show the available side.
 
 To compare two local Git commits from your repository root, run the following with an unused destination.
 

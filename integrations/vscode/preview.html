@@ -125,7 +125,7 @@
     const compare = find('compare'), diff = find('diff'), refSprites = find('refSprite'), refClip = find('refClip')
     const refCanvas = find('refArt'), refCtx = refCanvas.getContext('2d', {willReadFrequently: true})
     const load = find('load'), refError = find('referenceError')
-    let atlas, sprite, reference, steps = [], order = [], step = 0, timer, request = 0
+    let atlas, sprite, reference, clips = [], steps = [], order = [], step = 0, timer, request = 0
     function stop() {
       clearTimeout(timer)
       timer = undefined
@@ -225,7 +225,7 @@
       refCanvas.height = reference ? canvas.height : 1
       seek.max = order.length - 1
       for (const id of ['seek','play','prev','next']) find(id).disabled = order.length < 2
-      const ms = steps.at(-1).start + steps.at(-1).duration
+      const ms = loopDuration(steps)
       find('status').textContent = canvas.width+' × '+canvas.height+' px · '+order.length+' steps · '+ms+' ms'
       film.replaceChildren()
       layout()
@@ -239,21 +239,23 @@
         if (Object.hasOwn(data.sprites, previous)) picker.value = previous
       }
     }
-    function populateClips(selected, picker, tagName) {
+    function populateClips(tags, picker, selected) {
+      const choices = clipChoices(tags)
       picker.replaceChildren(new Option('All frames'))
-      for (const tag of selected.tags) picker.add(new Option(tag.name))
-      picker.disabled = !selected.tags.length
-      picker.selectedIndex = selected.tags.findIndex(t => t.name === tagName) + 1
+      for (const choice of choices) picker.add(new Option(choice.label))
+      picker.disabled = !choices.length
+      picker.selectedIndex = clipIndex(choices, selected) + 1
+      return choices
     }
-    function selectSprite(tagName, time = 0) {
+    function selectSprite(selected, time = 0) {
       sprite = atlas.sprites ? atlas.sprites[sprites.value] : atlas.sprite
-      populateClips(sprite, clip, tagName)
+      clips = populateClips(sprite.tags, clip, selected)
       select(time)
     }
     function selectReference(time) {
       const data = reference.atlas
       reference.sprite = data.sprites ? data.sprites[refSprites.value] : data.sprite
-      populateClips(reference.sprite, refClip, sprite.tags[clip.selectedIndex - 1]?.name)
+      populateClips(reference.sprite.tags, refClip, clips[clip.selectedIndex - 1])
       refClip.parentElement.hidden = refClip.disabled
       find('refPickers').hidden = !data.sprites && refClip.disabled
       select(time)
@@ -374,7 +376,7 @@
         failure.hidden = true
         compare.disabled = false
         populateSprites(atlas, sprites)
-        selectSprite(sprite?.tags[clip.selectedIndex - 1]?.name, data.live ? steps[step]?.start : 0)
+        selectSprite(clips[clip.selectedIndex - 1], data.live ? steps[step]?.start : 0)
         if (data.live) {
           find('live').hidden = false
           find('liveName').textContent = data.live.name
