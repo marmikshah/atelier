@@ -158,12 +158,13 @@ cmp "$bench_dir/beam.gif" showcase/gifs/sonnet-5.5-xhigh/beam.gif
 ## CI and publishing
 
 CI checks native builds and the showcase tooling. A separate workflow verifies replay bytes.
-The Linux container check runs on pushes to `master` and every non-draft pull request,
-including stacked changes. It builds the Godot starter inside the image and tests MCP
-over stdio and HTTP. Pull requests that change [install.sh](../install.sh) or
-[binaries.yml](../.github/workflows/binaries.yml) build the release binaries
-and install each one through the installer, on its own platform and on fresh
-Ubuntu 22.04, 24.04, and 26.04 images.
+Pull requests confined to `integrations/vscode/` run the extension and offline report tests
+against a Linux debug build, along with tooling, site and VSIX checks. Pushes to
+`master`, releases and other non-draft pull requests run the full platform matrix.
+The Linux container check builds the Godot starter inside the image and tests MCP
+over stdio and HTTP. Changes to [install.sh](../install.sh), [install.ps1](../install.ps1)
+or [binaries.yml](../.github/workflows/binaries.yml) also trigger the native
+builds and installer tests.
 
 The Pages workflow checks and builds website changes, then publishes the showcase
 from `master`. See [Running Atelier](running.md#docker-compose) for local
@@ -171,10 +172,13 @@ container use.
 
 ## Releasing
 
-Releases are never tagged by hand. Merge the version bump to `master`, with
-`Cargo.toml` and [server.json](../server.json) naming the same `X.Y.Z`
-(`tools/check-version.sh`), then dispatch the Release workflow from the
-Actions page on `master`. The run:
+Merge the version bump and [changelog](../CHANGELOG.md) to `master`. Keep the workspace
+version in `Cargo.toml` and `Cargo.lock` in sync with the version and image tag in
+[server.json](../server.json). Run `tools/check-version.sh X.Y.Z` to check the
+workspace manifest and MCP metadata. The VS Code extension has its own version.
+
+Dispatch the [Release workflow](../.github/workflows/release.yml) from the Actions
+page on `master`. It creates the tag automatically and handles these steps.
 
 1. Verifies it was started on the live `master` commit, that the version is
    consistent, and that the Git tag and GitHub Release for `vX.Y.Z` are available
@@ -184,8 +188,10 @@ Actions page on `master`. The run:
    ([binaries.yml](../.github/workflows/binaries.yml)), installing,
    using, and uninstalling each through [install.sh](../install.sh) on its
    own platform and on fresh Ubuntu images. It also tests the Windows x64 ZIP with [install.ps1](../install.ps1).
-4. Runs the quick start and full gallery against the packaged Linux x64 binary. Builds and smoke-tests the linux/amd64 image. The prepare job saves its OCI
-   archive, binary distributions, installer and checksums as one Actions artifact.
+4. Verifies the VSIX built by CI and runs the quick start and full gallery against
+   the packaged Linux x64 binary. Builds and smoke-tests the linux/amd64 image.
+   The prepare job saves its OCI archive, native packages, both installers, the
+   VSIX and checksums as one Actions artifact.
 5. Publishes the versioned image, verifies the downloadable assets in a draft
    GitHub Release, publishes the release and then updates the container's
    `latest` tag to the same digest.
