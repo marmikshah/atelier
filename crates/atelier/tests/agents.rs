@@ -228,6 +228,34 @@ fn connect_refuses_unknown_and_missing_agents() {
 }
 
 #[test]
+fn skills_list_show_and_install_match_the_motion_feature() {
+    let machine = Machine::new("skills-motion");
+    let enabled = atelier_mcp::MOTION_ENABLED;
+    let list = machine.atelier(&["skills"]);
+    assert_ok(&list);
+    let listing = String::from_utf8_lossy(&list.stdout);
+    assert_eq!(
+        listing
+            .lines()
+            .any(|line| line.split_whitespace().next() == Some("motion")),
+        enabled
+    );
+
+    let shown = machine.atelier(&["skills", "show", "motion"]);
+    let dir = machine.path("custom skills");
+    assert_ok(&machine.atelier(&["skills", "install", "--dir", dir.to_str().unwrap()]));
+    let installed = dir.join("atelier-motion/SKILL.md");
+    if enabled {
+        assert_ok(&shown);
+        assert!(shown.stdout.starts_with(b"---\nname: atelier-motion\n"));
+        assert_eq!(std::fs::read(installed).unwrap(), shown.stdout);
+    } else {
+        assert_eq!(shown.status.code(), Some(2));
+        assert!(!installed.exists());
+    }
+}
+
+#[test]
 fn skills_install_help_and_usage_errors_leave_the_machine_untouched() {
     let machine = Machine::new("skills-help");
     let dir = machine.path("custom skills");

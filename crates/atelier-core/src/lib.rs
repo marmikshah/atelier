@@ -15,4 +15,6 @@
 
 pub mod atlas;
 pub mod document;
+#[cfg(feature = "motion")]
+pub mod keyframes;
 pub mod raster;

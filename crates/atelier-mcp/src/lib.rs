@@ -9,3 +9,7 @@
 
 pub mod server;
 pub mod skills;
+
+/// Whether this build accepts `repeat.motion` in editing passes. Cargo can
+/// enable it through any dependent crate, including for a shared workspace.
+pub const MOTION_ENABLED: bool = cfg!(feature = "motion");

@@ -90,6 +90,62 @@ atelier apply showcase/projects/the-saffron-line/the-saffron-line.json \
   --home target/saffron-store --image-out target/saffron-frames.png
 ```
 
+### Animate from keyframes
+
+The optional `motion` feature adds `repeat.motion` to editing passes and a
+fifth agent skill, `atelier-motion`. To try the [jumping berry](examples/motion.json)
+without installing anything, run these commands from the repository root.
+
+```sh
+cargo build --locked -p atelier --features motion
+./target/debug/atelier apply docs/examples/motion.json --home target/dew-store
+./target/debug/atelier export dew target/dew.gif --home target/dew-store
+./target/debug/atelier skills show motion
+```
+
+Start with the poses that define the action. In the example, three keys move
+the berry through 16 frames. Its top edge starts at row 25, reaches row 11
+on frame 8 and returns to row 25 on frame 13.
+
+```json
+{
+  "count": 16,
+  "step": {"frame": 1},
+  "motion": {
+    "y": {"keys": [[3, 25], [8, 11], [13, 25]], "gravity": [3, 8, 13]}
+  }
+}
+```
+
+This object goes under `repeat`. Each track supplies one top-level argument
+as sorted `[iteration, absolute integer]` pairs. Iterations run from zero to
+`count - 1` regardless of the starting frame. A smooth cubic curve fills the
+gaps, including the last key back to the first. Equal endpoints hold still.
+Atelier rounds to whole pixels after sampling and redraws the part each time.
+Use `step`, `values` or `curves` for other arguments in the same edit.
+
+- Use `gravity` for a jump. Supply the iteration numbers of three consecutive
+  keys with equal takeoff and landing heights and a distinct apex halfway
+  between them. A parabola replaces only that interval.
+- Add `"spring": {}` to a trailing part such as the leaf crown. It follows
+  the sampled curve and can lag or overshoot even at keys. Keep it off parts
+  that must hit a mark. `stiffness` defaults to 0.35 and `damping` to 0.65.
+  Both accept 0.01 through 1. Timing is measured in iterations, so use
+  equal frame durations for uniform playback.
+
+Check the loop with `--dry-run --image-out target/poses.png`. Add a key when
+you see a specific problem, such as a foot lifting early. Keep the source
+pass to adjust the motion. Exported recipes contain ordinary edits and
+replay on the standard build.
+
+To install from a checkout, run `cargo install --locked --path crates/atelier --features motion`.
+Point your MCP client at that binary or use [agent setup](#agent-skills)
+with it. The standard build omits the motion schema and guide.
+If you installed skills on disk, switching back to a standard binary leaves
+the previously installed `atelier-motion/SKILL.md` in the agent's skills
+directory. Remove that guide when switching back. MCP prompts and resources
+follow the running binary automatically.
+
 ### Compact MCP discovery
 
 Run `atelier connect --compact` for Claude Code or Codex. For other clients,
@@ -110,7 +166,7 @@ runs it automatically. With no arguments it connects every detected client on
 `PATH` or in your home config directories; pass explicit client names to target
 specific ones.
 
-The four bundled skills cover sprite creation, scene composition, art review,
+The four default skills cover sprite creation, scene composition, art review,
 and pixel-bitmap TrueType fonts (also served over MCP Prompts and
 `atelier://skills/*` Resources):
 

@@ -247,7 +247,7 @@ fn stdio_server_handshakes_lists_and_calls() {
     assert_ne!(rgb["isError"], true, "RGB export: {rgb}");
     assert_eq!(std::fs::read(out.join("rgb.png")).unwrap()[25], 2);
 
-    // MCP Prompts: list all 4 skills and fetch `atelier-font` with arguments
+    // MCP Prompts: list all bundled skills and fetch `atelier-font` with arguments
     let prompts = s.request("prompts/list", json!({}));
     let prompt_names: Vec<&str> = prompts["prompts"]
         .as_array()
@@ -255,15 +255,16 @@ fn stdio_server_handshakes_lists_and_calls() {
         .iter()
         .filter_map(|p| p["name"].as_str())
         .collect();
-    assert_eq!(
-        prompt_names,
-        vec![
-            "atelier-sprite",
-            "atelier-scene",
-            "atelier-review",
-            "atelier-font"
-        ]
-    );
+    let mut expected = vec![
+        "atelier-sprite",
+        "atelier-scene",
+        "atelier-review",
+        "atelier-font",
+    ];
+    if atelier_mcp::MOTION_ENABLED {
+        expected.push("atelier-motion");
+    }
+    assert_eq!(prompt_names, expected);
     let got_prompt = s.request(
         "prompts/get",
         json!({
@@ -287,6 +288,13 @@ fn stdio_server_handshakes_lists_and_calls() {
             .len(),
         4
     );
+    assert_eq!(
+        templates["resourceTemplates"][0]["description"]
+            .as_str()
+            .unwrap()
+            .contains("`motion`"),
+        atelier_mcp::MOTION_ENABLED
+    );
     let resources = s.request("resources/list", json!({}));
     let uris: Vec<&str> = resources["resources"]
         .as_array()
@@ -295,6 +303,10 @@ fn stdio_server_handshakes_lists_and_calls() {
         .filter_map(|r| r["uri"].as_str())
         .collect();
     assert!(uris.contains(&"atelier://skills/font"), "{uris:?}");
+    assert_eq!(
+        uris.contains(&"atelier://skills/motion"),
+        atelier_mcp::MOTION_ENABLED
+    );
     assert!(
         uris.contains(&format!("atelier://documents/{doc_id}/info").as_str()),
         "{uris:?}"

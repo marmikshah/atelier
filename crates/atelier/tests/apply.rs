@@ -345,3 +345,92 @@ async fn dry_run_uses_the_real_pass_and_never_commits() {
     }
     assert_eq!(studio.document_revision(id).unwrap(), 7);
 }
+
+#[test]
+fn motion_example_and_discovery_require_the_same_opt_in() {
+    let home = Library::new("motion-demo");
+    let schema = &Atelier::tool_definition("doc_apply").unwrap().input_schema;
+    let fields = &schema["properties"]["ops"]["items"]["properties"]["repeat"]["properties"];
+    assert_eq!(fields.get("motion").is_some(), atelier_mcp::MOTION_ENABLED);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_atelier"))
+        .args(["apply", "--dry-run", "--home"])
+        .arg(&home.0)
+        .arg(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/motion.json"))
+        .env("ATELIER_LOG", "off")
+        .output()
+        .unwrap();
+    if atelier_mcp::MOTION_ENABLED {
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["applied"], 80);
+        assert_eq!(
+            report["affected_frames"],
+            json!((0..16).collect::<Vec<_>>())
+        );
+        assert_eq!(report["committed"], false);
+    } else {
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unknown field `motion`"));
+    }
+    assert_eq!(home.studio().list_docs()["documents"], json!([]));
+}
+
+#[cfg(feature = "motion")]
+#[tokio::test]
+async fn motion_matches_explicit_values_in_pixels_and_portable_recipes() {
+    let home = Library::new("motion-values");
+    let studio = home.studio();
+    let atelier = Atelier::with_studio(studio.clone());
+    let mut point = grid();
+    point["arguments"]["frame"] = json!(8);
+    point["repeat"] = json!({
+        "count":8, "step":{"frame":-1},
+        "motion":{
+            "x":{"keys":[[1,0],[5,6]],"spring":{}},
+            "y":{"keys":[[1,6],[4,0],[7,6]],"gravity":[1,4,7]}
+        }
+    });
+    let mut pass =
+        json!({"ops":[create(),{"name":"doc_frame","arguments":{"op":"add","count":8}},point]});
+    let first = apply(&atelier, pass.clone(), true).await;
+    let a = first["doc_id"].as_str().unwrap();
+    pass["ops"][2]["repeat"] = json!({
+        "count":8, "step":{"frame":-1},
+        "values":{"x":[3,2,1,1,3,4,5,5], "y":[6,6,3,1,0,1,3,6]}
+    });
+    let second = apply(&atelier, pass, true).await;
+    let b = second["doc_id"].as_str().unwrap();
+    assert_eq!(first["revision"], 10);
+    assert_eq!(home.recipe(a).replace(a, b), home.recipe(b));
+    let pixels = |id| studio.contact_sheet(id, 1, 3, false).unwrap().0;
+    assert_eq!(pixels(a), pixels(b));
+}
+
+#[cfg(feature = "motion")]
+#[tokio::test]
+async fn invalid_motion_rolls_back_prior_edits() {
+    let home = Library::new("motion-rollback");
+    let studio = home.studio();
+    let atelier = Atelier::with_studio(studio.clone());
+    let doc = apply(&atelier, json!({"ops":[create()]}), true).await;
+    let id = doc["doc_id"].as_str().unwrap();
+    let before = home.recipe(id);
+    for repeat in [
+        json!({"count":2,"motion":{"x":{"keys":[[0,0],[0,3]]}}}),
+        json!({"count":1,"motion":{"x":{"keys":[[0,1]],"spring":{"damping":0}}}}),
+        json!({"count":1,"motion":{"x":{"keys":[[0,1]],"gravity":[0,1,2]}}}),
+        json!({"count":1,"motion":{"x":{"keys":[[0,1]]}},"step":{"x":1}}),
+        json!({"count":1,"motion":{"x":{"keys":[[0,1]]}},"values":{"x":[1]}}),
+        json!({"count":1,"motion":{"x":{"keys":[[0,1]]}},"curves":{"x":{"kind":"sine_loop","amplitude":1}}}),
+        json!({"count":1,"motion":{"doc_id":{"keys":[[0,1]]}}}),
+    ] {
+        let mut invalid = grid();
+        invalid["repeat"] = repeat;
+        let error = apply(&atelier, json!({"doc_id":id,"ops":[grid(),invalid]}), false).await;
+        assert_eq!(error["op_index"], 1, "{error}");
+        assert_eq!(error["iteration"], 0, "{error}");
+        assert_eq!(studio.document_revision(id).unwrap(), 1);
+        assert_eq!(home.recipe(id), before);
+    }
+}

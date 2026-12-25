@@ -16,6 +16,7 @@ path = "src/main.rs"
 [features]
 default = ["research"]
 research = ["atelier-studio/research"]
+motion = ["atelier-mcp/motion"]
 
 [dependencies]
 atelier-core.workspace = true

@@ -156,6 +156,20 @@ pub(super) struct MotionCurve {
     pub decimals: u8,
 }
 
+#[cfg(feature = "motion")]
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(inline)]
+pub(super) struct MotionTrack {
+    /// Sorted [iteration, absolute integer] pairs. The last key loops to the first.
+    #[schemars(length(min = 1, max = 256))]
+    pub keys: Vec<[i32; 2]>,
+    /// Three consecutive key indices in time: launch, midpoint apex, equal-height landing.
+    pub gravity: Option<[u16; 3]>,
+    /// Let the output lag or overshoot its targets.
+    pub spring: Option<atelier_core::keyframes::Spring>,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(inline)]
@@ -168,6 +182,9 @@ pub(super) struct Repeat {
     pub values: std::collections::BTreeMap<String, Vec<Value>>,
     #[serde(default)]
     pub curves: std::collections::BTreeMap<String, MotionCurve>,
+    #[cfg(feature = "motion")]
+    #[serde(default)]
+    pub motion: std::collections::BTreeMap<String, MotionTrack>,
 }
 
 // --- document params -------------------------------------------------------
