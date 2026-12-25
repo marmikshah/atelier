@@ -6,7 +6,9 @@ Play sprites directly from an Atelier atlas or preview unsaved artwork beside it
 
 ## Play a packed atlas
 
-1. Install the local VSIX with **Extensions: Install from VSIX…** in VS Code 1.95 or later.
+Download `atelier-preview.vsix` from [GitHub Releases](https://github.com/marmikshah/atelier/releases). If the latest release predates the VSIX, download and unzip the **atelier-preview** artifact from a successful [CI run](https://github.com/marmikshah/atelier/actions/workflows/ci.yml).
+
+1. In VS Code 1.95 or later, run **Extensions: Install from VSIX…** and select the file. This updates the existing `atelier-local.atelier-preview` extension.
 2. Open a trusted folder containing a version 1 Atelier atlas JSON file and its PNG pages. The repository includes a small example at `integrations/fixtures/birds.json`.
 3. Open the JSON file in the text editor. Run **Atelier: Open Preview** from the Command Palette and press **Play**. Select another sprite or animation clip using the menus above the canvas.
 
@@ -33,10 +35,18 @@ Open the source and run **Atelier: Open Preview**. A-DSL, recipe and `*.atelier.
 
 ## Development
 
-From the repository root, run `cargo build --locked -p atelier` and `node --test integrations/vscode/test/preview.test.js`. Open **integrations/vscode** as a folder in VS Code and press F5. The development host opens the example folder. Set the absolute executable path and try `coin.adsl` and `spark.json`.
+From the repository root, run `cargo build --locked -p atelier` and `node --test integrations/vscode/test/*.test.js`. Open **integrations/vscode** as a folder in VS Code and press F5. The development host opens the example folder. Set the absolute executable path and try `coin.adsl` and `spark.json`.
 
 Set `ATELIER_DOCKER_IMAGE` to a local image built from the same Atelier version to run the optional Docker comparison test.
 
-To build a local installer, run `npx @vscode/vsce package --no-dependencies --out ../../target/atelier-preview.vsix` from `integrations/vscode`. Installing this VSIX updates the existing `atelier-local.atelier-preview` extension.
+For an unreleased build, download the **atelier-preview** artifact from a successful [CI run](https://github.com/marmikshah/atelier/actions/workflows/ci.yml) and unzip it. Installing the VSIX updates the existing `atelier-local.atelier-preview` extension.
+
+To build and verify the installer locally, run these commands from the repository root with Node.js 24 and Python 3.
+
+```sh
+npm --prefix integrations/vscode ci --ignore-scripts
+npm --prefix integrations/vscode run package
+python3 tools/check_vsix.py integrations/vscode/atelier-preview.vsix
+```
 
 The extension has no runtime npm dependencies. [Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust) limits untrusted workspaces to highlighting. The [webview](https://code.visualstudio.com/api/extension-guides/webview#content-security-policy) loads image data from the extension only. Source previews run `atelier pack` in a temporary folder with an isolated library. A-DSL and recipe errors use `replay --step last` for line diagnostics. Atlas previews read regular sibling PNGs directly. The combined page limits are 16 megapixels and 24 MiB of PNG data.

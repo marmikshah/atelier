@@ -12,7 +12,11 @@
   "engines": { "vscode": "^1.95.0" },
   "main": "./extension.js",
   "files": ["LICENSE", "icon.png", "extension.js", "render.js", "atlas.js", "preview.html", "language-configuration.json", "syntaxes/"],
-  "scripts": { "test": "node --test test/*.test.js" },
+  "devDependencies": { "@vscode/vsce": "4.1.1" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "package": "vsce package --no-dependencies --out atelier-preview.vsix"
+  },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",

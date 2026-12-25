@@ -16,8 +16,12 @@ class PublicationTests(unittest.TestCase):
         dist = self.root / "dist"
         dist.mkdir()
         (dist / "install.sh").write_bytes(b"installer")
+        (dist / "atelier-preview.vsix").write_bytes(b"extension")
         (dist / "SHA256SUMS").write_text(
-            publisher.digest(b"installer")[7:] + "  install.sh\n"
+            publisher.digest(b"installer")[7:]
+            + "  install.sh\n"
+            + publisher.digest(b"extension")[7:]
+            + "  atelier-preview.vsix\n"
         )
         self.env = {
             "COMMIT": "abc",
@@ -102,7 +106,20 @@ class PublicationTests(unittest.TestCase):
         publisher.publish(self.root, self.env)
         publisher.publish(self.root, self.env)
         self.assertEqual(self.copies, [self.version, self.latest])
-        self.assertEqual(set(self.assets), {"SHA256SUMS", "install.sh"})
+        self.assertEqual(
+            set(self.assets), {"SHA256SUMS", "install.sh", "atelier-preview.vsix"}
+        )
+        self.assertIn(
+            "/releases/download/v0.3.0/atelier-preview.vsix",
+            self.state["release"]["body"],
+        )
+
+    def test_modified_vsix_blocks_publication_before_copying_the_image(self):
+        (self.root / "dist/atelier-preview.vsix").write_bytes(b"replaced")
+        with self.assertRaisesRegex(RuntimeError, "atelier-preview.vsix differs"):
+            publisher.publish(self.root, self.env)
+        self.assertEqual(self.copies, [])
+        self.assertIsNone(self.state["release"])
 
     def test_conflicts_leave_existing_version_and_assets_untouched(self):
         self.images[self.version] = "sha256:other"
